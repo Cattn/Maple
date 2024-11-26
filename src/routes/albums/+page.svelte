@@ -24,7 +24,9 @@
     {#each albums as album}
         <div class="flex flex-col items-start">
             {#await getImageUrl(album.image) then image}
-                <img class="h-52 w-52 rounded-sm" src={image} alt={album.name} />
+                <a href={`/album?album=${album.id}`}>
+                    <img class="h-52 w-52 rounded-sm" src={image} alt={album.name} />
+                </a>
             <div class="flex flex-row items-start">
                 <div class="flex flex-col items-start h-full mt-4">
                     <h1 class="text-foreground text-lg font-bold leading-none mb-1">{album.name}</h1>
