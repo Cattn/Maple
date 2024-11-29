@@ -9,6 +9,7 @@
     import * as DropdownMenu from "$lib/components/ui/dropdown-menu/index.js";
     import { context, title } from "$lib/store";
     import { Separator } from "$lib/components/ui/separator/index.js";
+    import { page } from '$app/stores';
      // @ts-ignore
      import Lazy from 'svelte-lazy';
 
@@ -19,7 +20,8 @@
     let editModeOn = false;
     let changedName = "";
     let imageFile: Blob | null = null;
-
+    $: params =  new URLSearchParams($page.url.search);
+    $: { refresh(params.get('artist') ?? '') }
     onMount(async () => {
         let params = new URLSearchParams(document.location.search);
         artistName = params.get('artist') ?? '';
@@ -33,6 +35,18 @@
 
         changedName = artist?.name?.toString() ?? "";
     })
+
+    async function refresh(artistName: string) {
+        artist = await OPFS.get().artist(artistName);  
+        sortTracks();
+        if (artist && artist.name) {
+        title.set(artist.name);
+        } else {
+            title.set("Unknown Artist");
+        }
+
+        changedName = artist?.name?.toString() ?? "";
+    }
 
     async function sortTracks() {
         if (artist && artist.tracks) {
