@@ -2,21 +2,41 @@
 	import Button from './ui/button/button.svelte';
 	import { Slider } from '$lib/components/ui/slider/index.js';
 	import { OPFS } from '$lib/opfs';
-	import { activeSong, audioPlayer } from '$lib/store';
+	import { activeSong, audioPlayer, currentDuration, curTime } from '$lib/store';
 	import Controls from './controls.svelte';
+	import { onMount } from 'svelte';
 
 	import { Play, SkipForward, SkipBack, Shuffle, Repeat, Repeat1, Pause } from 'lucide-svelte';
 
+	let currentTime: number[];
 	let one = false;
 	let paused = false;
 	$: volume = [100];
 	let controls: Controls;
+	$: currentTime = [0];
+	$: maxDuration = [0];
 
 	$: {
 		if ($audioPlayer) {
 			paused = !$audioPlayer.playing;
 		}
 	}
+
+	onMount(async () => {
+		audioPlayer.subscribe((value) => {
+			if (value.audio instanceof HTMLAudioElement && value.currentTime !== undefined) {
+				currentTime = [value.audio.currentTime];
+			}
+		})
+	})
+
+	currentDuration.subscribe((duration) => {
+		if (duration) {
+			console.log(duration);
+			console.log($currentDuration);
+			maxDuration = [duration];
+		}
+	})
 	async function getImageUrl(imagePath: string): Promise<string> {
 		const response = await OPFS.get().image(imagePath);
 		const arrayBuffer = await response.arrayBuffer();
@@ -55,9 +75,26 @@
 		//@ts-ignore
 		controls.volume(volume);
 	}
+
+	$: {
+		if (currentTime !== undefined && currentTime[0] !== 0) {
+			scrub();
+		}
+	}
+
+	$: {
+		if ($curTime !== undefined && $curTime[0] !== 0) {
+			console.log($curTime); 
+		}
+	}
+
+	function scrub() {
+		console.log(currentTime);
+		controls.currentTime(currentTime[0]);
+	}
 </script>
 
-<div class="border-1 h-[2%] w-full border border-blue-400"></div>
+<Slider color="bg-primary" bind:value={currentTime} bind:max={maxDuration} step={1} class="h-[2%] w-[98%] z-10 ml-1"></Slider>
 <!-- scrub bar -->
 <div class="relative flex h-[98%] items-center justify-between">
 	<div class="flex">
