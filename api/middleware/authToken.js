@@ -1,4 +1,4 @@
-const jwt = require('jsonwebtoken');
+import jwt from 'jsonwebtoken';
 
 function authenticateToken(req, res, next) {
 	const token = req.headers['cookie']
@@ -19,4 +19,4 @@ function authenticateToken(req, res, next) {
 	});
 }
 
-module.exports = authenticateToken;
+export default authenticateToken;

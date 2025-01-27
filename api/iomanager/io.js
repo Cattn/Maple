@@ -1,5 +1,4 @@
-/* eslint-disable no-unused-vars */
-const mysql = require('mysql2');
+import mysql from 'mysql2';
 
 const connection = mysql.createConnection({
 	host: 'localhost',
@@ -8,7 +7,7 @@ const connection = mysql.createConnection({
 	database: 'maple_auth'
 });
 
-module.exports = {
+export default {
 	addFriend: function (user, friend, socket, io) {
 		try {
 		io.to(socket.id).emit('friendRequest', { id: user });

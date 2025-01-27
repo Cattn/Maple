@@ -1,8 +1,9 @@
+import { Server } from "socket.io";
 let io;
 
-module.exports = {
+export default {
   init: (server, options) => {
-    io = require('socket.io')(server, options);
+    io = new Server(server, options);
     return io;
   },
   getIO: () => {
