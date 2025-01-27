@@ -8,4 +8,4 @@ function checkUsername(req, res, next) {
 	next();
 }
 
-module.exports = checkUsername;
+export default checkUsername;

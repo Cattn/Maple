@@ -1,13 +1,14 @@
 /* eslint-disable no-unused-vars */
-const express = require('express'),
-	cookieParser = require('cookie-parser');
-const mysql = require('mysql2');
-const bcrypt = require('bcrypt');
+import express from 'express';
+
+import cookieParser from 'cookie-parser';
+import mysql from 'mysql2';
+import bcrypt from 'bcrypt';
 const router = express.Router();
-const { v4: uuidv4 } = require('uuid');
-const jwt = require('jsonwebtoken');
-const dotenv = require('dotenv');
-var validator = require('validator');
+import { v4 as uuidv4 } from 'uuid';
+import jwt from 'jsonwebtoken';
+import dotenv from 'dotenv';
+import validator from 'validator';
 dotenv.config();
 
 const connection = mysql.createConnection({
@@ -115,4 +116,4 @@ router.post('/', (req, res) => {
 	});
 });
 
-module.exports = router;
+export default router;
