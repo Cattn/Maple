@@ -18,6 +18,8 @@ export interface TransferBatch {
     count: number
     remainingBytes: number
     tracks?: (TransferBatchTrack & { file: TransferFile })[];
+    /** Set when the batch is an album's tracks: the album's name, for the receiver's prompt. */
+    album?: string
 }
 
 export interface TransferBatchTrack {

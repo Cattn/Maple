@@ -22,7 +22,8 @@ const transferBatchSchema = z.object({
 	index: z.number().int().nonnegative(),
 	count: z.number().int().min(2).max(MAX_BATCH_FILES),
 	remainingBytes: byteCount,
-	tracks: z.array(batchTrackSchema).max(MAX_BATCH_FILES).optional()
+	tracks: z.array(batchTrackSchema).max(MAX_BATCH_FILES).optional(),
+	album: z.string().trim().min(1).max(255).optional()
 });
 
 export const transferRequestSchema = z.object({
