@@ -9,17 +9,22 @@ import type { TransferOffer, TransferReply } from '$shared/types/peer';
 import type { DataConnection, Peer } from 'peerjs';
 import {
 	MAX_ARTWORK_BYTES,
+	MAX_PLAYLIST_DESCRIPTION,
 	type Album,
 	type MapleSocket,
+	type Playlist,
 	type Song,
 	type TransferredAlbumMetadata,
 	type TransferredArtwork,
+	type TransferredPlaylistMetadata,
 	type TransferredTrackMetadata as Meta
 } from './types';
 import type { DuplicateChoice } from './library';
 import { PEER_SERVER } from './api/server';
 import DeviceMessage from './components/DeviceMessage.svelte';
 import { browser } from '$app/env';
+import { goto } from '$app/navigation';
+import { resolve } from '$app/paths';
 import { IFS } from './ifs';
 import { OPFS } from './opfs';
 import { INTERNAL_LOCATION } from './preferences/usersettings';
@@ -56,14 +61,14 @@ type InBase = { offer: TransferOffer; status: 'pending' | 'answering' | 'accepte
 export type IncomingTransfer = Flags & Duplicate & InBase & { received: number };
 type OutBase = { transferId: string; target: OwnDevice; file: TransferFile; data: Blob };
 type OutState = { status: 'pending' | 'accepted' | Ended; label: string; sent: number };
-export type OutgoingOffer = Flags & OutBase & OutState & { track: Meta; album?: AlbumToSend };
+export type OutgoingOffer = Flags & OutBase & OutState & { track: Meta } & TracksCollection;
 export type BatchDuplicateChoice = DuplicateChoice | 'skip';
 export type OutgoingBatchItem = { song: Song; label: string; file: TransferFile; data: Blob };
 type BatchFlags = { transferId?: string; cancelling?: boolean; error?: string };
 type OutBatchBase = { id: string; target: OwnDevice; items: OutgoingBatchItem[]; index: number };
 type OutBatchCounts = { doneBytes: number; sent: number; failed: number; unreadable: number };
 type OutBatchState = { status: 'offered' | 'sending' | BatchEnd; results: ('sent' | 'failed')[] };
-type OutBatchAlbum = { album?: AlbumToSend }; // set when the batch is an album's tracks
+type OutBatchAlbum = TracksCollection; // set when the batch is an album's or a playlist's tracks
 export type OutgoingBatch = BatchFlags &
 	OutBatchBase &
 	OutBatchCounts &
@@ -77,7 +82,8 @@ type InBatchCounts = { settled: number; doneBytes: number; imported: number; ski
 type InBatchStatus = 'pending' | 'answering' | 'receiving' | BatchEnd;
 type InBatchState = { status: InBatchStatus; failed: number; results: Result[] };
 type InBatchMore = InBatchSave & InBatchCounts & InBatchState;
-type InBatchAlbum = { album?: string }; // the album's name, when the batch is an album's tracks
+// The album's or playlist's name, when the batch is its tracks, and the playlist made from it.
+type InBatchAlbum = { album?: string; playlist?: string; playlistId?: string };
 export type IncomingBatch = BatchFlags & InBatchBase & InBatchList & InBatchMore & InBatchAlbum;
 export type TransferOutcome = 'sent' | 'imported' | 'discarded' | 'declined' | 'expired' | Ended;
 type FinishedBase = { id: string; direction: 'in' | 'out'; title: string; artist?: string };
@@ -90,8 +96,8 @@ export const devices = writable<OwnDevice[]>([]);
 export const selfId = writable('');
 export const incomingTransfers = writable<IncomingTransfer[]>([]);
 export const outgoingOffers = writable<OutgoingOffer[]>([]);
-// `album` is set when the tracks are an album's, in album order.
-type ToSend = { songs: Song[]; album?: Album; onSent?: () => void };
+// `album` or `playlist` is set when the tracks are an album's or a playlist's, in their order.
+type ToSend = { songs: Song[]; album?: Album; playlist?: Playlist; onSent?: () => void };
 export const tracksToSend = writable<ToSend | null>(null);
 export const outgoingBatch = writable<OutgoingBatch | null>(null);
 export const incomingBatches = writable<IncomingBatch[]>([]);
@@ -116,21 +122,50 @@ export async function albumToSend(album: Album): Promise<AlbumToSend> {
 		year: album.year,
 		...(album.genre ? { genre: album.genre } : {})
 	};
-	let artwork: TransferredArtwork | undefined;
+	const artwork = await artworkToSend(album.image);
+	return artwork ? { metadata, artwork } : { metadata };
+}
+
+/**
+ * A playlist sent with its tracks: its details and cover go in the start messages, so the
+ * receiver can make the same playlist from the tracks once they've arrived.
+ */
+export type PlaylistToSend = {
+	metadata: TransferredPlaylistMetadata;
+	artwork?: TransferredArtwork;
+};
+
+/** What's sent of a playlist along with its tracks (see albumToSend for the cover). */
+export async function playlistToSend(playlist: Playlist): Promise<PlaylistToSend> {
+	const metadata: TransferredPlaylistMetadata = {
+		name: (playlist.name?.trim() || 'Untitled playlist').slice(0, 255),
+		description: (playlist.description ?? '').slice(0, MAX_PLAYLIST_DESCRIPTION),
+		...(playlist.createdAt ? { createdAt: playlist.createdAt } : {}),
+		...(playlist.modifiedAt ? { modifiedAt: playlist.modifiedAt } : {})
+	};
+	const artwork = await artworkToSend(playlist.image);
+	return artwork ? { metadata, artwork } : { metadata };
+}
+
+/** The album or playlist a track is sent as part of, if any. */
+export type TracksCollection = { album?: AlbumToSend; playlist?: PlaylistToSend };
+
+/** A cover to send, or nothing if it can't be read or is too big to send. */
+async function artworkToSend(image?: string | Blob): Promise<TransferredArtwork | undefined> {
 	try {
 		const cover =
-			album.image instanceof Blob
-				? album.image
-				: album.image
-					? await (await OPFS.get().image(album.image)).blob()
+			image instanceof Blob
+				? image
+				: image
+					? await (await OPFS.get().image(image)).blob()
 					: undefined;
 		if (cover && cover.size > 0 && cover.size <= MAX_ARTWORK_BYTES) {
-			artwork = { bytes: await cover.arrayBuffer(), type: await imageType(cover) };
+			return { bytes: await cover.arrayBuffer(), type: await imageType(cover) };
 		}
 	} catch {
 		// Sent without it.
 	}
-	return artwork ? { metadata, artwork } : { metadata };
+	return undefined;
 }
 
 /** A cover's MIME type. Covers saved in OPFS don't keep theirs, so it's read from the bytes. */
@@ -149,8 +184,15 @@ async function imageType(image: Blob): Promise<string> {
 let socket: MapleSocket | null = null;
 const peers = new Map<string, Promise<Peer>>();
 const recorded = new Set<string>(); // so a transfer that ends two ways at once is listed once
-type Received = { audio: Blob; track: Meta; album?: TransferredAlbumMetadata };
-const receivedFiles = new Map<string, Received & { artwork?: TransferredArtwork }>();
+type Received = {
+	audio: Blob;
+	track: Meta;
+	album?: TransferredAlbumMetadata;
+	artwork?: TransferredArtwork;
+	playlist?: TransferredPlaylistMetadata;
+	playlistArtwork?: TransferredArtwork;
+};
+const receivedFiles = new Map<string, Received>();
 const nextFileTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const findIn = (id: string) => get(incomingTransfers).find((t) => t.offer.id === id);
 const findOut = (id: string) => get(outgoingOffers).find((o) => o.transferId === id);
@@ -180,10 +222,14 @@ function recordOutgoing(o: OutgoingOffer, ...[outcome, detail]: Outcome) {
 	const info = { size: o.file.size, peer: o.target.name, outcome, detail, batch: o.batchId };
 	record({ ...base, ...info, batchName: batchNameOut(o), direction: 'out' });
 }
-/** The album's name, when the file is one of a batch sending an album (for the Transfers tab). */
-const batchNameOut = (o: OutgoingOffer) => (o.batchId ? o.album?.metadata.name : undefined);
-const batchNameIn = (t: IncomingTransfer) =>
-	t.batchId ? findBatchIn(t.batchId)?.album : undefined;
+/** The album's or playlist's name, when the file is one of a batch of it (for the Transfers tab). */
+function batchNameOut(o: OutgoingOffer) {
+	return o.batchId ? (o.album?.metadata.name ?? o.playlist?.metadata.name) : undefined;
+}
+function batchNameIn(t: IncomingTransfer) {
+	const batch = t.batchId ? findBatchIn(t.batchId) : undefined;
+	return batch?.album ?? batch?.playlist;
+}
 function recordIncoming(t: IncomingTransfer, ...[outcome, detail, track]: [...Outcome, Meta?]) {
 	const { id, file, sender } = t.offer;
 	const base = { id, title: track?.title || file.name, artist: track?.artist || undefined };
@@ -294,7 +340,8 @@ export function watchDevices(client: MapleSocket) {
 		if (peers.get(transferId) !== opening) return conn.close();
 		const progress = (sent: number) => updateOutgoing(transferId, (o) => ({ ...o, sent }));
 		try {
-			await sendStart(conn, transferId, offer.data.size, offer.track, offer.album);
+			const collection = { album: offer.album, playlist: offer.playlist };
+			await sendStart(conn, transferId, offer.data.size, offer.track, collection);
 			await sendEnd(conn, await sendChunks(conn, offer.data, progress));
 		} catch {
 			if (peers.get(transferId) === opening) failOutgoing(transferId, NO_RESPONSE);
@@ -367,8 +414,8 @@ function endOutgoingOffer(offer: OutgoingOffer, reason: Reason) {
 	notifyUnanswered(id, offer.target.name, names, reason, () => void retryOffer(offer));
 }
 async function retryOffer(offer: OutgoingOffer) {
-	const { target, file, data, track, label, album } = offer;
-	const reply = await sendOffer(target, file, data, track, label, undefined, album);
+	const { target, file, data, track, label, album, playlist } = offer;
+	const reply = await sendOffer(target, file, data, track, label, undefined, { album, playlist });
 	if (!reply.ok) toast.error(reply.error);
 }
 type Names = readonly [expired: string, declined: string, failed: string];
@@ -462,15 +509,23 @@ async function startReceiving(offer: TransferOffer) {
 		let track: Meta;
 		let album: TransferredAlbumMetadata | undefined;
 		let artwork: TransferredArtwork | undefined;
+		let playlist: TransferredPlaylistMetadata | undefined;
+		let playlistArtwork: TransferredArtwork | undefined;
 		try {
 			const expected = { transferId: id, size: offer.file.size };
 			const start = await receiveStart(conn, expected, async () => {});
-			({ track, album, artwork } = start);
+			({ track, album, artwork, playlist, playlistArtwork } = start);
 			const batchId = findIn(id)?.batchId;
 			const known = { title: track.title, artist: track.artist };
 			const at = offer.batch?.index ?? 0;
 			if (batchId && offer.batch) {
 				updateIncomingBatch(batchId, (b) => ({ ...b, known: setAt(b.known, at - b.start, known) }));
+			}
+			// Each start message says the batch is a playlist too, so the popup names it even if the
+			// server didn't pass the playlist's name on with the offer.
+			const name = playlist?.name;
+			if (name && batchId) {
+				updateIncomingBatch(batchId, (b) => (b.playlist || b.album ? b : { ...b, playlist: name }));
 			}
 			let received = 0;
 			await receiveChunks(conn, start, async (bytes) => {
@@ -494,7 +549,7 @@ async function startReceiving(offer: TransferOffer) {
 		}
 		if (peers.get(id) !== opening) return;
 		const audio = new Blob(chunks, { type: offer.file.type });
-		receivedFiles.set(id, { audio, track, album, artwork });
+		receivedFiles.set(id, { audio, track, album, artwork, playlist, playlistArtwork });
 		const reply = await finishTransfer(id, 'completed');
 		if (!reply.ok && !findIn(id)?.completed) failIncoming(id, reply.error);
 	});
@@ -556,14 +611,26 @@ export async function confirmIncoming(id: string, options: ConfirmOptions = {}) 
 	await saveReceived(transfer, location, folder.name, transfer.duplicate ? onDuplicate : undefined);
 }
 type SaveArgs = [location: string, folder?: string, onDuplicate?: DuplicateChoice, quiet?: boolean];
-async function saveReceived(transfer: IncomingTransfer, ...args: SaveArgs): Promise<Result> {
-	const [location, folderName, onDuplicate, quiet = false] = args;
+type Saved = { outcome: Result; trackId?: string }; // trackId: the track's ID in this library
+async function saveReceived(transfer: IncomingTransfer, ...args: SaveArgs): Promise<Saved> {
 	const received = receivedFiles.get(transfer.offer.id);
 	closeIncoming(transfer.offer.id);
 	if (!received) {
 		recordIncoming(transfer, 'failed', 'The file is no longer available.');
-		return 'failed';
+		return { outcome: 'failed' };
 	}
+	const saved = await addReceivedTrack(transfer, received, ...args);
+	// One track sent from a playlist: the playlist is made from it straight away.
+	if (!transfer.batchId && received.playlist && saved.trackId) {
+		void addReceivedPlaylist(received.playlist, [saved.trackId], received.playlistArtwork);
+	}
+	return saved;
+}
+async function addReceivedTrack(
+	transfer: IncomingTransfer,
+	received: Received,
+	...[location, folderName, onDuplicate, quiet = false]: SaveArgs
+): Promise<Saved> {
 	const notify = (show: () => void) => !quiet && show();
 	const { audio, track, album, artwork } = received;
 	const title = `"${track.title}"`;
@@ -571,12 +638,13 @@ async function saveReceived(transfer: IncomingTransfer, ...args: SaveArgs): Prom
 		const { importTransferredTrack } = await import('./library');
 		const file = new File([audio], track.fileName, { type: audio.type });
 		const cover = artwork && new Blob([artwork.bytes], { type: artwork.type });
-		const result = await importTransferredTrack(file, track, onDuplicate, location, cover, album);
+		const imported = await importTransferredTrack(file, track, onDuplicate, location, cover, album);
+		const { result, id: trackId } = imported;
 		const where = folderName ? `Saved in “${folderName}”.` : undefined;
 		if (result === 'already-exists') {
 			recordIncoming(transfer, quiet ? 'discarded' : 'imported', 'Already in your library.', track);
 			notify(() => toast.info(`${title} is already in your library.`));
-			return 'skipped';
+			return { outcome: 'skipped', trackId };
 		}
 		const [text, message] = {
 			imported: [undefined, `Added ${title} to your library.`],
@@ -586,13 +654,38 @@ async function saveReceived(transfer: IncomingTransfer, ...args: SaveArgs): Prom
 		const detail = [text, where].filter(Boolean).join(' ') || undefined;
 		recordIncoming(transfer, 'imported', detail, track);
 		notify(() => toast.success(message, { description: where }));
-		return 'imported';
+		return { outcome: 'imported', trackId };
 	} catch (error) {
 		const reason = errorText(error, 'Something went wrong.');
 		recordIncoming(transfer, 'failed', `Couldn't add it to your library: ${reason}`, track);
 		notify(() => toast.error(`Couldn't add ${title}: ${reason}`));
-		return 'failed';
+		return { outcome: 'failed' };
 	}
+}
+/** Make a received playlist from its tracks' IDs here. Resolves with its ID, if it was made. */
+async function addReceivedPlaylist(
+	metadata: TransferredPlaylistMetadata,
+	trackIds: string[],
+	artwork?: TransferredArtwork,
+	quiet = false
+): Promise<string | undefined> {
+	const name = `“${metadata.name}”`;
+	try {
+		const { importTransferredPlaylist } = await import('./library');
+		const cover = artwork && new Blob([artwork.bytes], { type: artwork.type });
+		const id = await importTransferredPlaylist(metadata, trackIds, cover);
+		const action = { label: 'Open', onClick: () => void openPlaylist(id) };
+		if (!quiet) toast.success(`Added the playlist ${name} to your library.`, { action });
+		return id;
+	} catch (error) {
+		const reason = errorText(error, 'Something went wrong.');
+		const description = 'Its tracks are still in your library.';
+		toast.error(`Couldn't make the playlist ${name}: ${reason}`, { description });
+		return undefined;
+	}
+}
+export function openPlaylist(id: string) {
+	return goto(resolve('/playlists/playlist/[slug]', { slug: id }));
 }
 
 export function isBatchOver(batch: { status: string }): boolean {
@@ -608,14 +701,15 @@ function endOutgoingBatch(status: BatchEnd, error?: string) {
 	const description = capitalize(describeBatch(batch));
 	if (status === 'failed') toast.error(error ?? ENDED_UNEXPECTEDLY, { description });
 }
-/** What notices call a batch: the album “Name”, or e.g. 12 tracks. */
+/** What notices call a batch: the album or playlist “Name”, or e.g. 12 tracks. */
 function describeBatch(batch: OutgoingBatch): string {
-	const album = batch.album?.metadata.name;
-	return album ? `the album “${album}”` : `${batch.items.length} tracks`;
+	if (batch.album) return `the album “${batch.album.metadata.name}”`;
+	if (batch.playlist) return `the playlist “${batch.playlist.metadata.name}”`;
+	return `${batch.items.length} tracks`;
 }
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-type BatchArgs = [OwnDevice, OutgoingBatchItem[], unreadable?: number, album?: AlbumToSend];
-export async function sendBatch(...[target, items, unreadable = 0, album]: BatchArgs) {
+type BatchArgs = [OwnDevice, OutgoingBatchItem[], unreadable?: number, from?: TracksCollection];
+export async function sendBatch(...[target, items, unreadable = 0, from = {}]: BatchArgs) {
 	const fail = (error: string): TransferReply => ({ ok: false, error });
 	if (items.length < 2 || items.length > MAX_BATCH_TRACKS) {
 		return fail(`Pick between 2 and ${MAX_BATCH_TRACKS} tracks.`);
@@ -625,10 +719,11 @@ export async function sendBatch(...[target, items, unreadable = 0, album]: Batch
 	if (current && !isBatchOver(current)) return fail(busy);
 	const id = uuidv4();
 	const counts = { index: 0, doneBytes: 0, sent: 0, failed: 0, results: [] };
-	outgoingBatch.set({ id, target, items, status: 'offered', unreadable, album, ...counts });
+	const { album, playlist } = from;
+	const batch: OutgoingBatch = { id, target, items, status: 'offered', unreadable, ...counts };
+	outgoingBatch.set({ ...batch, album, playlist });
 	// Up before the offer goes out, so an answer that comes back quickly can take it down.
-	const what = album ? `the album “${album.metadata.name}”` : `${items.length} tracks`;
-	const after = ` to accept ${what}`;
+	const after = ` to accept ${describeBatch({ ...batch, album, playlist })}`;
 	showWaiting(id, target.name, after, () => void cancelOutgoingBatch());
 	const reply = await offerBatchItem(id);
 	if (reply.ok || get(outgoingBatch)?.id !== id) return reply;
@@ -655,10 +750,18 @@ async function offerBatchItem(batchId: string): Promise<TransferReply> {
 	});
 	const info = { id: batchId, index, count: items.length, remainingBytes };
 	const listed = index === 0 ? { tracks: items.map(list) } : {};
-	const named = batch.album ? { album: batch.album.metadata.name } : {};
+	const named = batch.album
+		? { album: batch.album.metadata.name }
+		: batch.playlist
+			? { playlist: batch.playlist.metadata.name }
+			: {};
 	const { file, data, song, label } = items[index];
 	const details = { ...info, ...listed, ...named };
-	const reply = await sendOffer(batch.target, file, data, song, label, details, batch.album);
+	// The playlist's cover only needs to arrive once.
+	const { playlist } = batch;
+	const lighter = playlist && batch.sent > 0 ? { metadata: playlist.metadata } : playlist;
+	const from = { album: batch.album, playlist: lighter };
+	const reply = await sendOffer(batch.target, file, data, song, label, details, from);
 	if (!reply.ok) return reply;
 	const now = get(outgoingBatch);
 	if (now?.id !== batchId || isBatchOver(now)) void cancelOutgoing(reply.transferId);
@@ -702,7 +805,8 @@ function nextBatchItem(batch: OutgoingBatch, outcome: 'sent' | 'failed') {
 	void offerBatchItem(batch.id).then((r) => r.ok || endOutgoingBatch('failed', r.error));
 }
 async function retryBatch(batch: OutgoingBatch) {
-	const reply = await sendBatch(batch.target, batch.items, batch.unreadable, batch.album);
+	const from = { album: batch.album, playlist: batch.playlist };
+	const reply = await sendBatch(batch.target, batch.items, batch.unreadable, from);
 	if (!reply.ok) toast.error(reply.error);
 }
 export async function cancelOutgoingBatch() {
@@ -749,6 +853,31 @@ function endIncomingBatch(id: string, status: BatchEnd, error?: string) {
 	clearNextFileTimer(id);
 	const ended = { status, error, transferId: undefined, cancelling: false };
 	updateIncomingBatch(id, (b) => ({ ...b, ...ended }));
+	void finishIncomingPlaylist(id);
+}
+/**
+ * A playlist another device is sending as a batch: its details, and the IDs its tracks got here
+ * by their place in the batch. It's made once the batch is over and every track is saved.
+ */
+type IncomingPlaylist = {
+	metadata?: TransferredPlaylistMetadata;
+	artwork?: TransferredArtwork;
+	saving: number;
+	trackIds: (string | undefined)[];
+};
+const incomingPlaylists = new Map<string, IncomingPlaylist>();
+async function finishIncomingPlaylist(batchId: string) {
+	const entry = incomingPlaylists.get(batchId);
+	if (!entry || entry.saving > 0) return;
+	const batch = findBatchIn(batchId);
+	if (batch && !isBatchOver(batch)) return;
+	incomingPlaylists.delete(batchId);
+	const trackIds = entry.trackIds.filter((id): id is string => !!id);
+	if (!entry.metadata || !trackIds.length) return;
+	// The batch's popup says it was made, if it's still open; otherwise a notice does.
+	const quiet = !!findBatchIn(batchId);
+	const playlistId = await addReceivedPlaylist(entry.metadata, trackIds, entry.artwork, quiet);
+	if (playlistId) updateIncomingBatch(batchId, (b) => ({ ...b, playlistId }));
 }
 function receiveBatchOffer(offer: TransferOffer, info: TransferBatch) {
 	const transfer: IncomingTransfer = { offer, status: 'pending', received: 0, batchId: info.id };
@@ -759,7 +888,7 @@ function receiveBatchOffer(offer: TransferOffer, info: TransferBatch) {
 		const save = { location: INTERNAL_LOCATION, onDuplicate: 'skip' as const };
 		const list = { count: info.count - info.index, tracks: info.tracks?.slice(info.index) };
 		const base = { id: info.id, sender: offer.sender, size: info.remainingBytes, ...list };
-		const named = { album: info.album };
+		const named = { album: info.album, playlist: info.playlist };
 		const all = { ...base, ...named, ...place, ...save, ...counts };
 		const created: IncomingBatch = { ...all, status: 'pending' };
 		incomingBatches.update((all) => [...all, created]);
@@ -833,8 +962,21 @@ async function addBatchItem(batchId: string, transfer: IncomingTransfer, at: num
 	const batch = findBatchIn(batchId);
 	if (!batch) return closeIncoming(transfer.offer.id);
 	const onDuplicate = batch.onDuplicate === 'skip' ? undefined : batch.onDuplicate;
-	const result = await saveReceived(transfer, batch.location, batch.folderName, onDuplicate, true);
-	countBatchResult(batchId, result, at);
+	// Note the playlist's details and which tracks it gets, for finishIncomingPlaylist.
+	const received = receivedFiles.get(transfer.offer.id);
+	let entry = incomingPlaylists.get(batchId);
+	if (!entry) incomingPlaylists.set(batchId, (entry = { saving: 0, trackIds: [] }));
+	if (received?.playlist) entry.metadata = received.playlist;
+	else if (!entry.metadata && batch.playlist)
+		entry.metadata = { name: batch.playlist, description: '' };
+	entry.artwork ??= received?.playlistArtwork;
+	entry.saving++;
+	const save = [batch.location, batch.folderName, onDuplicate, true] as const;
+	const { outcome, trackId } = await saveReceived(transfer, ...save);
+	entry.saving--;
+	entry.trackIds[at] = trackId;
+	countBatchResult(batchId, outcome, at);
+	void finishIncomingPlaylist(batchId);
 }
 function countBatchResult(batchId: string, result: Result, at: number) {
 	const count = (b: IncomingBatch) => ({ ...b, [result]: b[result] + 1 });
@@ -880,9 +1022,9 @@ function request<E extends Requests>(event: E, payload: Parameters<PeerClientEve
 	);
 }
 type OfferArgs = [OwnDevice, TransferFile, Blob, Song, label?: string, batch?: TransferBatch];
-type AlbumArg = [album?: AlbumToSend]; // sent with the track when it's part of an album
+type FromArg = [from?: TracksCollection]; // sent with the track when it's part of one
 export async function sendOffer(
-	...[target, file, data, song, label, batch, album]: [...OfferArgs, ...AlbumArg]
+	...[target, file, data, song, label, batch, from]: [...OfferArgs, ...FromArg]
 ) {
 	label ??= file.name;
 	const strip = (key: string, value: unknown) =>
@@ -892,17 +1034,9 @@ export async function sendOffer(
 	const reply = await request('peer:offer', payload);
 	if (!reply.ok) return reply;
 	const { transferId } = reply;
-	const offer = {
-		transferId,
-		target,
-		file,
-		data,
-		track,
-		album,
-		label,
-		sent: 0,
-		batchId: batch?.id
-	};
+	const { album, playlist } = from ?? {};
+	const base = { transferId, target, file, data, track, label, sent: 0, batchId: batch?.id };
+	const offer = { ...base, album, playlist };
 	outgoingOffers.update((list) => [...list, { ...offer, status: 'pending' }]);
 	const cancel = () => void cancelOutgoing(transferId);
 	if (!batch) showWaiting(transferId, target.name, ` to accept "${label}"`, cancel);

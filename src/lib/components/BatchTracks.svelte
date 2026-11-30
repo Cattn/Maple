@@ -36,7 +36,8 @@
 		title,
 		details,
 		tracks,
-		artwork
+		artwork,
+		icon = 'tracks'
 	}: {
 		title: string;
 		details: Snippet;
@@ -44,6 +45,8 @@
 		tracks?: BatchTrackRow[];
 		/** A cover to show (e.g. an album's) in place of the tracks icon. */
 		artwork?: string;
+		/** The icon shown without artwork: the tracks icon, or the playlists one (as in the sidebar). */
+		icon?: 'tracks' | 'playlist';
 	} = $props();
 
 	let open = $state(false);
@@ -87,14 +90,16 @@
 				<svg width="20" height="20" viewBox="0 0 24 24">
 					<path
 						fill="currentColor"
-						d="M12.5 15q1.05 0 1.775-.725T15 12.5V7h3V5h-4v5.5q-.325-.25-.7-.375T12.5 10q-1.05 0-1.775.725T10 12.5t.725 1.775T12.5 15M8 18q-.825 0-1.412-.587T6 16V4q0-.825.588-1.412T8 2h12q.825 0 1.413.588T22 4v12q0 .825-.587 1.413T20 18zm-4 4q-.825 0-1.412-.587T2 20V6h2v14h14v2z"
+						d={icon === 'playlist'
+							? 'M14 6H4c-.55 0-1 .45-1 1s.45 1 1 1h10c.55 0 1-.45 1-1s-.45-1-1-1m0 4H4c-.55 0-1 .45-1 1s.45 1 1 1h10c.55 0 1-.45 1-1s-.45-1-1-1M4 16h6c.55 0 1-.45 1-1s-.45-1-1-1H4c-.55 0-1 .45-1 1s.45 1 1 1M19 6c-1.1 0-2 .9-2 2v6.18c-.31-.11-.65-.18-1-.18c-1.84 0-3.28 1.64-2.95 3.54c.21 1.21 1.2 2.2 2.41 2.41c1.9.33 3.54-1.11 3.54-2.95V8h2c.55 0 1-.45 1-1s-.45-1-1-1z'
+							: 'M12.5 15q1.05 0 1.775-.725T15 12.5V7h3V5h-4v5.5q-.325-.25-.7-.375T12.5 10q-1.05 0-1.775.725T10 12.5t.725 1.775T12.5 15M8 18q-.825 0-1.412-.587T6 16V4q0-.825.588-1.412T8 2h12q.825 0 1.413.588T22 4v12q0 .825-.587 1.413T20 18zm-4 4q-.825 0-1.412-.587T2 20V6h2v14h14v2z'}
 					/>
 				</svg>
 			</div>
 		{/if}
 		<div class="min-w-0 flex-1">
-			<p class="text-on-surface truncate text-sm font-semibold">{title}</p>
-			<p class="text-on-surface-variant truncate text-xs">{@render details()}</p>
+			<p class="text-on-surface text-sm font-semibold [overflow-wrap:anywhere]">{title}</p>
+			<p class="text-on-surface-variant text-xs [overflow-wrap:anywhere]">{@render details()}</p>
 		</div>
 		{#if tracks?.length}
 			<span class="text-on-surface-variant flex shrink-0 items-center gap-0.5 text-xs font-medium">
@@ -136,7 +141,7 @@
 							(track.status === 'waiting' || track.status === 'unreadable') && 'opacity-60'
 						]}
 					>
-						<span class="text-on-surface block truncate text-xs font-semibold" title={track.title}
+						<span class="text-on-surface block text-xs font-semibold [overflow-wrap:anywhere]"
 							>{track.title || 'Untitled'}</span
 						>
 						{#if track.artist !== undefined || track.size !== undefined}
@@ -149,6 +154,7 @@
 									.join(' · ')}</span
 							>
 						{/if}
+
 					</span>
 					{#if track.status && track.status !== 'waiting'}
 						<span

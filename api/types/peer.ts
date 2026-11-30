@@ -20,6 +20,8 @@ export interface TransferBatch {
     tracks?: (TransferBatchTrack & { file: TransferFile })[];
     /** Set when the batch is an album's tracks: the album's name, for the receiver's prompt. */
     album?: string
+    /** Set when the batch is a playlist's tracks: the playlist's name, for the receiver's prompt. */
+    playlist?: string
 }
 
 export interface TransferBatchTrack {

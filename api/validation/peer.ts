@@ -23,7 +23,10 @@ const transferBatchSchema = z.object({
 	count: z.number().int().min(2).max(MAX_BATCH_FILES),
 	remainingBytes: byteCount,
 	tracks: z.array(batchTrackSchema).max(MAX_BATCH_FILES).optional(),
-	album: z.string().trim().min(1).max(255).optional()
+	album: z.string().trim().min(1).max(255).optional(),
+	playlist: z.string().trim().min(1).max(255).optional()
+}).refine(({ album, playlist }) => !(album && playlist), {
+	message: 'A batch is an album or a playlist, not both.'
 });
 
 export const transferRequestSchema = z.object({
