@@ -12,9 +12,23 @@ export interface TransferFile {
     type: string
 }
 
+export interface TransferBatch {
+    id: string
+    index: number
+    count: number
+    remainingBytes: number
+    tracks?: (TransferBatchTrack & { file: TransferFile })[];
+}
+
+export interface TransferBatchTrack {
+    title: string
+    artist: string
+}
+
 export interface TransferRequest {
     targetDeviceId: string
     file: TransferFile
+    batch?: TransferBatch
 }
 
 export interface TransferOffer {
@@ -22,6 +36,7 @@ export interface TransferOffer {
     sender: OwnDevice
     targetDeviceId: string
     file: TransferFile
+    batch?: TransferBatch
 }
 
 export interface TransferDecision {

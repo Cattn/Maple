@@ -1,13 +1,34 @@
 import * as z from 'zod';
-
 // checks if the sent data meets our requirements
+
+export const MAX_BATCH_FILES = 500;
+
+const byteCount = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+
+const transferFileSchema = z.object({
+	name: z.string().trim().min(1).max(255),
+	size: byteCount,
+	type: z.string().max(255)
+});
+
+const batchTrackSchema = z.object({
+	title: z.string().max(200),
+	artist: z.string().max(200),
+	file: transferFileSchema
+});
+
+const transferBatchSchema = z.object({
+	id: z.uuid(),
+	index: z.number().int().nonnegative(),
+	count: z.number().int().min(2).max(MAX_BATCH_FILES),
+	remainingBytes: byteCount,
+	tracks: z.array(batchTrackSchema).max(MAX_BATCH_FILES).optional()
+});
+
 export const transferRequestSchema = z.object({
 	targetDeviceId: z.string().min(1).max(128),
-	file: z.object({
-		name: z.string().trim().min(1).max(255),
-		size: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-		type: z.string().max(255)
-	})
+	file: transferFileSchema,
+	batch: transferBatchSchema.optional()
 });
 
 export const deviceRegistrationSchema = z.object({
@@ -27,7 +48,10 @@ export const transferCancelSchema = z.object({
 
 export const transferReadySchema = z.object({
 	transferId: z.uuid(),
-	peerId: z.string().max(128).regex(/^[a-zA-Z0-9]+(?:[ _-][a-zA-Z0-9]+)*$/)
+	peerId: z
+		.string()
+		.max(128)
+		.regex(/^[a-zA-Z0-9]+(?:[ _-][a-zA-Z0-9]+)*$/)
 });
 
 export const transferFinishSchema = z.object({

@@ -1,5 +1,5 @@
 import type { Database } from "../storage/sqlite.js";
-import type { OwnDevice, TransferOffer, TransferEnded } from "../types/peer.js";
+import type { OwnDevice, TransferOffer, TransferEnded, TransferFile } from "../types/peer.js";
 import type { MapleServer, MapleSocket } from "../types/socket.js";
 import { activeSession } from "../auth/session.js";
 import { accountRoom } from "./io.js";
@@ -23,11 +23,55 @@ interface PendingOffer {
 	expiryTimer: ReturnType<typeof setTimeout>;
 }
 
+interface ApprovedBatch {
+	senderSocketId: string;
+	targetSocketId: string;
+	files: TransferFile[];
+	nextIndex: number;
+	remainingBytes: number;
+	timer?: ReturnType<typeof setTimeout>;
+}
+
+function batchKey(senderSocketId: string, batchId: string): string {
+	return `${senderSocketId}:${batchId}`;
+}
+
+function sameFile(expected: TransferFile | undefined, offered: TransferFile): boolean {
+	if (!expected) return false;
+	return expected.name === offered.name && expected.size === offered.size && expected.type === offered.type;
+}
+
 export class PeerManager {
 	private accounts = new Map<string, Map<string, ConnectedDevice>>();
-    private offers = new Map<string, PendingOffer>();
-    
-    constructor(private io: MapleServer, private db: Database) {}
+	private offers = new Map<string, PendingOffer>();
+	private approvedBatches = new Map<string, ApprovedBatch>();
+
+	constructor(private io: MapleServer, private db: Database) {}
+
+	private clearBatch(key: string): void {
+		clearTimeout(this.approvedBatches.get(key)?.timer);
+		this.approvedBatches.delete(key);
+	}
+
+	private finishBatchItem(pending: PendingOffer, reason: TransferEnded['reason']): void {
+		const { batch, file } = pending.offer;
+		if (!batch) return;
+
+		const key = batchKey(pending.senderSocketId, batch.id);
+		const approved = this.approvedBatches.get(key);
+		if (!approved) return;
+
+		const nextIndex = batch.index + 1;
+		const canContinue = pending.status === 'accepted' && (reason === 'completed' || reason === 'failed');
+		if (!canContinue || nextIndex === approved.files.length) {
+			this.clearBatch(key);
+			return;
+		}
+
+		approved.nextIndex = nextIndex;
+		approved.remainingBytes -= file.size;
+		approved.timer = setTimeout(() => this.clearBatch(key), OFFER_EXPIRY_MS);
+	}
 
 	private endTransfer(transferId: string, reason: TransferEnded['reason']): void {
 		const pending = this.offers.get(transferId);
@@ -37,6 +81,7 @@ export class PeerManager {
 
 		clearTimeout(pending.expiryTimer);
 		this.offers.delete(transferId);
+		this.finishBatchItem(pending, reason);
 
 		this.io
 			.to(pending.senderSocketId)
@@ -156,7 +201,53 @@ export class PeerManager {
 				}
 			}
 
-			const targetSocketId = target.socketIds.values().next().value;
+			const { file, batch } = parsed.data;
+			let targetSocketId = target.socketIds.values().next().value;
+
+			if (batch?.index === 0) {
+				if (this.approvedBatches.has(batchKey(client.id, batch.id))) {
+					reply({ ok: false, error: 'This batch has already been accepted.' });
+					return;
+				}
+
+				const { tracks } = batch;
+				if (!tracks || tracks.length !== batch.count) {
+					reply({ ok: false, error: 'The first offer must include every file in the batch.' });
+					return;
+				}
+
+				const totalBytes = tracks.reduce((total, track) => total + track.file.size, 0);
+				if (totalBytes !== batch.remainingBytes || !sameFile(tracks[0]?.file, file)) {
+					reply({ ok: false, error: 'The first offer does not match the batch file list.' });
+					return;
+				}
+			} else if (batch) {
+				const approved = this.approvedBatches.get(batchKey(client.id, batch.id));
+				if (!approved || !target.socketIds.has(approved.targetSocketId)) {
+					reply({ ok: false, error: 'This batch was not accepted by the receiving tab.' });
+					return;
+				}
+
+				if (batch.tracks !== undefined || batch.index !== approved.nextIndex) {
+					reply({ ok: false, error: 'Expected the next file in the batch.' });
+					return;
+				}
+
+				if (batch.count !== approved.files.length || batch.remainingBytes !== approved.remainingBytes) {
+					reply({ ok: false, error: 'The batch details have changed.' });
+					return;
+				}
+
+				if (!sameFile(approved.files[batch.index], file)) {
+					reply({ ok: false, error: 'This file does not match the approved batch.' });
+					return;
+				}
+
+				targetSocketId = approved.targetSocketId;
+				clearTimeout(approved.timer);
+				approved.timer = undefined;
+			}
+
 			if (targetSocketId === undefined) {
 				reply({ ok: false, error: 'The target device is unavailable.' });
 				return;
@@ -166,7 +257,8 @@ export class PeerManager {
 				id: randomUUID(),
 				sender: { ...sender.device },
 				targetDeviceId: target.device.id,
-				file: parsed.data.file
+				file,
+				...(batch ? { batch } : {})
 			};
 
 			const expiryTimer = setTimeout(() => {
@@ -224,6 +316,7 @@ export class PeerManager {
 				return;
 			}
 
+			const batch = pending.offer.batch;
 			if (accepted) {
 				const sender = this.io.sockets.sockets.get(pending.senderSocketId);
 		
@@ -242,9 +335,19 @@ export class PeerManager {
 		
 				clearTimeout(pending.expiryTimer);
 				pending.status = 'accepted';
+				if (batch?.index === 0 && batch.tracks) {
+					this.approvedBatches.set(batchKey(pending.senderSocketId, batch.id), {
+						senderSocketId: pending.senderSocketId,
+						targetSocketId: pending.targetSocketId,
+						files: batch.tracks.map((track) => track.file),
+						nextIndex: 0,
+						remainingBytes: batch.remainingBytes
+					});
+				}
 			} else {
 				clearTimeout(pending.expiryTimer);
 				this.offers.delete(transferId);
+				if (batch) this.clearBatch(batchKey(pending.senderSocketId, batch.id));
 			}
 
 			this.io.to(pending.senderSocketId).emit('peer:decision', {
@@ -402,6 +505,11 @@ export class PeerManager {
 			
 				if (isParticipant) {
 					this.endTransfer(transferId, 'disconnected');
+				}
+			}
+			for (const [key, batch] of this.approvedBatches) {
+				if (batch.senderSocketId === client.id || batch.targetSocketId === client.id) {
+					this.clearBatch(key);
 				}
 			}
 
