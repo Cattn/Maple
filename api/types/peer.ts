@@ -1,6 +1,9 @@
+export type DeviceType = 'desktop' | 'mobile';
+
 export interface OwnDevice {
     id: string;
     name: string;
+    deviceType: DeviceType;
 }
 
 export interface TransferFile {
@@ -48,6 +51,7 @@ export interface TransferEnded {
 export interface DeviceRegistration {
 	id: string;
 	name: string;
+	deviceType: DeviceType;
 }
 
 export type TransferReply = | { ok: true; transferId: string } | { ok: false; error: string};

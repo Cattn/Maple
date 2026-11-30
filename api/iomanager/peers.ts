@@ -75,7 +75,7 @@ export class PeerManager {
 				return;
 			}
 
-			const { id, name } = parsed.data;
+			const { id, name, deviceType } = parsed.data;
 
 			if (registeredDeviceId !== undefined && registeredDeviceId !== id) {
 				return;
@@ -90,7 +90,7 @@ export class PeerManager {
 			let entry = accountDevices.get(id);
 			if (!entry) {
 				entry = {
-					device: { id, name },
+					device: { id, name, deviceType },
 					socketIds: new Set()
 				};
 
