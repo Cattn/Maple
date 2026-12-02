@@ -12,7 +12,7 @@
 	import { startPlayback } from '$lib/player';
 	import { recentlyPlayedManager, type QueueSource } from '$lib/store';
 	import { confirmDialog } from '$lib/confirm.svelte';
-	import { tracksToSend } from '$lib/devices';
+	import { openSendPopup } from '$lib/devices';
 
 	const DEFAULT_PLACEHOLDER =
 		'https://raw.githubusercontent.com/Cattn/Maple/8c1ab06960d3cec36714bf99cd6cee4ebb53913a/static/temp/MapleD.svg';
@@ -305,7 +305,7 @@
 			hideSubmenuTimeout = null;
 		}
 		// TransferDialog (in the root layout) shows the device picker.
-		if (track) tracksToSend.set({ songs: [track] });
+		if (track) void openSendPopup({ songs: [track] });
 	}
 
 	async function handleSendAlbumToDevice() {
@@ -327,7 +327,7 @@
 					(a.trackNumber || 0) - (b.trackNumber || 0) ||
 					a.title.localeCompare(b.title)
 			);
-		if (songs.length) tracksToSend.set({ songs, album: current });
+		if (songs.length) await openSendPopup({ songs, album: current });
 	}
 
 	async function handleSendPlaylistToDevice() {
@@ -342,7 +342,7 @@
 		const current = (await OPFS.get().playlist(playlist.id)) ?? playlist;
 		const byId = new Map(tracks().map((song) => [song.id, song]));
 		const songs = [...new Set(current.tracks ?? [])].flatMap((id) => byId.get(id) ?? []);
-		if (songs.length) tracksToSend.set({ songs, playlist: current });
+		if (songs.length) await openSendPopup({ songs, playlist: current });
 	}
 
 	function handlePlaylistHover() {

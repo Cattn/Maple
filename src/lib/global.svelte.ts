@@ -3,11 +3,13 @@ import type { Song, Playlist, Artist, Album } from './types';
 import { browser } from '$app/environment';
 import { toast } from 'svelte-sonner';
 import { recentlyPlayedManager } from './store';
+import { reportTrackCount } from './devices';
 
 let tracksState: Song[] = $state([]);
 let playlistsState: Playlist[] = $state([]);
 let artistsState: Artist[] = $state([]);
 let albumsState: Album[] = $state([]);
+let libraryLoaded = $state(false);
 
 async function initialize() {
 	await OPFS.requestPersistentStorage();
@@ -79,6 +81,7 @@ async function checkLibraryStorage() {
 
 if (browser) {
 	initialize()
+		.then(() => libraryLoaded = true)
 		.then(checkLibraryStorage)
 		.catch((error) => {
 			console.error('Initialization failed:', error);
@@ -87,6 +90,13 @@ if (browser) {
 	window.addEventListener('focus', checkLibraryStorage);
 	document.addEventListener('visibilitychange', checkLibraryStorage);
 	window.setInterval(checkLibraryStorage, 5000);
+
+	// update the track count whenever the library is loaded
+	$effect.root(() => {
+		$effect(() => {
+			if (libraryLoaded) reportTrackCount(tracksState.length);
+		});
+	});
 }
 
 export const tracks = () => tracksState;

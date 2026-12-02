@@ -112,6 +112,19 @@ export class IFS {
 		if (paths.length) throw new Error('Choose the folder containing your existing tracks in their original subfolders.');
 	}
 
+	public static async requestReadAccess(sources: (SongSource | undefined)[]): Promise<void> {
+		const ids = new Set(sources.flatMap((s) => (s?.kind === 'linked-folder' ? [s.folderId] : [])));
+		for (const id of ids) {
+			const folder = (await this.getFolder(id)) as FileSystemDirectoryHandle & {
+				queryPermission?: (options: { mode: 'read' }) => Promise<PermissionState>;
+				requestPermission?: (options: { mode: 'read' }) => Promise<PermissionState>;
+			};
+			if (folder.queryPermission && (await folder.queryPermission({ mode: 'read' })) !== 'granted') {
+				await folder.requestPermission?.({ mode: 'read' });
+			}
+		}
+	}
+
 	/**
 	 * Make sure Maple may write into a linked folder, asking if needed. Asking only works during
 	 * a user gesture, so call this straight from the click, before any slow work.

@@ -40,13 +40,11 @@
 		playlistToSend,
 		renameSelf,
 		selfId,
-		sendBatch,
-		sendOffer,
+		sendSync,
 		tracksToSend,
 		type BatchDuplicateChoice,
 		type IncomingBatch,
-		type OutgoingBatch,
-		type OutgoingBatchItem
+		type OutgoingBatch
 	} from '$lib/devices';
 
 	const MAX_NAME = 40;
@@ -375,7 +373,7 @@
 		const picked = $tracksToSend?.songs ?? [];
 		const pickedAlbumNow = $tracksToSend?.album;
 		const pickedPlaylistNow = $tracksToSend?.playlist;
-		pickedId = null;
+		pickedId = $tracksToSend?.targetId ?? null;
 		songFiles = undefined;
 		artwork = undefined;
 		sendError = undefined;
@@ -420,16 +418,7 @@
 	async function sendPicked() {
 		const picked = $tracksToSend;
 		const to = target;
-		const files = songFiles;
-		if (!picked || !to || !files || sending) return;
-		// Tracks that couldn't be read are left out.
-		const items: OutgoingBatchItem[] = picked.songs.flatMap((song, i) => {
-			const data = files[i];
-			if (!data) return [];
-			const name = song.fileName || `${song.title}.${song.ext}`;
-			return [{ song, label: song.title, data, file: { name, size: data.size, type: data.type } }];
-		});
-		if (!items.length) return;
+		if (!picked || !to || !readableCount || sending) return;
 		sending = true;
 		sendError = undefined;
 		// An album's metadata and cover go with each of its tracks; so do a playlist's, for the
@@ -439,18 +428,7 @@
 			playlist: picked.playlist ? await playlistToSend(picked.playlist) : undefined
 		};
 		// The files go with the offer; devices.ts sends them once the other device accepts.
-		const reply =
-			items.length === 1
-				? await sendOffer(
-						to,
-						items[0].file,
-						items[0].data,
-						items[0].song,
-						items[0].label,
-						undefined,
-						collection
-					)
-				: await sendBatch(to, items, picked.songs.length - items.length, collection);
+		const reply = await sendSync(to, picked.songs, collection);
 		sending = false;
 		// From here a "waiting" notice takes over until the other device answers.
 		if (reply.ok) {

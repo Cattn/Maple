@@ -1,0 +1,256 @@
+<script lang="ts">
+	import { Button } from 'm3-svelte';
+	import { SvelteMap } from 'svelte/reactivity';
+	import type { OwnDevice } from '$shared/types/peer';
+	import { tracks } from '$lib/global.svelte';
+	import {
+		devices,
+		incomingBatches,
+		isBatchOver,
+		MAX_BATCH_TRACKS,
+		outgoingBatch,
+		planSync,
+		renameSelf,
+		openSendPopup,
+		selfId
+	} from '$lib/devices';
+	import SelectTracks from './SelectTracks.svelte';
+
+	const MAX_NAME = 40; // max name allowed
+
+	let selecting = $state(false);
+	let renaming = $state(false);
+	let draftName = $state('');
+
+	let self = $derived($devices.find((d) => d.id === $selfId));
+	let others = $derived($devices.filter((d) => d.id !== $selfId));
+	let trackCount = $derived(tracks().length);
+
+	type Plan = Awaited<ReturnType<typeof planSync>>;
+	type ReadyPlan = Extract<Plan, { ok: true }>;
+
+	const plans = new SvelteMap<string, Plan>();
+	
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
+	const comparedAt = new Map<string, { counts: string }>(); 
+
+	// don't compare if a batch is active
+	let batchActive = $derived(
+		($outgoingBatch && !isBatchOver($outgoingBatch)) ||
+			$incomingBatches.some((b) => !isBatchOver(b))
+	);
+
+	const countsOf = (device: OwnDevice) => `${device.trackCount}:${trackCount}`;
+
+	// compare if the library counts have changed
+	$effect(() => {
+		// if a device goes offline, it needs to be compared when back | Fixes the initial sync issue
+		for (const id of comparedAt.keys()) {
+			if (!others.some((d) => d.id === id)) {
+				comparedAt.delete(id);
+				plans.delete(id);
+			}
+		}
+		if (batchActive) return;
+		for (const device of others) {
+			const counts = countsOf(device);
+			if (comparedAt.get(device.id)?.counts !== counts) compare(device.id, counts);
+		}
+	});
+
+	async function compare(id: string, counts: string) {
+		const request = { counts };
+		comparedAt.set(id, request);
+		const plan = await planSync(id).catch(
+			(): Plan => ({ ok: false, error: "Couldn't read this device's library." })
+		);
+		if (comparedAt.get(id) === request) plans.set(id, plan); // ignore outdated answers
+	}
+
+	// open the send popup with this device picked
+	function sync(device: OwnDevice, plan: ReadyPlan) {
+		const songs = [...plan.missing, ...plan.duplicates].slice(0, MAX_BATCH_TRACKS);
+		void openSendPopup({ songs, targetId: device.id });
+	}
+
+	function startRename() {
+		if (!self) return;
+		draftName = self.name;
+		renaming = true;
+	}
+
+	function saveRename() {
+		if (!renaming || !draftName.trim()) return;
+		renaming = false;
+		renameSelf(draftName);
+	}
+
+	function onRenameKeydown(e: KeyboardEvent) {
+		if (e.key === 'Enter') {
+			e.preventDefault();
+			saveRename();
+		} else if (e.key === 'Escape') {
+			e.preventDefault();
+			renaming = false;
+		}
+	}
+
+	function focusAndSelect(node: HTMLInputElement) {
+		node.focus();
+		node.select();
+	}
+
+	const typeLabel = (device: OwnDevice) => (device.deviceType === 'mobile' ? 'Mobile' : 'Desktop');
+</script>
+
+{#snippet deviceIcon(device: OwnDevice, highlighted = false)}
+	<div
+		class={[
+			'flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl',
+			highlighted
+				? 'bg-primary-container text-on-primary-container'
+				: 'bg-surface-container-high text-on-surface-variant'
+		]}
+		aria-hidden="true"
+	>
+		<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24">
+			<!-- Phone or laptop icon, depending on the device type -->
+			<path
+				fill="currentColor"
+				d={device.deviceType === 'mobile'
+					? 'M6 23q-.425 0-.712-.288T5 22V2q0-.425.288-.712T6 1h12q.425 0 .713.288T19 2v20q0 .425-.288.713T18 23zm1-2h10V3H7zm5-15q.425 0 .713-.288T13 5t-.288-.712T12 4t-.712.288T11 5t.288.713T12 6m7 5V6h1v5z'
+					: 'M2 21q-.425 0-.712-.288T1 20t.288-.712T2 19h20q.425 0 .713.288T23 20t-.288.713T22 21zm3-3q-.825 0-1.412-.587T3 16V5q0-.825.588-1.412T5 3h14q.825 0 1.413.588T21 5v11q0 .825-.587 1.413T19 18zm0-2h14V5H5z'}
+			/>
+		</svg>
+	</div>
+{/snippet}
+
+{#if selecting}
+	<SelectTracks onclose={() => (selecting = false)} />
+{:else if $devices.length === 0}
+	<div class="flex flex-col items-center justify-center py-16 text-center">
+		<p class="text-on-surface text-lg font-bold">Not connected</p>
+		<p class="text-on-surface-variant mt-1 max-w-xs text-sm">
+			Your devices show up here once Maple is connected to the server.
+		</p>
+	</div>
+{:else}
+	<section class="flex flex-col gap-3.5" aria-label="Online devices">
+		<div class="flex items-center gap-2">
+			<span class="bg-primary h-2 w-2 rounded-full"></span>
+			<h2 class="text-on-surface-variant text-sm font-semibold">Online</h2>
+		</div>
+
+		<div class="flex flex-col gap-3">
+			<!-- this device -->
+			{#if self}
+				<div class="bg-surface-container flex flex-col gap-4 rounded-3xl p-4 sm:p-5">
+					<div class="flex flex-wrap items-center justify-between gap-3">
+						<div class="flex min-w-0 flex-1 items-center gap-3.5">
+							{@render deviceIcon(self, true)}
+
+							<!-- Rename editor -->
+							{#if renaming}
+								<div class="flex min-w-0 flex-1 items-center gap-2">
+									<input
+										type="text"
+										use:focusAndSelect
+										maxlength={MAX_NAME}
+										bind:value={draftName}
+										onkeydown={onRenameKeydown}
+										aria-label="This device's name"
+										class="bg-surface text-on-surface ring-primary min-w-0 flex-1 rounded-xl px-3 py-1.5 text-sm ring-2 outline-none"
+									/>
+									<Button variant="filled" onclick={saveRename} disabled={!draftName.trim()}>
+										Save
+									</Button>
+									<Button variant="text" onclick={() => (renaming = false)}>Cancel</Button>
+								</div>
+							{:else}
+								<div class="min-w-0 flex-1">
+									<div class="flex flex-wrap items-center gap-2">
+										<p class="text-on-surface truncate text-base font-bold">{self.name}</p>
+										<span
+											class="bg-primary/15 text-primary rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+										>
+											This device
+										</span>
+									</div>
+									<p class="text-on-surface-variant mt-0.5 text-xs">
+										{trackCount.toLocaleString()}
+										{trackCount === 1 ? 'track' : 'tracks'}
+									</p>
+								</div>
+							{/if}
+						</div>
+
+						{#if !renaming}
+							<div class="flex shrink-0 flex-wrap items-center gap-2">
+								<Button variant="tonal" onclick={startRename}>Rename</Button>
+							</div>
+						{/if}
+					</div>
+				</div>
+			{/if}
+
+			<!-- all other devices -->
+			{#each others as device (device.id)}
+				{@const plan = plans.get(device.id)}
+				<div class="bg-surface-container flex flex-col gap-4 rounded-3xl p-4 sm:p-5">
+					<div class="flex flex-wrap items-center justify-between gap-3">
+						<div class="flex min-w-0 flex-1 items-center gap-3.5">
+							{@render deviceIcon(device)}
+							<div class="min-w-0 flex-1">
+								<p class="text-on-surface truncate text-base font-bold">{device.name}</p>
+								<p class="text-on-surface-variant mt-0.5 text-xs">
+									{typeLabel(device)}
+									{#if device.trackCount !== undefined}
+										· {device.trackCount.toLocaleString()}
+										{device.trackCount === 1 ? 'track' : 'tracks'}
+									{/if}
+								</p>
+								<p class="text-on-surface-variant mt-0.5 text-xs">
+									<!-- show sync info, such as how many tracks are missing or duplicated -->
+									{#if !plan}
+										Comparing libraries…
+									{:else if !plan.ok}
+										<span class="text-error">{plan.error}</span>
+									{:else if !plan.missing.length && !plan.duplicates.length}
+										Device is synced
+									{:else}
+										<span class="text-primary font-semibold">
+											{plan.missing.length.toLocaleString()} missing
+										</span>
+										{#if plan.duplicates.length}
+											· {plan.duplicates.length.toLocaleString()} possible duplicates
+										{/if}
+									{/if}
+								</p>
+							</div>
+						</div>
+
+						<div class="flex shrink-0 flex-wrap items-center gap-2">
+							{#if plan && !plan.ok}
+								<Button variant="text" onclick={() => compare(device.id, countsOf(device))}>
+									Try again
+								</Button>
+							{:else if plan && (plan.missing.length || plan.duplicates.length)}
+								<Button variant="filled" disabled={batchActive} onclick={() => sync(device, plan)}
+									>Sync</Button
+								>
+							{/if}
+							<!-- Opens the track picker -->
+							<Button variant="tonal" onclick={() => (selecting = true)}>Send</Button>
+						</div>
+					</div>
+				</div>
+			{/each}
+		</div>
+
+		{#if others.length === 0}
+			<p class="text-on-surface-variant text-sm">
+				No other devices are online. Open Maple on another device signed in to this account.
+			</p>
+		{/if}
+	</section>
+{/if}

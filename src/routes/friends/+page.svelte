@@ -21,11 +21,14 @@
 	} from '$lib/store';
 	import type { Friend, Profile } from '$lib/types';
 	import TransfersList from '$lib/components/TransfersList.svelte';
+	import DevicesList from '$lib/components/DevicesList.svelte';
+	import { devices } from '$lib/devices';
 
 	const REQUESTS_HIDDEN_KEY = 'friends.requestsHidden';
 
 	const TABS = [
 		{ id: 'friends', label: 'Friends' },
+		{ id: 'devices', label: 'Devices' },
 		{ id: 'transfers', label: 'Transfers' }
 	] as const;
 
@@ -491,6 +494,19 @@
 						]}
 					>
 						<span>{tab.label}</span>
+						<!-- device count next to the tab -->
+						{#if tab.id === 'devices' && $devices.length > 0}
+							<span
+								class={[
+									'rounded-full px-1.5 py-0.5 text-[10px] leading-none font-bold',
+									active
+										? 'bg-on-primary/20 text-on-primary'
+										: 'bg-surface-container-highest text-on-surface-variant'
+								]}
+							>
+								{$devices.length}
+							</span>
+						{/if}
 					</button>
 				{/each}
 			</nav>
@@ -498,6 +514,8 @@
 
 		{#if activeTab === 'transfers'}
 			<TransfersList />
+		{:else if activeTab === 'devices'}
+			<DevicesList />
 		{:else}
 			<div class="flex flex-col gap-9">
 				<div class="flex items-center justify-end gap-2">

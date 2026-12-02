@@ -2,7 +2,7 @@
 	import { Button, Checkbox } from 'm3-svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { tracks } from '$lib/global.svelte';
-	import { MAX_BATCH_TRACKS, tracksToSend } from '$lib/devices';
+	import { MAX_BATCH_TRACKS, openSendPopup } from '$lib/devices';
 
 	/**
 	 * Select mode on the Transfers tab: pick tracks from the library to send to another device
@@ -49,7 +49,7 @@
 
 	function send() {
 		if (!picked.length || tooMany) return;
-		tracksToSend.set({ songs: picked, onSent: onclose });
+		void openSendPopup({ songs: picked, onSent: onclose });
 	}
 </script>
 

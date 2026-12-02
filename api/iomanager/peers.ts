@@ -4,9 +4,10 @@ import type { MapleServer, MapleSocket } from "../types/socket.js";
 import { activeSession } from "../auth/session.js";
 import { accountRoom } from "./io.js";
 import { randomUUID } from "node:crypto";
-import { transferRequestSchema, deviceRegistrationSchema, transferDecisionSchema, transferCancelSchema, transferReadySchema, transferFinishSchema } from "../validation/peer.js";
+import { transferRequestSchema, deviceRegistrationSchema, transferDecisionSchema, transferCancelSchema, transferReadySchema, transferFinishSchema, manifestRequestSchema, manifestSchema } from "../validation/peer.js";
 
 const OFFER_EXPIRY_MS = 300_000; // 5 minutes until expiration
+const MANIFEST_TIMEOUT_MS = 10_000; // 10 seconds until timeout
 
 interface ConnectedDevice {
 	device: OwnDevice;
@@ -30,6 +31,10 @@ interface ApprovedBatch {
 	nextIndex: number;
 	remainingBytes: number;
 	timer?: ReturnType<typeof setTimeout>;
+}
+
+function newestSocket(device: ConnectedDevice): string | undefined {
+	return [...device.socketIds].at(-1);
 }
 
 function batchKey(senderSocketId: string, batchId: string): string {
@@ -110,43 +115,111 @@ export class PeerManager {
 
         client.on('peer:register', (registration) => {
 			const sessionExpiresAt = activeSession(this.db, user);
+			// if the session has expired, disconnect the client
 			if (sessionExpiresAt === undefined) {
 				client.disconnect(true);
 				return;
 			}
 
+			// validate the data
 			const parsed = deviceRegistrationSchema.safeParse(registration);
 			if (!parsed.success) {
 				return;
 			}
 
-			const { id, name, deviceType } = parsed.data;
+			const { id, name, deviceType, trackCount } = parsed.data;
 
 			if (registeredDeviceId !== undefined && registeredDeviceId !== id) {
 				return;
 			}
 
 			let accountDevices = this.accounts.get(user.id);
+			// if the account has no devices, create a new map
 			if (!accountDevices) {
 				accountDevices = new Map();
 				this.accounts.set(user.id, accountDevices);
 			}
 
 			let entry = accountDevices.get(id);
+			// if this device isn't registered, then register it
 			if (!entry) {
 				entry = {
-					device: { id, name, deviceType },
+					device: { id, name, deviceType, trackCount },
 					socketIds: new Set()
 				};
 
 				accountDevices.set(id, entry);
+				// if the device is registered, then update the info
 			} else if (registeredDeviceId === id) {
-				entry.device.name = name;
+				entry.device = { id, name, deviceType, trackCount };
 			}
 
 			entry.socketIds.add(client.id);
 			registeredDeviceId = id;
 			publish();
+		});
+
+		client.on('peer:manifest', async (request, reply) => {
+			if (typeof reply !== 'function') {
+				return;
+			}
+
+			const sessionExpiresAt = activeSession(this.db, user);
+			if (sessionExpiresAt === undefined) {
+				reply({ ok: false, error: 'Your session has expired.' });
+				client.disconnect(true);
+				return;
+			}
+
+			const parsed = manifestRequestSchema.safeParse(request);
+			if (!parsed.success) {
+				reply({ ok: false, error: 'Invalid library request.' });
+				return;
+			}
+
+			if (registeredDeviceId === undefined) {
+				reply({ ok: false, error: 'Register this device first.' });
+				return;
+			}
+
+			// get the target device (own device)
+			const target = this.accounts.get(user.id)?.get(parsed.data.targetDeviceId);
+			const targetSocketId = target && newestSocket(target);
+			const targetSocket =
+				targetSocketId === undefined ? undefined : this.io.sockets.sockets.get(targetSocketId);
+
+			if (!target || !targetSocket) {
+				reply({ ok: false, error: 'The target device is unavailable.' });
+				return;
+			}
+
+			if (target.device.id === registeredDeviceId) {
+				reply({ ok: false, error: 'Choose another device' });
+				return;
+			}
+
+			let answer: unknown;
+			try {
+				answer = await targetSocket.timeout(MANIFEST_TIMEOUT_MS).emitWithAck('peer:manifest');
+			} catch {
+				reply({ ok: false, error: "The other device didn't answer." });
+				return;
+			}
+
+			// a device will refuse to send it's list if something is wrong with it, so we error if nothing is sent
+			if (answer === null) {
+				reply({ ok: false, error: 'The other device did not send a library list.' });
+				return;
+			}
+
+			// validate the data
+			const tracks = manifestSchema.safeParse(answer);
+			if (!tracks.success) {
+				reply({ ok: false, error: 'The other device sent an invalid library list.' });
+				return;
+			}
+
+			reply({ ok: true, tracks: tracks.data });
 		});
 
         client.on('peer:offer', (request, reply) => {
@@ -202,7 +275,7 @@ export class PeerManager {
 			}
 
 			const { file, batch } = parsed.data;
-			let targetSocketId = target.socketIds.values().next().value;
+			let targetSocketId = newestSocket(target);
 
 			if (batch?.index === 0) {
 				if (this.approvedBatches.has(batchKey(client.id, batch.id))) {

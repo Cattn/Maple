@@ -4,6 +4,7 @@ export interface OwnDevice {
     id: string;
     name: string;
     deviceType: DeviceType;
+    trackCount?: number;
 }
 
 export interface TransferFile {
@@ -18,9 +19,7 @@ export interface TransferBatch {
     count: number
     remainingBytes: number
     tracks?: (TransferBatchTrack & { file: TransferFile })[];
-    /** Set when the batch is an album's tracks: the album's name, for the receiver's prompt. */
     album?: string
-    /** Set when the batch is a playlist's tracks: the playlist's name, for the receiver's prompt. */
     playlist?: string
 }
 
@@ -71,7 +70,20 @@ export interface DeviceRegistration {
 	id: string;
 	name: string;
 	deviceType: DeviceType;
+    trackCount?: number;
 }
+
+export interface ManifestTrack {
+    id: string;
+    title: string;
+    artist: string;
+}
+
+export interface ManifestRequest {
+    targetDeviceId: string;
+}
+
+export type ManifestReply = | { ok: true; tracks: ManifestTrack[] } | { ok: false; error: string};
 
 export type TransferReply = | { ok: true; transferId: string } | { ok: false; error: string};
 
@@ -97,6 +109,10 @@ export interface PeerClientEvents {
         request: TransferFinish,
         reply: (result: TransferReply) => void
     ) => void
+    'peer:manifest': (
+        request: ManifestRequest,
+        reply: (result: ManifestReply) => void
+    ) => void
 }
 
 export interface PeerServerEvents {
@@ -105,4 +121,5 @@ export interface PeerServerEvents {
     'peer:decision': (decision: TransferDecision) => void;
     'peer:ended': (event: TransferEnded) => void;
     'peer:connect': (event: TransferReady) => void;
+    'peer:manifest': (reply: (tracks: ManifestTrack[] | null) => void) => void;
 }
