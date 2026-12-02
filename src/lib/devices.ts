@@ -505,6 +505,7 @@ async function startReceiving(offer: TransferOffer) {
 	peer.on('connection', async (conn) => {
 		if (connected) return conn.close();
 		connected = true;
+		
 		const chunks: ArrayBuffer[] = [];
 		let track: Meta;
 		let album: TransferredAlbumMetadata | undefined;
@@ -521,6 +522,7 @@ async function startReceiving(offer: TransferOffer) {
 			if (batchId && offer.batch) {
 				updateIncomingBatch(batchId, (b) => ({ ...b, known: setAt(b.known, at - b.start, known) }));
 			}
+			
 			// Each start message says the batch is a playlist too, so the popup names it even if the
 			// server didn't pass the playlist's name on with the offer.
 			const name = playlist?.name;

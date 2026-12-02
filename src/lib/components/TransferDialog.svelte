@@ -1,15 +1,14 @@
 <script lang="ts">
-	import { untrack, type Snippet } from 'svelte';
+	import type { Snippet } from 'svelte';
 	import { Button, Dialog, LinearProgress } from 'm3-svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { page } from '$app/state';
 	import type { TransferFile } from '$shared/types/peer';
 	import { OPFS } from '$lib/opfs';
 	import { IFS } from '$lib/ifs';
 	import UserSettings, { INTERNAL_LOCATION } from '$lib/preferences/usersettings';
 	import { openTrackFile } from '$lib/library';
-	import { isLoggedIn, socialTab } from '$lib/store';
+	import { isLoggedIn } from '$lib/store';
 	import DeviceMessage from './DeviceMessage.svelte';
 	import SelectMenu from './SelectMenu.svelte';
 	import BatchTracks, { type BatchTrackRow } from './BatchTracks.svelte';
@@ -44,7 +43,6 @@
 		sendBatch,
 		sendOffer,
 		tracksToSend,
-		transferHistory,
 		type BatchDuplicateChoice,
 		type IncomingBatch,
 		type OutgoingBatch,
@@ -52,35 +50,6 @@
 	} from '$lib/devices';
 
 	const MAX_NAME = 40;
-
-	// Once a transfer succeeds (sent, or added to this library), go to the Social page's
-	// Transfers tab, where finished transfers are listed. Declined, canceled and failed ones are
-	// listed too, but don't navigate away from what the user is doing.
-	// A batch does so once it's done rather than after its first track.
-	let lastFinishedId: string | undefined;
-	$effect(() => {
-		const latest = $transferHistory[0];
-		if (!latest || latest.id === lastFinishedId) return;
-		lastFinishedId = latest.id;
-		if (latest.batch || (latest.outcome !== 'sent' && latest.outcome !== 'imported')) return;
-		showTransfers();
-	});
-	let lastDoneBatch: string | undefined;
-	$effect(() => {
-		const done = [batchIn, batchOut].find(
-			(b) =>
-				b?.status === 'done' &&
-				(('imported' in b && b.imported > 0) || ('items' in b && b.sent > 0))
-		);
-		if (!done || done.id === lastDoneBatch) return;
-		lastDoneBatch = done.id;
-		showTransfers();
-	});
-
-	function showTransfers() {
-		socialTab.set('transfers');
-		if (untrack(() => page.url.pathname) !== resolve('/friends')) goto(resolve('/friends'));
-	}
 
 	/** One transfer as the popup sees it, whichever way it's going. */
 	interface Shown {

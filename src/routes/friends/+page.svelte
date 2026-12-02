@@ -3,7 +3,7 @@
 	import { browser } from '$app/environment';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { onDestroy, onMount, tick, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { slide } from 'svelte/transition';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { toast } from 'svelte-sonner';
@@ -16,7 +16,6 @@
 		isLoggedIn,
 		pendingRequests,
 		SavedUser,
-		socialTab,
 		socket,
 		title
 	} from '$lib/store';
@@ -30,9 +29,7 @@
 		{ id: 'transfers', label: 'Transfers' }
 	] as const;
 
-	// Shared so the transfer popup can open the Transfers tab. Back to Friends when leaving.
-	let activeTab = $derived($socialTab);
-	onDestroy(() => socialTab.set('friends'));
+	let activeTab = $state<(typeof TABS)[number]['id']>('friends');
 
 	function readRequestsExpanded() {
 		if (!browser) return true;
@@ -484,7 +481,7 @@
 					{@const active = activeTab === tab.id}
 					<button
 						type="button"
-						onclick={() => socialTab.set(tab.id)}
+						onclick={() => (activeTab = tab.id)}
 						aria-current={active ? 'page' : undefined}
 						class={[
 							'flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full border-none px-4 py-2 text-xs font-semibold transition-colors sm:flex-initial',
