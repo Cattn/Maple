@@ -61,7 +61,9 @@ type Result = 'imported' | 'skipped' | 'failed';
 type Flags = { completed?: boolean; cancelling?: boolean; batchId?: string; error?: string };
 type Duplicate = { duplicate?: { title: string; artist: string; linked: boolean } };
 type InBase = { offer: TransferOffer; status: 'pending' | 'answering' | 'accepted' | Ended };
-export type IncomingTransfer = Flags & Duplicate & InBase & { received: number };
+// Where a single track goes once it has arrived, picked when it was accepted.
+type SaveTo = { saveTo?: { location: string; folderName?: string } };
+export type IncomingTransfer = Flags & Duplicate & InBase & SaveTo & { received: number };
 type OutBase = { transferId: string; target: OwnDevice; file: TransferFile; data: Blob };
 type OutState = { status: 'pending' | 'accepted' | Ended; label: string; sent: number };
 export type OutgoingOffer = Flags & OutBase & OutState & { track: Meta } & TracksCollection;
@@ -485,7 +487,14 @@ function endIncomingTransfer(id: string, reason: Reason) {
 	if (transfer?.completed) return;
 	if (reason === 'completed') {
 		if (!transfer || isOver(transfer)) return;
-		return updateIncoming(id, (t) => ({ ...t, completed: true, received: t.offer.file.size }));
+		updateIncoming(id, (t) => ({ ...t, completed: true, received: t.offer.file.size }));
+		// A single track goes straight into the library, as a batch's do: accepting it was the
+		// answer. Only a track the library already has waits, for keep both or replace.
+		const { saveTo } = transfer;
+		if (transfer.batchId || transfer.duplicate || !saveTo || !receivedFiles.has(id)) return;
+		const done = findIn(id);
+		if (done) void saveReceived(done, saveTo.location, saveTo.folderName);
+		return;
 	}
 	if (transfer?.cancelling) {
 		recordIncoming(transfer, 'cancelled', CANCELLED_BY_YOU);
@@ -506,6 +515,20 @@ function endIncomingTransfer(id: string, reason: Reason) {
 function notifyExpired(device: string, description: string) {
 	const componentProps = { before: 'The offer from ', device, after: ' expired' };
 	toast.info(DeviceMessage, { componentProps, description, duration: NOTICE_MS });
+}
+/**
+ * Accept a single track, to be saved in `location` once it has arrived. Write access to a linked
+ * folder is asked for now, while the click still counts as a user gesture.
+ */
+export async function acceptIncoming(id: string, location = INTERNAL_LOCATION) {
+	const transfer = findIn(id);
+	if (transfer?.status !== 'pending' || transfer.batchId) return;
+	updateIncoming(id, (t) => ({ ...t, status: 'answering' }));
+	const folder = await folderAccess(location);
+	if (findIn(id)?.status !== 'answering') return; // it ended meanwhile
+	const saveTo = folder ? { location, folderName: folder.name } : undefined;
+	updateIncoming(id, (t) => ({ ...t, status: 'pending', saveTo }));
+	if (saveTo) await answerOffer(id, true);
 }
 export async function answerOffer(id: string, accepted: boolean) {
 	const transfer = findIn(id);
@@ -645,9 +668,9 @@ async function folderAccess(location: string): Promise<{ name?: string } | null>
 }
 type ConfirmOptions = { location?: string; onDuplicate?: DuplicateChoice };
 export async function confirmIncoming(id: string, options: ConfirmOptions = {}) {
-	const { location = INTERNAL_LOCATION, onDuplicate } = options;
 	const transfer = findIn(id);
 	if (!transfer || !isReceived(transfer)) return;
+	const { location = transfer.saveTo?.location ?? INTERNAL_LOCATION, onDuplicate } = options;
 	const folder = await folderAccess(location);
 	if (!folder || (location !== INTERNAL_LOCATION && !findIn(id))) return; // closed meanwhile
 	await saveReceived(transfer, location, folder.name, transfer.duplicate ? onDuplicate : undefined);

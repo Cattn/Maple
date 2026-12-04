@@ -14,6 +14,7 @@
 	import BatchTracks, { type BatchTrackRow } from './BatchTracks.svelte';
 	import {
 		acceptBatch,
+		acceptIncoming,
 		albumToSend,
 		answerOffer,
 		cancelIncoming,
@@ -239,7 +240,7 @@
 			? ['', '']
 			: incoming
 				? current.done
-					? ['Received from ', current.duplicate ? '.' : '. Keep it?']
+					? ['Received from ', '.']
 					: current.bytes === 0
 						? ['Waiting for ', ' to start sending…']
 						: ['Receiving from ', '…']
@@ -471,9 +472,6 @@
 		node.select();
 	}
 
-	// The picker can always be dismissed (except while renaming, where Esc only cancels that).
-	// A transfer or batch only once it has ended: the others need a deliberate choice, and
-	// closing an accepted one would cancel it.
 	let dismissable = $derived(
 		batchIn
 			? isBatchOver(batchIn)
@@ -516,10 +514,8 @@
 		else void cancelOutgoing(id);
 	}
 
-	// The right-hand button once everything has arrived: the receiver keeps the track, the
-	// sender is simply done.
 	function finish(id: string) {
-		if (incoming) void confirmIncoming(id, { location: saveLocation });
+		if (incoming) void confirmIncoming(id);
 		else closeOutgoing(id);
 	}
 
@@ -764,7 +760,7 @@
 			{/snippet}
 			{@render trackCard(shown.title, undefined, transferDetails)}
 
-			{#if incoming && !over && saveOptions.length > 1}
+			{#if incoming && !answered && saveOptions.length > 1}
 				<div class="text-on-surface-variant flex items-center justify-between gap-3 text-xs">
 					<label for="transfer-save-to" class="font-semibold">Save to</label>
 					<SelectMenu
@@ -772,7 +768,7 @@
 						size="sm"
 						options={saveOptions}
 						bind:value={() => saveLocation, (v) => (pickedLocation = v)}
-						disabled={shown.cancelling}
+						disabled={shown.status === 'answering'}
 						class="max-w-52"
 					/>
 				</div>
@@ -989,7 +985,9 @@
 			{@const id = current.id}
 			{@const busy = current.status === 'answering'}
 			<Button variant="text" disabled={busy} onclick={() => answerOffer(id, false)}>Decline</Button>
-			<Button variant="filled" disabled={busy} onclick={() => answerOffer(id, true)}>Accept</Button>
+			<Button variant="filled" disabled={busy} onclick={() => acceptIncoming(id, saveLocation)}
+				>Accept</Button
+			>
 		{:else if current?.status === 'accepted'}
 			{@const id = current.id}
 			<!-- Cancel works until the transfer completes; after that the sender has nothing left
@@ -1005,14 +1003,12 @@
 				<Button
 					variant="tonal"
 					disabled={busy}
-					onclick={() => confirmIncoming(id, { location: saveLocation, onDuplicate: 'keep-both' })}
-					>Keep both</Button
+					onclick={() => confirmIncoming(id, { onDuplicate: 'keep-both' })}>Keep both</Button
 				>
 				<Button
 					variant="filled"
 					disabled={busy}
-					onclick={() => confirmIncoming(id, { location: saveLocation, onDuplicate: 'replace' })}
-					>Replace</Button
+					onclick={() => confirmIncoming(id, { onDuplicate: 'replace' })}>Replace</Button
 				>
 			{:else}
 				{#if incoming || !current.done}
@@ -1020,11 +1016,15 @@
 						>{current.cancelling ? 'Canceling…' : 'Cancel'}</Button
 					>
 				{/if}
-				<Button
-					variant="filled"
-					disabled={!current.done || current.cancelling}
-					onclick={() => finish(id)}>{incoming ? 'Confirm' : 'Done'}</Button
-				>
+
+				<!-- A received track is added to the library once it arrives. -->
+				{#if !incoming || current.done}
+					<Button
+						variant="filled"
+						disabled={!current.done || current.cancelling}
+						onclick={() => finish(id)}>{incoming ? 'Save' : 'Done'}</Button
+					>
+				{/if}
 			{/if}
 		{:else if current}
 			<Button variant="text" onclick={close}>Close</Button>
