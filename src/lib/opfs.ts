@@ -169,16 +169,17 @@ export class OPFS {
 
 	public static async clearLibrary() {
 		toast('Clearing library...');
-		const paths = ['albums', 'artists', 'tracks', 'playlists', 'config', 'images'].map(
-			(p) => `/${p}`
-		);
-		await Promise.all(
-			paths.map((p) =>
+		const paths = ['albums', 'artists', 'tracks', 'playlists', 'images'].map((p) => `/${p}`);
+		await Promise.all([
+			...paths.map((p) =>
 				dir(p)
 					.remove()
 					.then(() => Promise.resolve())
-			)
-		);
+			),
+			file('/config/config.json')
+				.remove()
+				.catch(() => {})
+		]);
 		this.resetLibraryCache();
 		localStorage.removeItem('recentlyPlayed');
 		this.rememberLibrarySize(0);
