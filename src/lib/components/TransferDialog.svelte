@@ -552,13 +552,13 @@
 	onEsc={close}
 	onClick={close}
 	onclose={reopen}
-	style={picking ? 'width: min(31rem, calc(100vw - 2rem));' : undefined}
+	style="width: min(31rem, calc(100vw - 2rem));"
 >
 	{#if batchIn}
 		{@const batch = batchIn}
 		{@const answering = batch.status === 'pending' || batch.status === 'answering'}
 		{@const summary = incomingSummary(batch)}
-		<div class="flex w-80 max-w-full flex-col gap-4">
+		<div class="flex flex-col gap-4">
 			{#if answering}
 				<p>
 					<DeviceMessage
@@ -681,7 +681,7 @@
 	{:else if showBatchOut && batchOut}
 		{@const batch = batchOut}
 		{@const summary = outgoingSummary(batch)}
-		<div class="flex w-80 max-w-full flex-col gap-4">
+		<div class="flex flex-col gap-4">
 			{#snippet batchOutDetails()}
 				{batch.album || batch.playlist ? `${batch.items.length} tracks · ` : ''}{formatSize(
 					batchOutSize
@@ -749,7 +749,7 @@
 		</div>
 	{:else if current}
 		{@const shown = current}
-		<div class="flex w-80 max-w-full flex-col gap-4">
+		<div class="flex flex-col gap-4">
 			{#if shown.status === 'pending' || shown.status === 'answering'}
 				<p><DeviceMessage device={shown.peer} after=" wants to send you a track." /></p>
 			{/if}

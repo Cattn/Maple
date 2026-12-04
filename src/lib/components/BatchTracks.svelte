@@ -103,7 +103,12 @@
 		</div>
 		{#if tracks?.length}
 			<span class="text-on-surface-variant flex shrink-0 items-center gap-0.5 text-xs font-medium">
-				{open ? 'Hide' : 'Show'}
+				<!-- Both words take up space, so the label (and the room left for the title) is as wide
+				     open as closed: the title wraps only when it doesn't fit, never because of the toggle. -->
+				<span class="grid text-right">
+					<span class={['col-start-1 row-start-1', open && 'invisible']}>Show</span>
+					<span class={['col-start-1 row-start-1', !open && 'invisible']}>Hide</span>
+				</span>
 				<svg
 					class={['transition-transform', open && 'rotate-180']}
 					width="18"
@@ -154,7 +159,6 @@
 									.join(' · ')}</span
 							>
 						{/if}
-
 					</span>
 					{#if track.status && track.status !== 'waiting'}
 						<span
