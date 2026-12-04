@@ -3,80 +3,24 @@
 	import SelectTracks from './SelectTracks.svelte';
 	import BatchTracks, { type BatchTrackRow, type BatchTrackStatus } from './BatchTracks.svelte';
 	import {
+		alreadyThere,
 		clearTransferHistory,
+		historySections,
 		transferHistory,
-		type FinishedTransfer,
-		type TransferOutcome
-	} from '$lib/devices';
+		type FinishedTransfer
+	} from '$lib/transferHistory';
 
 	/**
-	 * The Transfers tab on the Social page: transfers that ended this session. Anything still
-	 * going (offers, sending, receiving, waiting to be imported) is handled in the transfer popup
-	 * (TransferDialog.svelte) and only shows up here once it's over. Select mode picks several
-	 * tracks from the library to send at once.
+	 * The Transfers tab on the Social page: the latest transfers that ended on this device, kept
+	 * across reloads (see transferHistory.ts). Anything still going (offers, sending, receiving,
+	 * waiting to be imported) is handled in the transfer popup (TransferDialog.svelte) and only
+	 * shows up here once it's over. Select mode picks several tracks from the library to send at
+	 * once.
 	 */
 
 	let selecting = $state(false);
 
-	/**
-	 * Each section lists the transfers that ended one of these ways. Declined covers every way
-	 * the track was turned away without anyone stopping a transfer under way.
-	 */
-	const SECTIONS: { title: string; outcomes: TransferOutcome[] }[] = [
-		{ title: 'Completed', outcomes: ['sent', 'imported'] },
-		{ title: 'Declined', outcomes: ['declined', 'expired', 'discarded'] },
-		{ title: 'Canceled', outcomes: ['cancelled'] },
-		{ title: 'Failed', outcomes: ['failed'] }
-	];
-
-	/**
-	 * One card: a track sent on its own, or a batch (several tracks, an album or a playlist) with
-	 * its tracks oldest first, which opens to list them like the transfer popup does.
-	 */
-	type Item =
-		| { kind: 'track'; id: string; entry: FinishedTransfer }
-		| { kind: 'batch'; id: string; entries: FinishedTransfer[] };
-
-	/** A batch track skipped because the library already had it, which counts as done. */
-	const alreadyThere = (entry: FinishedTransfer) =>
-		entry.outcome === 'discarded' && !!entry.detail?.startsWith('Already in your library');
-
-	/** A batch goes in the first section any of its tracks belongs to (Completed if any made it). */
-	function sectionOf(entries: FinishedTransfer[]) {
-		const outcomes = entries.map((e) => (alreadyThere(e) ? 'imported' : e.outcome));
-		return SECTIONS.find((s) => outcomes.some((o) => s.outcomes.includes(o)))?.title;
-	}
-
-	let items = $derived.by(() => {
-		const list: Item[] = [];
-		const batches: Record<string, FinishedTransfer[]> = {};
-		for (const entry of $transferHistory) {
-			if (!entry.batch) {
-				list.push({ kind: 'track', id: entry.id, entry });
-				continue;
-			}
-			const entries = batches[entry.batch];
-			if (entries) {
-				entries.unshift(entry); // the history is newest first
-				continue;
-			}
-			const created = [entry];
-			batches[entry.batch] = created;
-			list.push({ kind: 'batch', id: entry.batch, entries: created });
-		}
-		return list;
-	});
-
-	let sections = $derived(
-		SECTIONS.map((section) => ({
-			...section,
-			items: items.filter((item) =>
-				item.kind === 'track'
-					? section.outcomes.includes(item.entry.outcome)
-					: sectionOf(item.entries) === section.title
-			)
-		})).filter((section) => section.items.length > 0)
-	);
+	let sections = $derived(historySections($transferHistory));
 
 	/** How a batch's track ended, as the popup's list shows it. */
 	function rowStatus(entry: FinishedTransfer): BatchTrackStatus | undefined {
@@ -97,8 +41,17 @@
 
 	const capitalize = (text: string) => text[0].toUpperCase() + text.slice(1);
 
+	/**
+	 * The history is kept across reloads, so an entry can be from an earlier day. The time alone
+	 * is then ambiguous, so the date is added for any day but today.
+	 */
 	function timeOf(ms: number) {
-		return new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+		const ended = new Date(ms);
+		const time = { hour: 'numeric', minute: '2-digit' } as const;
+		if (ended.toDateString() === new Date().toDateString()) {
+			return ended.toLocaleTimeString(undefined, time);
+		}
+		return ended.toLocaleString(undefined, { month: 'short', day: 'numeric', ...time });
 	}
 </script>
 
@@ -140,7 +93,6 @@
 		<div class="mt-5">{@render sendButton()}</div>
 	</div>
 {:else}
-	<!-- Ended this session (kept in memory until reload or Clear) -->
 	<div class="mb-5 flex justify-end">{@render sendButton()}</div>
 	<div class="flex flex-col gap-6">
 		{#each sections as section, i (section.title)}

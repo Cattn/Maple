@@ -28,6 +28,7 @@ import { resolve } from '$app/paths';
 import { IFS } from './ifs';
 import { OPFS } from './opfs';
 import { INTERNAL_LOCATION } from './preferences/usersettings';
+import { recordTransfer, type FinishedTransfer, type TransferOutcome } from './transferHistory';
 
 // Transfers between this account's devices. Each file is its own transfer: offered through the
 // server, then sent over a PeerJS connection. A batch sends several files one after another and
@@ -90,20 +91,19 @@ type InBatchMore = InBatchSave & InBatchCounts & InBatchState;
 // The album's or playlist's name, when the batch is its tracks, and the playlist made from it.
 type InBatchAlbum = { album?: string; playlist?: string; playlistId?: string };
 export type IncomingBatch = BatchFlags & InBatchBase & InBatchList & InBatchMore & InBatchAlbum;
-export type TransferOutcome = 'sent' | 'imported' | 'discarded' | 'declined' | 'expired' | Ended;
-type FinishedBase = { id: string; direction: 'in' | 'out'; title: string; artist?: string };
-type FinishedInfo = { size: number; peer: string; outcome: TransferOutcome; detail?: string };
-// A batch's files share `batch` (its ID); `batchName` is the album's or playlist's name, if it's
-// one, and `batchKind` says which.
-type FinishedBatch = { batch?: string; batchName?: string; batchKind?: 'album' | 'playlist' };
-export type FinishedTransfer = FinishedBase & FinishedInfo & FinishedBatch & { endedAt: number };
 
 export const devices = writable<OwnDevice[]>([]);
 export const selfId = writable('');
 export const incomingTransfers = writable<IncomingTransfer[]>([]);
 export const outgoingOffers = writable<OutgoingOffer[]>([]);
 // `album` or `playlist` is set when the tracks are an album's or a playlist's, in their order.
-type ToSend = { songs: Song[]; album?: Album; playlist?: Playlist; targetId?: string; onSent?: () => void };
+type ToSend = {
+	songs: Song[];
+	album?: Album;
+	playlist?: Playlist;
+	targetId?: string;
+	onSent?: () => void;
+};
 export const tracksToSend = writable<ToSend | null>(null);
 
 export async function openSendPopup(toSend: ToSend) {
@@ -112,7 +112,6 @@ export async function openSendPopup(toSend: ToSend) {
 }
 export const outgoingBatch = writable<OutgoingBatch | null>(null);
 export const incomingBatches = writable<IncomingBatch[]>([]);
-export const transferHistory = writable<FinishedTransfer[]>([]);
 
 /**
  * An album sent with its tracks: its metadata and cover go in each track's start message, so
@@ -227,7 +226,7 @@ function updateIncomingBatch(id: string, change: (b: IncomingBatch) => IncomingB
 function record(entry: Omit<FinishedTransfer, 'endedAt'>) {
 	if (recorded.has(entry.id)) return;
 	recorded.add(entry.id);
-	transferHistory.update((list) => [{ ...entry, endedAt: Date.now() }, ...list]);
+	recordTransfer({ ...entry, endedAt: Date.now() });
 }
 type Outcome = [outcome: TransferOutcome, detail?: string];
 function recordOutgoing(o: OutgoingOffer, ...[outcome, detail]: Outcome) {
@@ -235,7 +234,7 @@ function recordOutgoing(o: OutgoingOffer, ...[outcome, detail]: Outcome) {
 	const info = { size: o.file.size, peer: o.target.name, outcome, detail, batch: o.batchId };
 	record({ ...base, ...info, ...batchOut(o), direction: 'out' });
 }
-type BatchOf = Pick<FinishedBatch, 'batchName' | 'batchKind'>;
+type BatchOf = Pick<FinishedTransfer, 'batchName' | 'batchKind'>;
 /**
  * The album's or playlist's name, and which it is, when the file is one of a batch of it (for
  * the Transfers tab). If it's both, it's shown as the album, as in the transfer popup.
@@ -258,7 +257,6 @@ function recordIncoming(t: IncomingTransfer, ...[outcome, detail, track]: [...Ou
 	const info = { size: file.size, peer: sender.name, outcome, detail, batch: t.batchId };
 	record({ ...base, ...info, ...batchIn(t), direction: 'in' });
 }
-export const clearTransferHistory = () => transferHistory.set([]);
 function openPeer(transferId: string): Promise<Peer> {
 	const opening = (async () => {
 		if (!browser) throw new Error('Peers can only be opened in the browser.');
@@ -1153,7 +1151,11 @@ export function renameSelf(name: string) {
 
 // create the manifest for this device
 async function ownManifest() {
-	const tracks = (await OPFS.get().tracks()).map(({ id, title, artist }) => ({ id, title, artist }));
+	const tracks = (await OPFS.get().tracks()).map(({ id, title, artist }) => ({
+		id,
+		title,
+		artist
+	}));
 	const size = new TextEncoder().encode(JSON.stringify(tracks)).length;
 	return size > MAX_MANIFEST_BYTES ? null : tracks;
 }
@@ -1161,7 +1163,9 @@ async function ownManifest() {
 async function fetchManifest(targetDeviceId: string): Promise<ManifestReply> {
 	if (!socket?.connected) return { ok: false, error: 'Not connected.' };
 	try {
-		return await socket.timeout(MANIFEST_TIMEOUT_MS).emitWithAck('peer:manifest', { targetDeviceId });
+		return await socket
+			.timeout(MANIFEST_TIMEOUT_MS)
+			.emitWithAck('peer:manifest', { targetDeviceId });
 	} catch {
 		return { ok: false, error: 'The server did not respond.' };
 	}
@@ -1188,7 +1192,11 @@ export async function planSync(deviceId: string) {
 	return { ok: true as const, missing, duplicates };
 }
 
-export async function sendSync(target: OwnDevice, songs: Song[], from?: TracksCollection): Promise<TransferReply> {
+export async function sendSync(
+	target: OwnDevice,
+	songs: Song[],
+	from?: TracksCollection
+): Promise<TransferReply> {
 	// get the tracks to send
 	const { openTrackFile } = await import('./library');
 	const picked = songs.slice(0, MAX_BATCH_TRACKS);
