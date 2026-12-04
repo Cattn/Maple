@@ -19,139 +19,27 @@
 		toggleLoop
 	} from '$lib/player';
 	import Artwork from './Artwork.svelte';
+	import WaveSeek from './WaveSeek.svelte';
+	import { PLAYER_ICONS as ICONS, formatTime, press } from '$lib/playerUi';
 
 	let { lyricsOpen = $bindable(), queueOpen = $bindable() }:
 		{ lyricsOpen: boolean; queueOpen: boolean } = $props();
 
-	const WAVE_HEIGHT = 20;
-	const STROKE = 4;
-	const GAP = 6;
-	const AMPLITUDE = 3;
-	const WAVELENGTH = 36;
-
-	const ICONS = {
-		shuffle:
-			'M14 20v-2h2.6l-3.175-3.175L14.85 13.4L18 16.55V14h2v6zm-8.6 0L4 18.6L16.6 6H14V4h6v6h-2V7.4zm3.775-9.425L4 5.4L5.4 4l5.175 5.175z',
-		previous: 'M6 18V6h2v12zm3.5-6L18 6v12z',
-		next: 'M16 18V6h2v12zM6 18V6l8.5 6z',
-		play: 'M8 19V5l11 7z',
-		pause: 'M14 19V5h4v14zm-8 0V5h4v14z',
-		repeat: 'M7 22l-4-4l4-4l1.4 1.45L6.85 17H17v-4h2v6H6.85l1.55 1.55zM5 11V5h12.15L15.6 3.45L17 2l4 4l-4 4l-1.4-1.45L17.15 7H7v4z',
-		queue:
-			'M16 20q-1.25 0-2.125-.875T13 17t.875-2.125T16 14q.275 0 .525.038T17 14.2V7q0-.425.288-.712T18 6h3q.425 0 .713.288T22 7t-.288.713T21 8h-2v9q0 1.25-.875 2.125T16 20M4 16q-.425 0-.712-.288T3 15t.288-.712T4 14h6q.425 0 .713.288T11 15t-.288.713T10 16zm0-4q-.425 0-.712-.288T3 11t.288-.712T4 10h10q.425 0 .713.288T15 11t-.288.713T14 12zm0-4q-.425 0-.712-.288T3 7t.288-.712T4 6h10q.425 0 .713.288T15 7t-.288.713T14 8z',
-		volumeOff:
-			'M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63m2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71M4.27 3L3 4.27L7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a9 9 0 0 0 3.69-1.81L19.73 21L21 19.73l-9-9zM12 4L9.91 6.09L12 8.18z',
-		volumeDown: 'M18.5 12A4.5 4.5 0 0 0 16 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02M5 9v6h4l5 5V4L9 9z',
-		volumeUp:
-			'M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02M14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77'
-	};
-
 	const progress = $derived($curTime ?? 0);
 	const duration = $derived($currentDuration ?? 0);
 	const paused = $derived(!$audioPlayer.playing);
-	const fraction = $derived(
-		duration > 0 && Number.isFinite(duration) ? Math.min(1, Math.max(0, progress / duration)) : 0
-	);
 	const volume = $derived($audioPlayer.volume ?? 100);
 	const volumeIcon = $derived(
 		volume <= 0 ? ICONS.volumeOff : volume < 50 ? ICONS.volumeDown : ICONS.volumeUp
 	);
 
-	let trackWidth = $state(0);
-	let amplitude = $state(0);
-	let phase = $state(0);
 	let lastVolume = 100;
-
-	$effect(() => {
-		const target = paused ? 0 : 1;
-		let frame = 0;
-		let last = performance.now();
-		const tick = (now: number) => {
-			const dt = Math.min(64, now - last);
-			last = now;
-			amplitude += (target - amplitude) * Math.min(1, dt / 140);
-			if (Math.abs(target - amplitude) < 0.01) amplitude = target;
-			if (target > 0) phase = (phase + dt * 0.005) % (Math.PI * 2);
-			if (target > 0 || amplitude !== target) frame = requestAnimationFrame(tick);
-		};
-		frame = requestAnimationFrame(tick);
-		return () => cancelAnimationFrame(frame);
-	});
-
-	const thumbX = $derived(
-		Math.min(Math.max(fraction * trackWidth, STROKE / 2), Math.max(trackWidth - STROKE / 2, STROKE / 2))
-	);
-
-	const wavePath = $derived.by(() => {
-		const start = STROKE / 2;
-		const end = thumbX - GAP;
-		if (end <= start) return '';
-		const mid = WAVE_HEIGHT / 2;
-		const amp = AMPLITUDE * amplitude;
-		const k = (Math.PI * 2) / WAVELENGTH;
-		let d = '';
-		for (let x = start; ; x = Math.min(x + 2, end)) {
-			const y = mid + amp * Math.sin(x * k - phase);
-			d += `${d ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(2)}`;
-			if (x >= end) break;
-		}
-		return d;
-	});
-
-	function formatTime(seconds: number) {
-		if (!Number.isFinite(seconds)) return '0:00';
-		const mins = Math.floor(seconds / 60);
-		const secs = Math.floor(seconds % 60)
-			.toString()
-			.padStart(2, '0');
-		return `${mins}:${secs}`;
-	}
 
 	function showFullTextIfTruncated(event: MouseEvent) {
 		const el = event.currentTarget as HTMLElement;
 		const text = el.textContent?.trim() ?? '';
 		if (el.scrollWidth > el.clientWidth) el.title = text;
 		else el.removeAttribute('title');
-	}
-
-	const MIN_PRESS = 320;
-
-	function press(node: HTMLElement) {
-		let downAt = 0;
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const down = () => {
-			clearTimeout(timer);
-			downAt = performance.now();
-			node.dataset.pressed = '';
-		};
-		const up = () => {
-			if (!('pressed' in node.dataset)) return;
-			clearTimeout(timer);
-			timer = setTimeout(
-				() => delete node.dataset.pressed,
-				Math.max(0, MIN_PRESS - (performance.now() - downAt))
-			);
-		};
-		const click = (event: MouseEvent) => {
-			if (event.detail !== 0) return;
-			down();
-			up();
-		};
-		node.addEventListener('pointerdown', down);
-		node.addEventListener('pointerup', up);
-		node.addEventListener('pointerleave', up);
-		node.addEventListener('pointercancel', up);
-		node.addEventListener('click', click);
-		return {
-			destroy() {
-				clearTimeout(timer);
-				node.removeEventListener('pointerdown', down);
-				node.removeEventListener('pointerup', up);
-				node.removeEventListener('pointerleave', up);
-				node.removeEventListener('pointercancel', up);
-				node.removeEventListener('click', click);
-			}
-		};
 	}
 
 	function toggleMute() {
@@ -244,34 +132,7 @@
 
 		<div class="seek">
 			<span class="time">{formatTime(progress)}</span>
-			<div class="seek-track" bind:clientWidth={trackWidth}>
-				<input
-					type="range"
-					class="focus-none"
-					aria-label="Seek"
-					aria-valuetext={`${formatTime(progress)} of ${formatTime(duration)}`}
-					min={0}
-					max={duration || 0}
-					step={1}
-					value={progress}
-					disabled={duration <= 0}
-					oninput={(e) => seekTo(Number(e.currentTarget.value))}
-				/>
-				<svg class="wave" width={trackWidth} height={WAVE_HEIGHT} aria-hidden="true">
-					{#if wavePath}
-						<path d={wavePath} />
-					{/if}
-				</svg>
-				{#if thumbX + GAP < trackWidth - STROKE}
-					<span
-						class="rest"
-						style:left="{fraction > 0 ? thumbX + GAP : 0}px"
-						aria-hidden="true"
-					></span>
-				{/if}
-				<span class="stop" aria-hidden="true"></span>
-				<span class="thumb" style:left="{thumbX}px" aria-hidden="true"></span>
-			</div>
+			<WaveSeek value={progress} max={duration} playing={!paused} onseek={seekTo} />
 			<span class="time">{formatTime(duration)}</span>
 		</div>
 	</div>
@@ -583,10 +444,8 @@
 		text-align: right;
 	}
 
-	.seek-track,
 	.volume-track {
 		position: relative;
-		height: 1.25rem;
 	}
 
 	input[type='range'] {
@@ -602,10 +461,6 @@
 		-webkit-tap-highlight-color: transparent;
 	}
 
-	input[type='range']:disabled {
-		cursor: default;
-	}
-
 	input[type='range']::-webkit-slider-thumb {
 		width: 4px;
 		height: 1.25rem;
@@ -618,46 +473,6 @@
 		border: none;
 	}
 
-	.wave {
-		position: absolute;
-		top: 0;
-		left: 0;
-		overflow: visible;
-		pointer-events: none;
-	}
-
-	.wave path {
-		fill: none;
-		stroke: rgb(var(--m3-scheme-primary));
-		stroke-width: 4px;
-		stroke-linecap: round;
-		stroke-linejoin: round;
-	}
-
-	.rest {
-		position: absolute;
-		top: 50%;
-		right: 0;
-		height: 4px;
-		margin-top: -2px;
-		border-radius: 2px;
-		background: rgb(var(--m3-scheme-secondary-container));
-		pointer-events: none;
-	}
-
-	.stop {
-		position: absolute;
-		top: 50%;
-		right: 0;
-		width: 4px;
-		height: 4px;
-		margin-top: -2px;
-		border-radius: 2px;
-		background: rgb(var(--m3-scheme-primary));
-		pointer-events: none;
-	}
-
-	.thumb,
 	.v-thumb {
 		position: absolute;
 		top: 50%;
@@ -671,23 +486,11 @@
 			width var(--m3-util-easing-fast);
 	}
 
-	.thumb {
-		height: 1.25rem;
-		margin: -0.625rem 0 0 -2px;
-	}
-
-	.seek-track:hover .thumb {
-		height: 1.5rem;
-		margin-top: -0.75rem;
-	}
-
-	.seek-track:active .thumb,
 	.volume-track:active .v-thumb {
 		width: 2px;
 		margin-left: -1px;
 	}
 
-	input:focus-visible ~ .thumb,
 	input:focus-visible ~ .v-thumb {
 		outline: 3px solid rgb(var(--m3-scheme-primary));
 		outline-offset: 3px;
