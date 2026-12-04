@@ -337,6 +337,13 @@ function register() {
 	}
 }
 
+// ask the server for the latest device list
+export function refreshDevices() {
+	if (!socket) return;
+	if (socket.connected) register();
+	else socket.connect();
+}
+
 // update how many tracks are in the library
 export function reportTrackCount(count: number) {
 	if (count === trackCount) return;

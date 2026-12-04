@@ -10,6 +10,7 @@
 		MAX_BATCH_TRACKS,
 		outgoingBatch,
 		planSync,
+		refreshDevices,
 		renameSelf,
 		openSendPopup,
 		selfId
@@ -65,6 +66,15 @@
 			(): Plan => ({ ok: false, error: "Couldn't read this device's library." })
 		);
 		if (comparedAt.get(id) === request) plans.set(id, plan); // ignore outdated answers
+	}
+
+	function refresh() {
+		refreshDevices();
+		if (batchActive) return;
+		for (const device of others) {
+			plans.delete(device.id);
+			compare(device.id, countsOf(device));
+		}
 	}
 
 	// open the send popup with this device picked
@@ -136,9 +146,18 @@
 	</div>
 {:else}
 	<section class="flex flex-col gap-3.5" aria-label="Online devices">
-		<div class="flex items-center gap-2">
-			<span class="bg-primary h-2 w-2 rounded-full"></span>
-			<h2 class="text-on-surface-variant text-sm font-semibold">Online</h2>
+		<div class="flex items-center justify-between">
+			<div class="flex items-center gap-2">
+				<span class="bg-primary h-2 w-2 rounded-full"></span>
+				<h2 class="text-on-surface-variant text-sm font-semibold">Online</h2>
+			</div>
+			<button
+				type="button"
+				onclick={refresh}
+				class="text-on-surface-variant hover:text-on-surface cursor-pointer border-none bg-transparent text-xs font-medium transition-colors"
+			>
+				Refresh
+			</button>
 		</div>
 
 		<div class="flex flex-col gap-3">
