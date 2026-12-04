@@ -19,7 +19,8 @@ export const sitemap = (<const>{
    "/reset-password": false,
    "/settings": false,
    "/tracks": false,
-   "/verified": false
+   "/verified": false,
+   "/wrapped": false
 }) satisfies RO_Sitemap
 
 export type Sitemap = typeof sitemap

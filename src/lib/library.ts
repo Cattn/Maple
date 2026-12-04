@@ -21,6 +21,7 @@ import UserSettings, { INTERNAL_LOCATION } from '$lib/preferences/usersettings';
 import { refreshLibrary } from '$lib/global.svelte';
 import { recentlyPlayedManager } from '$lib/store';
 import { statsManager } from '$lib/stats';
+import { generatedArtwork } from '$lib/artwork';
 
 declare global {
 	//prob fixes annoying ts warnings
@@ -244,7 +245,7 @@ async function saveTransferredTrack(
 	const picture = artwork ? undefined : (await parseMetadataFast(audio))?.common.picture?.[0];
 	const cover = artwork ?? (picture
 		? new Blob([picture.data.slice()], { type: picture.format })
-		: await (await fetch('/placeholder.png')).blob());
+		: generatedArtwork(album?.name ?? metadata.album));
 
 	// Replacing the very same track (same ID) swaps it in place, so it keeps its ID. Otherwise the
 	// track keeps the sender's ID unless a track here already has it (e.g. keeping both copies).
@@ -343,12 +344,13 @@ export async function importTransferredPlaylist(
 		const now = Date.now();
 		const createdAt = Math.min(metadata.createdAt ?? now, now);
 		const modifiedAt = Math.max(createdAt, Math.min(metadata.modifiedAt ?? createdAt, now));
+		const name = metadata.name.trim() || 'Untitled playlist';
 		const playlist: Playlist = {
 			id,
-			name: metadata.name.trim() || 'Untitled playlist',
+			name,
 			description: metadata.description,
 			tracks: [...new Set(trackIds)].filter((t) => present.has(t)),
-			image: artwork ?? (await (await fetch('/placeholder.png')).blob()),
+			image: artwork ?? generatedArtwork(name),
 			createdAt,
 			modifiedAt
 		};
@@ -358,7 +360,9 @@ export async function importTransferredPlaylist(
 	return id;
 }
 
-type LibraryFile = { file: File; source: SongSource } | { handle: FileSystemFileHandle; source: SongSource };
+type LibraryFile =
+	| { file: File; source: SongSource }
+	| { handle: FileSystemFileHandle; source: SongSource };
 type FolderAction = { kind: 'refresh' | 'relink'; id: string };
 
 export function openTrackFile(song: Song): Promise<File | undefined> {
@@ -380,7 +384,10 @@ export async function refreshLinkedFolder(folder: LinkedFolder): Promise<void> {
 	const handle = folder.handle as FileSystemDirectoryHandle & {
 		requestPermission?: (options: { mode: 'read' }) => Promise<PermissionState>;
 	};
-	if (handle.requestPermission && (await handle.requestPermission({ mode: 'read' })) !== 'granted') {
+	if (
+		handle.requestPermission &&
+		(await handle.requestPermission({ mode: 'read' })) !== 'granted'
+	) {
 		throw new Error(`Allow read access to refresh “${handle.name}”.`);
 	}
 	return queueImport(handle, { kind: 'refresh', id: folder.id });
@@ -405,10 +412,12 @@ function reportImportError(error: unknown) {
 	);
 }
 
-async function importSelection(selection: File[] | FileSystemDirectoryHandle, action?: FolderAction) {
+async function importSelection(
+	selection: File[] | FileSystemDirectoryHandle,
+	action?: FolderAction
+) {
 	try {
-		const sampleImage = await fetch('/placeholder.png');
-		const blob = await sampleImage.blob();
+		await OPFS.initializeLibrary();
 
 		let files: LibraryFile[] | AsyncIterable<LibraryFile>;
 		let total: number | undefined;
@@ -432,12 +441,10 @@ async function importSelection(selection: File[] | FileSystemDirectoryHandle, ac
 			}
 			files = IFS.scanFolder(folderId, selection);
 		} else {
-			files = selection
-				.filter(isAudioFile)
-				.map((file) => ({
-					file,
-					source: { kind: 'opfs' }
-				}));
+			files = selection.filter(isAudioFile).map((file) => ({
+				file,
+				source: { kind: 'opfs' }
+			}));
 			total = files.length;
 		}
 
@@ -458,7 +465,12 @@ async function importSelection(selection: File[] | FileSystemDirectoryHandle, ac
 				if (!isAudioFile(file)) continue;
 				processedCount++;
 				const perSong = mobile || (total ?? processedCount) <= SMALL_IMPORT_LIMIT;
-				if (perSong || processedCount === 1 || processedCount === total || processedCount % 8 === 0) {
+				if (
+					perSong ||
+					processedCount === 1 ||
+					processedCount === total ||
+					processedCount % 8 === 0
+				) {
 					const progress = total ? `${processedCount} of ${total}` : processedCount;
 					toast(`${progress} | Processing ${file.name}`, {
 						id: IMPORT_TOAST_ID
@@ -470,7 +482,11 @@ async function importSelection(selection: File[] | FileSystemDirectoryHandle, ac
 					const metadata = await parseMetadataFast(file);
 					const duration = metadata?.format.duration ?? 0;
 					const picture = metadata?.common.picture?.[0];
-					const cover = picture ? new Blob([picture.data.slice()], { type: picture.format }) : blob;
+					const albumName = metadata?.common.album || 'Unknown Album';
+					const artistName = metadata?.common.artist || 'Unknown Artist';
+					const cover = picture
+						? new Blob([picture.data.slice()], { type: picture.format })
+						: generatedArtwork(albumName);
 					const track: Song = {
 						id: uuidv4(),
 						source,
@@ -507,7 +523,8 @@ async function importSelection(selection: File[] | FileSystemDirectoryHandle, ac
 
 					const artist: Artist = {
 						id: uuidv4(),
-						name: metadata?.common.artist || 'Unknown Artist'
+						name: artistName,
+						image: generatedArtwork(artistName)
 					};
 
 					if (source.kind === 'opfs' && (await OPFS.hasTrack(track.title, track.artist))) {
@@ -555,7 +572,9 @@ async function importSelection(selection: File[] | FileSystemDirectoryHandle, ac
 			skippedCount > 0 ? `, ${skippedCount} duplicate${skippedCount === 1 ? '' : 's'} skipped` : '';
 		if (successCount > 0) {
 			if (action?.kind === 'relink') {
-				toast.success(`Folder relinked. Added ${successCount} new ${successCount === 1 ? 'track' : 'tracks'}.`);
+				toast.success(
+					`Folder relinked. Added ${successCount} new ${successCount === 1 ? 'track' : 'tracks'}.`
+				);
 			} else {
 				toast.success(`Library added successfully! (${successCount} tracks${skippedNote})`);
 			}

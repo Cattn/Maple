@@ -5,7 +5,8 @@
 	import type { Song, Playlist, Album, Artist } from '$lib/types';
 	import { playlists, tracks } from '$lib/global.svelte';
 	import { OPFS } from '$lib/opfs';
-	import Lazy from 'svelte-lazy';
+	import Artwork from './Artwork.svelte';
+	import { generatedArtwork, isGeneratedArtwork } from '$lib/artwork';
 	import { goto } from '$app/navigation';
 	import { refreshLibrary } from '$lib/global.svelte';
 	import { v4 as uuidv4 } from 'uuid';
@@ -13,9 +14,6 @@
 	import { recentlyPlayedManager, type QueueSource } from '$lib/store';
 	import { confirmDialog } from '$lib/confirm.svelte';
 	import { openSendPopup } from '$lib/devices';
-
-	const DEFAULT_PLACEHOLDER =
-		'https://raw.githubusercontent.com/Cattn/Maple/8c1ab06960d3cec36714bf99cd6cee4ebb53913a/static/temp/MapleD.svg';
 
 	const CONTEXT_MENU_EVENT = 'track-context-menu-open';
 
@@ -48,12 +46,18 @@
 		onDelete?: () => void;
 	} = $props();
 
-	const USE_ARTIST_SVG = true;
-
-	let imagePath = $derived(
-		(track?.image || playlist?.image || album?.image || artist?.image) as string | undefined
+	const coverPath = $derived(track?.image ?? playlist?.image ?? album?.image ?? artist?.image);
+	const coverLabel = $derived(
+		track ? track.album || track.title : (playlist?.name ?? album?.name ?? artist?.name ?? '')
 	);
-	let cachedImageUrl = $derived(imagePath && OPFS.cachedImageUrl(imagePath));
+	const coverKind: 'artist' | 'playlist' | 'album' = $derived(
+		type === 'artist' ? 'artist' : type === 'playlist' ? 'playlist' : 'album'
+	);
+	const coverAlt = $derived(
+		[track?.title || playlist?.name || album?.name || artist?.name, track?.artist || album?.artist]
+			.filter(Boolean)
+			.join(' - ')
+	);
 
 	function portalToBody(node: HTMLElement) {
 		if (typeof document !== 'undefined' && node.parentNode !== document.body) {
@@ -220,15 +224,16 @@
 
 		const now = Date.now();
 		let image: any = null;
-		if (typeof existing.image === 'string' && existing.image) {
+		if (isGeneratedArtwork(existing.image)) {
+			image = existing.image;
+		} else if (typeof existing.image === 'string' && existing.image) {
 			const res = await OPFS.get().image(existing.image);
 			const buf = await res.arrayBuffer();
 			image = new Blob([buf]);
 		} else if (existing.image instanceof Blob) {
 			image = existing.image;
 		} else {
-			const placeholder = await fetch('/placeholder.png');
-			image = await placeholder.blob();
+			image = generatedArtwork(existing.name);
 		}
 
 		const newId = uuidv4();
@@ -536,21 +541,6 @@
 
 <svelte:window on:click={onPageClick} on:keydown={onPageKeydown} />
 
-{#snippet cover(src: string)}
-	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-	<!-- svelte-ignore a11y_click_events_have_key_events -->
-	<img
-		onclick={handleTrackClick}
-		{src}
-		class="h-44 w-44 cursor-pointer rounded-lg object-cover transition-all duration-300 ease-in-out select-none hover:scale-102 hover:shadow-lg active:scale-98 md:aspect-square md:h-auto md:w-full md:max-w-60 lg:max-w-64"
-		alt="{track?.title || playlist?.name || album?.name || artist?.name} - {track?.artist ||
-			'' ||
-			album?.artist ||
-			''}"
-		draggable="false"
-	/>
-{/snippet}
-
 <div
 	bind:this={card}
 	class="track-card focus-none mt-4 ml-4 flex w-full min-w-0 flex-col md:mt-5 md:ml-0"
@@ -559,102 +549,21 @@
 	onkeydown={handleCardKeydown}
 	oncontextmenu={rightClickContextMenu}
 >
-	{#if cachedImageUrl}
-		{@render cover(cachedImageUrl)}
-	{:else if imagePath}
-		{#await OPFS.getImageUrl(imagePath)}
-			<Lazy height={200} keep={true}>
-				{#if type === 'artist' && USE_ARTIST_SVG}
-					<!-- svelte-ignore a11y_no_static_element_interactions -->
-					<!-- svelte-ignore a11y_click_events_have_key_events -->
-					<svg
-						onclick={handleTrackClick}
-						xmlns="http://www.w3.org/2000/svg"
-						viewBox="0 0 24 24"
-						class="text-primary bg-primary-container h-44 w-44 cursor-pointer rounded-lg object-cover transition-all duration-300 ease-in-out select-none hover:scale-102 hover:shadow-lg active:scale-98 md:aspect-square md:h-auto md:w-full md:max-w-60 lg:max-w-64"
-						><path
-							fill="currentColor"
-							d="M17.5 20q-1.05 0-1.775-.725T15 17.5t.725-1.775T17.5 15q.2 0 .45.038t.55.162V11q0-.425.288-.712T19.5 10H21q.425 0 .713.288T22 11t-.288.713T21 12h-1v5.5q0 1.05-.725 1.775T17.5 20M11 12q-1.65 0-2.825-1.175T7 8t1.175-2.825T11 4t2.825 1.175T15 8t-1.175 2.825T11 12m-7 8q-.425 0-.712-.288T3 19v-1.8q0-.875.438-1.575T4.6 14.55q1.55-.775 3.15-1.162T11 13q.7 0 1.388.075t1.387.225q.425.1.537.525t-.237.775q-.525.625-.788 1.363t-.262 1.537q0 .325.038.638t.137.637q.125.45-.112.838t-.663.387z"
-						/></svg
-					>
-					<!-- svelte-ignore a11y_click_events_have_key_events -->
-				{:else}
-					<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-					<!-- svelte-ignore a11y_click_events_have_key_events -->
-					<img
-						onclick={handleTrackClick}
-						src={DEFAULT_PLACEHOLDER}
-						class="h-44 w-44 cursor-pointer rounded-lg object-cover transition-all duration-300 ease-in-out select-none hover:scale-102 hover:shadow-lg active:scale-98 md:aspect-square md:h-auto md:w-full md:max-w-60 lg:max-w-64"
-						alt="{track?.title || playlist?.name || album?.name || artist?.name} - {track?.artist ||
-							'' ||
-							album?.artist ||
-							''}"
-						draggable="false"
-					/>
-				{/if}
-			</Lazy>
-		{:then imageUrl}
-			<Lazy height={200} keep={true}>
-				{@render cover(imageUrl)}
-			</Lazy>
-		{:catch}
-			<Lazy height={200} keep={true}>
-				{#if type === 'artist' && USE_ARTIST_SVG}
-					<!-- svelte-ignore a11y_no_static_element_interactions -->
-					<!-- svelte-ignore a11y_click_events_have_key_events -->
-					<svg
-						onclick={handleTrackClick}
-						xmlns="http://www.w3.org/2000/svg"
-						viewBox="0 0 24 24"
-						class="text-primary bg-primary-container h-44 w-44 cursor-pointer rounded-lg object-cover transition-all duration-300 ease-in-out select-none hover:scale-102 hover:shadow-lg active:scale-98 md:aspect-square md:h-auto md:w-full md:max-w-60 lg:max-w-64"
-						><path
-							fill="currentColor"
-							d="M17.5 20q-1.05 0-1.775-.725T15 17.5t.725-1.775T17.5 15q.2 0 .45.038t.55.162V11q0-.425.288-.712T19.5 10H21q.425 0 .713.288T22 11t-.288.713T21 12h-1v5.5q0 1.05-.725 1.775T17.5 20M11 12q-1.65 0-2.825-1.175T7 8t1.175-2.825T11 4t2.825 1.175T15 8t-1.175 2.825T11 12m-7 8q-.425 0-.712-.288T3 19v-1.8q0-.875.438-1.575T4.6 14.55q1.55-.775 3.15-1.162T11 13q.7 0 1.388.075t1.387.225q.425.1.537.525t-.237.775q-.525.625-.788 1.363t-.262 1.537q0 .325.038.638t.137.637q.125.45-.112.838t-.663.387z"
-						/></svg
-					>
-				{:else}
-					<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-					<!-- svelte-ignore a11y_click_events_have_key_events -->
-					<img
-						onclick={handleTrackClick}
-						src={DEFAULT_PLACEHOLDER}
-						class="h-44 w-44 cursor-pointer rounded-lg object-cover transition-all duration-300 ease-in-out select-none hover:scale-102 hover:shadow-lg active:scale-98 md:aspect-square md:h-auto md:w-full md:max-w-60 lg:max-w-64"
-						alt="{track?.title || playlist?.name || album?.name || artist?.name} - {track?.artist ||
-							'' ||
-							album?.artist ||
-							''}"
-						draggable="false"
-					/>
-				{/if}
-			</Lazy>
-		{/await}
-	{:else if type === 'artist' && USE_ARTIST_SVG}
-		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<!-- svelte-ignore a11y_click_events_have_key_events -->
-		<svg
-			onclick={handleTrackClick}
-			xmlns="http://www.w3.org/2000/svg"
-			viewBox="0 0 24 24"
-			class="text-primary bg-primary-container h-44 w-44 cursor-pointer rounded-lg object-cover transition-all duration-300 ease-in-out select-none hover:scale-102 hover:shadow-lg active:scale-98 md:aspect-square md:h-auto md:w-full md:max-w-60 lg:max-w-64"
-			><path
-				fill="currentColor"
-				d="M17.5 20q-1.05 0-1.775-.725T15 17.5t.725-1.775T17.5 15q.2 0 .45.038t.55.162V11q0-.425.288-.712T19.5 10H21q.425 0 .713.288T22 11t-.288.713T21 12h-1v5.5q0 1.05-.725 1.775T17.5 20M11 12q-1.65 0-2.825-1.175T7 8t1.175-2.825T11 4t2.825 1.175T15 8t-1.175 2.825T11 12m-7 8q-.425 0-.712-.288T3 19v-1.8q0-.875.438-1.575T4.6 14.55q1.55-.775 3.15-1.162T11 13q.7 0 1.388.075t1.387.225q.425.1.537.525t-.237.775q-.525.625-.788 1.363t-.262 1.537q0 .325.038.638t.137.637q.125.45-.112.838t-.663.387z"
-			/></svg
-		>
-	{:else}
-		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-		<!-- svelte-ignore a11y_click_events_have_key_events -->
-		<img
-			onclick={handleTrackClick}
-			src={DEFAULT_PLACEHOLDER}
-			class="h-44 w-44 cursor-pointer rounded-lg object-cover transition-all duration-300 ease-in-out select-none hover:scale-102 hover:shadow-lg active:scale-98 md:aspect-square md:h-auto md:w-full md:max-w-60 lg:max-w-64"
-			alt="{track?.title || playlist?.name || album?.name || artist?.name} - {track?.artist ||
-				'' ||
-				album?.artist ||
-				''}"
-			draggable="false"
+	<button
+		type="button"
+		tabindex="-1"
+		class="cover-button h-44 w-44 shrink-0 cursor-pointer overflow-hidden rounded-lg border-none bg-transparent p-0 transition-all duration-300 ease-in-out select-none hover:scale-102 hover:shadow-lg active:scale-98 md:aspect-square md:h-auto md:w-full md:max-w-60 lg:max-w-64"
+		onclick={handleTrackClick}
+		aria-label={coverAlt}
+	>
+		<Artwork
+			path={coverPath}
+			label={coverLabel}
+			kind={coverKind}
+			alt={coverAlt}
+			class="h-full w-full"
 		/>
-	{/if}
+	</button>
 	<div class="flex w-44 flex-col select-none md:w-full md:max-w-60 lg:max-w-64">
 		<p
 			class="song-titles mt-2"
@@ -719,7 +628,7 @@
 		width: 100%;
 	}
 
-	.track-card:focus-visible :is(img, svg) {
+	.track-card:focus-visible .cover-button {
 		animation: var(--m3-util-refocus);
 	}
 

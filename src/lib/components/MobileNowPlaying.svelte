@@ -13,14 +13,13 @@
 		shuffleEnabled
 	} from '$lib/store';
 	import { next, previous, togglePlay, seekTo, toggleShuffle, toggleLoop } from '$lib/player';
-	import { OPFS } from '$lib/opfs';
+	import Artwork from './Artwork.svelte';
 	import { browser } from '$app/environment';
 	import { page } from '$app/state';
 	import { fly, fade } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import Queue from './Queue.svelte';
 
-	let artwork = $state(null as string | null);
 	let progress = $state(0);
 	let duration = $state(0);
 	let paused = $state(true);
@@ -41,8 +40,6 @@
 	const SWIPE_THRESHOLD = 50;
 	const DISMISS_THRESHOLD = 120;
 
-	const fallbackArt =
-		'https://raw.githubusercontent.com/Cattn/Maple/8c1ab06960d3cec36714bf99cd6cee4ebb53913a/static/temp/MapleD.svg';
 
 	let lastPathname = page.url.pathname;
 
@@ -56,21 +53,6 @@
 		canDismiss = false;
 		sheetDragY = 0;
 		sheetDragging = false;
-	});
-
-	$effect(() => {
-		if (!browser) return;
-		if ($activeSong?.image) {
-			OPFS.getImageUrl($activeSong.image as string)
-				.then((url) => {
-					artwork = url;
-				})
-				.catch(() => {
-					artwork = null;
-				});
-		} else {
-			artwork = null;
-		}
 	});
 
 	$effect(() => {
@@ -282,10 +264,12 @@
 		</div>
 
 		<div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-6">
-			<img
-				src={artwork ?? fallbackArt}
+			<Artwork
+				path={$activeSong?.image}
+				label={$activeSong?.album || $activeSong?.title || ''}
 				alt={$activeSong.title || 'Song Art'}
-				class="aspect-square w-full max-w-sm rounded-2xl object-cover shadow-lg"
+				lazy={false}
+				class="aspect-square w-full max-w-sm rounded-2xl shadow-lg"
 			/>
 			<div class="w-full max-w-sm text-center">
 				<p class="text-primary truncate text-2xl font-bold">{$activeSong.title || 'Song Name'}</p>
@@ -412,10 +396,12 @@
 		style="transform: translateX({swipeOffset * 0.3}px);"
 	>
 		<div class="flex items-center gap-3">
-			<img
-				src={artwork ?? fallbackArt}
+			<Artwork
+				path={$activeSong?.image}
+				label={$activeSong?.album || $activeSong?.title || ''}
 				alt={$activeSong.title || 'Song Art'}
-				class="h-12 w-12 shrink-0 rounded-lg object-cover"
+				lazy={false}
+				class="h-12 w-12 shrink-0 rounded-lg"
 			/>
 			<div class="min-w-0 flex-1 overflow-hidden">
 				<p class="text-primary truncate text-sm font-bold">{$activeSong.title || 'Song Name'}</p>

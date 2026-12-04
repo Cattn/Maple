@@ -46,6 +46,7 @@
 		"hash-wasm": "^4.13.0",
 		"idb": "^7.1.1",
 		"m3-svelte": "^4.6.2",
+		"modern-screenshot": "^4.7.0",
 		"music-metadata": "^11.16.1",
 		"opfs-tools": "^0.7.5",
 		"peerjs": "^1.5.5",
