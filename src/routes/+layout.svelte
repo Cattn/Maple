@@ -9,6 +9,7 @@
 	import { seekBy, togglePlay } from '$lib/player';
 	import { loadSession } from '$lib/api/auth';
 	import { onMount } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 	import { Snackbar } from 'm3-svelte';
 	import { initTheme } from '$lib/theme/theme';
 	import { afterNavigate, goto } from '$app/navigation';
@@ -32,6 +33,11 @@
 	const showLyrics = $derived(lyricsOpen && hasLyrics($activeSong));
 	const showSidePanel = $derived(queueOpen || showLyrics);
 	const immersiveMobile = $derived($page.url.pathname === '/wrapped');
+	const desktopLayout = new MediaQuery('min-width: 768px');
+	const mobileToastOffset = $derived({ bottom: immersiveMobile ? '1rem' : '10.25rem' });
+	const toastOffset = $derived(
+		desktopLayout.current ? { bottom: '8rem', right: '2rem' } : mobileToastOffset
+	);
 	let initialNavigation = true;
 	const transientPaths = ['/onboard', '/login', '/register', '/verified', '/reset-password'];
 
@@ -165,7 +171,7 @@
 
 <TransferDialog />
 
-<Toaster position="bottom-right" />
+<Toaster position="bottom-right" offset={toastOffset} mobileOffset={mobileToastOffset} />
 
 <svelte:window onkeydown={handleKeydown} />
 
