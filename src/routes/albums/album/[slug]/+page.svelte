@@ -5,6 +5,7 @@
 	import { visibleFlip } from '$lib/animate';
 	import { cubicOut } from 'svelte/easing';
 	import ListTrack from '$lib/components/ListTrack.svelte';
+	import Artwork from '$lib/components/Artwork.svelte';
 	import Filters from '$lib/components/Filters.svelte';
 	import { onMount } from 'svelte';
 	import { title, shuffleEnabled } from '$lib/store';
@@ -14,7 +15,6 @@
 
 	let album: Album | undefined = $state(undefined);
 	let tracks: Song[] = $state([]);
-	let imageUrl: string | null = $state(null);
 
 	type SortKey = 'trackNumber' | 'title' | 'duration';
 	let sortKey: SortKey = $state('trackNumber');
@@ -159,13 +159,6 @@
 			.album(data.albumId)
 			.then(async (fetchedAlbum) => {
 				album = fetchedAlbum;
-				if (album?.image) {
-					try {
-						imageUrl = await OPFS.getImageUrl(album.image as string);
-					} catch {
-						imageUrl = null;
-					}
-				}
 
 				if (album?.tracks && album.tracks.length) {
 					const loaded: Song[] = [];
@@ -198,11 +191,13 @@
 
 <div class="flex flex-col gap-8 pt-4 pr-3 pl-3 md:flex-row md:pt-14 md:pr-20 md:pl-14 lg:pl-28 mb-5 md:mb-0">
 	<div class="w-full md:w-1/2 lg:w-2/5">
-		{#if imageUrl}
-			<img
-				src={imageUrl}
-				alt={album?.name}
-				class="mx-auto aspect-square w-full max-w-sm rounded-lg object-cover shadow-md md:mx-0"
+		{#if album}
+			<Artwork
+				path={album.image}
+				label={album.name}
+				alt={album.name}
+				lazy={false}
+				class="mx-auto aspect-square w-full max-w-sm rounded-lg shadow-md md:mx-0"
 			/>
 		{:else}
 			<div

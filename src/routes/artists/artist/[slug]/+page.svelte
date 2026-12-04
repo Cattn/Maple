@@ -3,6 +3,7 @@
 	import type { Album, Artist, Song } from '$lib/types';
 	import Track from '$lib/components/Track.svelte';
 	import ListTrack from '$lib/components/ListTrack.svelte';
+	import Artwork from '$lib/components/Artwork.svelte';
 	import Filters from '$lib/components/Filters.svelte';
 	import { visibleFlip } from '$lib/animate';
 	import { cubicOut } from 'svelte/easing';
@@ -12,7 +13,6 @@
 	let { data }: { data: { artistId: string } } = $props();
 
 	let artist: Artist | undefined = $state(undefined);
-	let imageUrl: string | null = $state(null);
 	let artistAlbums: Album[] = $state([]);
 	let artistTracks: Song[] = $state([]);
 
@@ -52,13 +52,6 @@
 			.artist(data.artistId)
 			.then(async (fetched) => {
 				artist = fetched;
-				if (artist?.image) {
-					try {
-						imageUrl = await OPFS.getImageUrl(artist.image as string);
-					} catch {
-						imageUrl = null;
-					}
-				}
 
 				const allAlbums = await OPFS.get().albums();
 				if (artist?.name) {
@@ -83,8 +76,15 @@
 
 <div class="mb-5 flex flex-col gap-8 px-4 pt-4 md:px-14 md:pt-14 lg:px-28">
 	<div class="flex items-center gap-4">
-		{#if imageUrl}
-			<img src={imageUrl} alt={artist?.name} class="h-24 w-24 rounded-lg object-cover" />
+		{#if artist}
+			<Artwork
+				path={artist.image}
+				label={artist.name}
+				alt={artist.name}
+				kind="artist"
+				lazy={false}
+				class="h-24 w-24 shrink-0 rounded-lg"
+			/>
 		{/if}
 		<div class="space-y-1">
 			<h1 class="text-on-surface text-3xl font-bold">{artist?.name}</h1>
