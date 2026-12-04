@@ -20,13 +20,20 @@
 		onDelete
 	}: {
 		track: Song;
-		position: { top: number; left: number };
+		position: { top: number; left: number; above?: number };
 		onClose: () => void;
 		onRemove?: () => void;
 		onDelete?: () => void;
 	} = $props();
 
 	let showPlaylistSubmenu = $state(false);
+	let menuHeight = $state(0);
+	const flips = $derived(position.above !== undefined);
+	const top = $derived(
+		flips && position.top + menuHeight > window.innerHeight - 8
+			? Math.max(8, position.above! - menuHeight)
+			: position.top
+	);
 	let content: HTMLDivElement | undefined = $state(undefined);
 	let hideSubmenuTimeout: ReturnType<typeof setTimeout> | null = null;
 
@@ -123,10 +130,12 @@
 
 <div
 	bind:this={content}
+	bind:offsetHeight={menuHeight}
 	use:portalToBody
 	class="fixed opacity-100"
 	style="z-index: 3000;"
-	style:top={`${position.top}px`}
+	style:top={`${top}px`}
+	style:visibility={flips && !menuHeight ? 'hidden' : undefined}
 	style:left={`${position.left}px`}
 >
 	<div class="bg-surface border-outline min-w-48 rounded-xl border py-2 shadow-2xl">

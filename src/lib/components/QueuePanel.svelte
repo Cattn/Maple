@@ -8,9 +8,11 @@
 	import Artwork from './Artwork.svelte';
 	import TrackMenu from './TrackMenu.svelte';
 
-	let { onClose }: { onClose: () => void } = $props();
+	let { onClose, mobile = false }: { onClose: () => void; mobile?: boolean } = $props();
 
 	const ICONS = {
+		chevronDown: 'M12 15.4l-6-6L7.4 8l4.6 4.6L16.6 8L18 9.4z',
+		grip: 'M9 20q-.825 0-1.412-.587T7 18t.588-1.412T9 16t1.413.588T11 18t-.587 1.413T9 20m6 0q-.825 0-1.412-.587T13 18t.588-1.412T15 16t1.413.588T17 18t-.587 1.413T15 20m-6-6q-.825 0-1.412-.587T7 12t.588-1.412T9 10t1.413.588T11 12t-.587 1.413T9 14m6 0q-.825 0-1.412-.587T13 12t.588-1.412T15 10t1.413.588T17 12t-.587 1.413T15 14M9 8q-.825 0-1.412-.587T7 6t.588-1.412T9 4t1.413.588T11 6t-.587 1.413T9 8m6 0q-.825 0-1.412-.587T13 6t.588-1.412T15 4t1.413.588T17 6t-.587 1.413T15 8',
 		close:
 			'M6.4 19L5 17.6l5.6-5.6L5 6.4L6.4 5l5.6 5.6L17.6 5L19 6.4L13.4 12l5.6 5.6l-1.4 1.4l-5.6-5.6z',
 		remove:
@@ -32,7 +34,13 @@
 
 	let dragIndex = $state<number | null>(null);
 	let dropAt = $state<number | null>(null);
-	let menu = $state<{ id: string; position: { top: number; left: number } } | null>(null);
+	let menu = $state<{
+		id: string;
+		position: { top: number; left: number; above?: number };
+	} | null>(null);
+	let scroller = $state<HTMLDivElement>();
+	let pointerY = 0;
+	let autoScrollFrame = 0;
 	const menuTrack = $derived(menu ? items.find((song) => song.id === menu!.id) : undefined);
 
 	function formatTotal(seconds: number) {
@@ -49,7 +57,10 @@
 		const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
 		const width = 192;
 		const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
-		menu = { id, position: { top: rect.bottom + 4, left } };
+		menu = {
+			id,
+			position: { top: rect.bottom + 4, left, above: mobile ? rect.top - 4 : undefined }
+		};
 	}
 
 	function removeById(id: string) {
@@ -87,6 +98,62 @@
 		dropAt = null;
 	}
 
+	function updateTouchDrop() {
+		if (dragIndex === null || !scroller) return;
+		const rows = scroller.querySelectorAll<HTMLElement>('li[data-index]');
+		let position = upcomingStart + rows.length;
+		for (const row of rows) {
+			const rect = row.getBoundingClientRect();
+			if (pointerY < rect.top + rect.height / 2) {
+				position = Number(row.dataset.index);
+				break;
+			}
+		}
+		dropAt = position === dragIndex || position === dragIndex + 1 ? null : position;
+	}
+
+	function autoScroll() {
+		if (dragIndex === null || !scroller) return;
+		const rect = scroller.getBoundingClientRect();
+		const edge = 64;
+		if (pointerY < rect.top + edge) {
+			scroller.scrollTop -= Math.ceil((rect.top + edge - pointerY) / 6);
+		} else if (pointerY > rect.bottom - edge) {
+			scroller.scrollTop += Math.ceil((pointerY - rect.bottom + edge) / 6);
+		}
+		updateTouchDrop();
+		autoScrollFrame = requestAnimationFrame(autoScroll);
+	}
+
+	function onGripDown(event: PointerEvent, index: number) {
+		event.preventDefault();
+		event.stopPropagation();
+		(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+		dragIndex = index;
+		dropAt = null;
+		pointerY = event.clientY;
+		cancelAnimationFrame(autoScrollFrame);
+		autoScrollFrame = requestAnimationFrame(autoScroll);
+	}
+
+	function onGripMove(event: PointerEvent) {
+		if (dragIndex === null) return;
+		pointerY = event.clientY;
+		updateTouchDrop();
+	}
+
+	function onGripUp(event: PointerEvent) {
+		cancelAnimationFrame(autoScrollFrame);
+		pointerY = event.clientY;
+		updateTouchDrop();
+		if (dragIndex !== null && dropAt !== null) {
+			moveQueueItem(dragIndex, dropAt > dragIndex ? dropAt - 1 : dropAt);
+		}
+		onDragEnd();
+	}
+
+	$effect(() => () => cancelAnimationFrame(autoScrollFrame));
+
 	function onListLeave(event: DragEvent) {
 		const list = event.currentTarget as HTMLElement;
 		if (!list.contains(event.relatedTarget as Node | null)) dropAt = null;
@@ -97,8 +164,11 @@
 	<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" {d} /></svg>
 {/snippet}
 
-<section class="panel" aria-label="Queue">
-	<header class="head">
+<section class={['panel', mobile && 'mobile']} aria-label="Queue">
+	<header class="head" data-sheet-drag={mobile || undefined}>
+		{#if mobile}
+			<span class="sheet-handle" aria-hidden="true"></span>
+		{/if}
 		<div class="head-text">
 			<h2 class="heading">Queue</h2>
 			<p class="source">
@@ -120,7 +190,7 @@
 			title="Close queue"
 			onclick={onClose}
 		>
-			{@render icon(ICONS.close)}
+			{@render icon(mobile ? ICONS.chevronDown : ICONS.close)}
 		</button>
 	</header>
 
@@ -167,7 +237,7 @@
 			{/if}
 		</div>
 
-		<div class="scroll">
+		<div class="scroll" bind:this={scroller}>
 			{#if upcoming.length === 0}
 				<p class="nothing">Nothing else queued. Playback stops after this track.</p>
 			{:else}
@@ -181,6 +251,7 @@
 					{#each upcoming as item, i (item.id)}
 						{@const index = upcomingStart + i}
 						<li
+							data-index={index}
 							animate:visibleFlip={{ duration: 300, easing: cubicOut }}
 							class={[
 								dragIndex === index && 'dragging',
@@ -192,7 +263,7 @@
 								class={['item', menu?.id === item.id && 'menu-open']}
 								role="button"
 								tabindex="0"
-								draggable="true"
+								draggable={!mobile}
 								aria-label="Play {item.title} by {item.artist}"
 								onclick={() => playQueueIndex(index)}
 								onkeydown={(e) => {
@@ -220,34 +291,59 @@
 									<p class="name" title={item.title}>{item.title}</p>
 									<p class="sub" title={item.artist}>{item.artist}</p>
 								</div>
-								<div class="trail">
-									<span class="dur">{formatTime(item.duration)}</span>
-									<div class="actions">
-										<button
-											type="button"
-											use:press
-											class="action focus-none"
-											aria-label="Remove {item.title} from queue"
-											title="Remove from queue"
-											onclick={(e) => {
-												e.stopPropagation();
-												removeQueueItem(index);
-											}}
-										>
-											{@render icon(ICONS.remove)}
-										</button>
+								{#if mobile}
+									<div class="touch-trail">
 										<button
 											type="button"
 											use:press
 											class="action focus-none"
 											aria-label="More options for {item.title}"
-											title="More options"
 											onclick={(e) => openMenu(e, item.id)}
 										>
 											{@render icon(ICONS.more)}
 										</button>
+										<span
+											class="grip"
+											role="presentation"
+											onpointerdown={(e) => onGripDown(e, index)}
+											onpointermove={onGripMove}
+											onpointerup={onGripUp}
+											onpointercancel={onGripUp}
+											onclick={(e) => e.stopPropagation()}
+										>
+											{@render icon(ICONS.grip)}
+										</span>
 									</div>
-								</div>
+								{:else}
+									<div class="trail">
+										<span class="dur">{formatTime(item.duration)}</span>
+										<div class="actions">
+											<button
+												type="button"
+												use:press
+												class="action focus-none"
+												aria-label="Remove {item.title} from queue"
+												title="Remove from queue"
+												onclick={(e) => {
+													e.stopPropagation();
+													removeQueueItem(index);
+												}}
+											>
+												{@render icon(ICONS.remove)}
+											</button>
+											<button
+												type="button"
+												use:press
+												class="action focus-none"
+												aria-label="More options for {item.title}"
+												title="More options"
+												onclick={(e) => openMenu(e, item.id)}
+											>
+												{@render icon(ICONS.more)}
+											</button>
+										</div>
+									</div>
+								{/if}
 							</div>
 						</li>
 					{/each}
@@ -304,8 +400,18 @@
 		transition: opacity var(--m3-util-easing);
 	}
 
-	button:hover::before {
-		opacity: 0.08;
+	@media (hover: hover) {
+		button:hover::before {
+			opacity: 0.08;
+		}
+
+		.item:hover {
+			background: rgb(var(--m3-scheme-surface-container-high));
+		}
+
+		.item:hover .thumb-play {
+			opacity: 1;
+		}
 	}
 
 	button:global([data-pressed])::before {
@@ -561,7 +667,6 @@
 		transition: background-color var(--m3-util-easing);
 	}
 
-	.item:hover,
 	.item.menu-open,
 	.item:focus-visible {
 		background: rgb(var(--m3-scheme-surface-container-high));
@@ -595,10 +700,6 @@
 		color: white;
 		opacity: 0;
 		transition: opacity var(--m3-util-easing);
-	}
-
-	.item:hover .thumb-play {
-		opacity: 1;
 	}
 
 	.text {
@@ -711,5 +812,87 @@
 		color: rgb(var(--m3-scheme-on-surface-variant));
 		font-size: 0.8125rem;
 		line-height: 1.25rem;
+	}
+
+	.panel.mobile {
+		height: 100%;
+		border-radius: 1.75rem 1.75rem 0 0;
+	}
+
+	.mobile .head {
+		position: relative;
+		padding: 1.5rem 0.5rem 0.75rem 1.25rem;
+		cursor: grab;
+		touch-action: none;
+	}
+
+	.sheet-handle {
+		position: absolute;
+		top: 0.5rem;
+		left: 50%;
+		width: 2rem;
+		height: 0.25rem;
+		margin-left: -1rem;
+		border-radius: 0.125rem;
+		background: rgb(var(--m3-scheme-on-surface-variant) / 0.4);
+	}
+
+	.mobile .close {
+		width: 3rem;
+		height: 3rem;
+		border-radius: 1.5rem;
+		transition: border-radius var(--m3-util-easing-fast-spatial);
+	}
+
+	.mobile .close svg {
+		width: 1.75rem;
+		height: 1.75rem;
+	}
+
+	.mobile .close:global([data-pressed]) {
+		border-radius: 0.875rem;
+	}
+
+	.mobile .scroll {
+		margin-bottom: 0;
+		padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+	}
+
+	.mobile .item {
+		padding-right: 0;
+		-webkit-tap-highlight-color: transparent;
+	}
+
+	.mobile .item:active {
+		background: rgb(var(--m3-scheme-surface-container-high));
+	}
+
+	.touch-trail {
+		display: flex;
+		align-items: center;
+	}
+
+	.touch-trail .action {
+		width: 2.5rem;
+		height: 2.5rem;
+		border-radius: 1.25rem;
+	}
+
+	.grip {
+		display: grid;
+		width: 2.5rem;
+		height: 3rem;
+		place-items: center;
+		color: rgb(var(--m3-scheme-on-surface-variant));
+		cursor: grab;
+		touch-action: none;
+	}
+
+	.mobile li.dragging {
+		opacity: 0.5;
+	}
+
+	.mobile li.dragging .item {
+		background: rgb(var(--m3-scheme-surface-container-highest));
 	}
 </style>
