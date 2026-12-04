@@ -20,7 +20,7 @@ const batchTrackSchema = z.object({
 const transferBatchSchema = z.object({
 	id: z.uuid(),
 	index: z.number().int().nonnegative(),
-	count: z.number().int().min(2).max(MAX_BATCH_FILES),
+	count: z.number().int().min(1).max(MAX_BATCH_FILES),
 	remainingBytes: byteCount,
 	tracks: z.array(batchTrackSchema).max(MAX_BATCH_FILES).optional(),
 	album: z.string().trim().min(1).max(255).optional(),

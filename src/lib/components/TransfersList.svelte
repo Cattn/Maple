@@ -9,6 +9,7 @@
 		transferHistory,
 		type FinishedTransfer
 	} from '$lib/transferHistory';
+	import { countTracks } from '$lib/devices';
 
 	/**
 	 * The Transfers tab on the Social page: the latest transfers that ended on this device, kept
@@ -114,7 +115,7 @@
 					{#each section.items as item (item.id)}
 						{#if item.kind === 'batch'}
 							{@const latest = item.entries[item.entries.length - 1]}
-							{@const count = `${item.entries.length} tracks`}
+							{@const count = countTracks(item.entries.length)}
 							{#snippet batchDetails()}
 								{latest.batchName ? `${count} · ${where(latest)}` : capitalize(where(latest))}
 								· {timeOf(latest.endedAt)}

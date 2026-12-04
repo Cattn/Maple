@@ -22,6 +22,7 @@
 		closeIncoming,
 		closeIncomingBatch,
 		confirmIncoming,
+		countTracks,
 		declineBatch,
 		devices,
 		formatSize,
@@ -101,15 +102,16 @@
 			: 0
 	);
 
-	function batchHeadline(status: string) {
+	function batchHeadline(status: string, count: number) {
+		const one = count === 1;
 		switch (status) {
 			case 'pending':
 			case 'answering':
-				return 'Incoming tracks';
+				return one ? 'Incoming track' : 'Incoming tracks';
 			case 'receiving':
-				return 'Receiving tracks';
+				return one ? 'Receiving track' : 'Receiving tracks';
 			case 'done':
-				return 'Tracks received';
+				return one ? 'Track received' : 'Tracks received';
 			case 'cancelled':
 				return 'Transfer canceled';
 			default:
@@ -128,16 +130,19 @@
 			.join(' · ');
 	}
 
-	const DUPLICATE_OPTIONS: { id: BatchDuplicateChoice; name: string }[] = [
-		{ id: 'skip', name: 'Skip them' },
-		{ id: 'keep-both', name: 'Keep both' },
-		{ id: 'replace', name: 'Replace them' }
-	];
+	function duplicateOptions(count: number): { id: BatchDuplicateChoice; name: string }[] {
+		const them = count === 1 ? 'it' : 'them';
+		return [
+			{ id: 'skip', name: `Skip ${them}` },
+			{ id: 'keep-both', name: 'Keep both' },
+			{ id: 'replace', name: `Replace ${them}` }
+		];
+	}
 	let batchDuplicates = $state<BatchDuplicateChoice>('skip');
 
 	let headline = $derived(
 		batchIn
-			? batchHeadline(batchIn.status)
+			? batchHeadline(batchIn.status, batchIn.count)
 			: picking
 				? pickedAlbum
 					? 'Send album'
@@ -429,22 +434,23 @@
 		{@const batch = batchIn}
 		{@const answering = batch.status === 'pending' || batch.status === 'answering'}
 		{@const summary = incomingSummary(batch)}
+		{@const one = batch.count === 1}
 		<div class="flex flex-col gap-4">
 			{#if answering}
 				<p>
 					<DeviceMessage
 						device={batch.sender.name}
 						after={batch.album
-							? ` wants to send you the album “${batch.album}” (${batch.count} tracks).`
+							? ` wants to send you the album “${batch.album}” (${countTracks(batch.count)}).`
 							: batch.playlist
-								? ` wants to send you the playlist “${batch.playlist}” (${batch.count} tracks).`
-								: ` wants to send you ${batch.count} tracks.`}
+								? ` wants to send you the playlist “${batch.playlist}” (${countTracks(batch.count)}).`
+								: ` wants to send you ${countTracks(batch.count)}.`}
 					/>
 				</p>
 			{/if}
 
 			{#snippet batchInDetails()}
-				{batch.album || batch.playlist ? `${batch.count} tracks · ` : ''}{formatSize(
+				{batch.album || batch.playlist ? `${countTracks(batch.count)} · ` : ''}{formatSize(
 					batch.size
 				)}{#if !answering}<DeviceMessage
 						before=" from "
@@ -452,7 +458,7 @@
 					/>{/if}
 			{/snippet}
 			<BatchTracks
-				title={batch.album ?? batch.playlist ?? `${batch.count} tracks`}
+				title={batch.album ?? batch.playlist ?? countTracks(batch.count)}
 				details={batchInDetails}
 				tracks={batchInRows}
 				icon={batch.album !== undefined
@@ -477,11 +483,13 @@
 					</div>
 				{/if}
 				<div class="text-on-surface-variant flex items-center justify-between gap-3 text-xs">
-					<label for="transfer-duplicates" class="font-semibold">Tracks you already have</label>
+					<label for="transfer-duplicates" class="font-semibold"
+						>{one ? 'If you already have it' : 'Tracks you already have'}</label
+					>
 					<SelectMenu
 						id="transfer-duplicates"
 						size="sm"
-						options={DUPLICATE_OPTIONS}
+						options={duplicateOptions(batch.count)}
 						bind:value={() => batchDuplicates, (v) => (batchDuplicates = v as BatchDuplicateChoice)}
 						disabled={batch.status === 'answering'}
 						class="max-w-52"
@@ -495,7 +503,7 @@
 					<div class="text-on-surface-variant flex justify-between gap-3 text-xs">
 						<span class="min-w-0 truncate"
 							>{#if arriving}<DeviceMessage
-									before="Receiving {batch.settled + 1} of {batch.count} from "
+									before={one ? 'Receiving from ' : `Receiving ${batch.settled + 1} of ${batch.count} from `}
 									device={batch.sender.name}
 									after="…"
 								/>{:else}Adding to your library…{/if}</span
@@ -515,7 +523,15 @@
 								>{formatSize(file.received)} of {formatSize(file.offer.file.size)}</span
 							>
 						{:else}
-							<span>{arriving ? 'Waiting for the next track…' : 'All tracks received.'}</span>
+							<span
+								>{arriving
+									? one
+										? 'Waiting for the track…'
+										: 'Waiting for the next track…'
+									: one
+										? 'Track received.'
+										: 'All tracks received.'}</span
+							>
 						{/if}
 					</div>
 					<LinearProgress
@@ -536,12 +552,12 @@
 			{/if}
 			{#if batch.playlistId}
 				<p class="text-on-surface-variant text-sm">
-					They're in the playlist <span class="text-on-surface font-semibold"
+					{one ? "It's" : "They're"} in the playlist <span class="text-on-surface font-semibold"
 						>{batch.playlist}</span
 					>.
 				</p>
 			{/if}
-			{#if batch.status === 'receiving'}
+			{#if batch.status === 'receiving' && !one}
 				<p class="text-on-surface-variant text-xs">
 					{batch.playlist
 						? 'Canceling stops the rest. Tracks already added stay in your library, and go in the playlist.'
@@ -762,7 +778,7 @@
 					variant="filled"
 					disabled={busy}
 					onclick={() => acceptBatch(id, { location: saveLocation, onDuplicate: batchDuplicates })}
-					>Accept all</Button
+					>{batchIn.count === 1 ? 'Accept' : 'Accept all'}</Button
 				>
 			{:else if batchIn.status === 'receiving'}
 				<Button variant="text" disabled={batchIn.cancelling} onclick={() => cancelIncomingBatch(id)}

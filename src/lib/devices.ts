@@ -769,7 +769,8 @@ async function saveReceived(transfer: IncomingTransfer, ...args: SaveArgs): Prom
 		return { outcome: 'failed' };
 	}
 	const saved = await addReceivedTrack(transfer, received, ...args);
-	// One track sent from a playlist: the playlist is made from it straight away.
+	// One track sent from a playlist as a single offer: the playlist is made from it straight
+	// away. This client sends such a track as a batch, but an older client sends a single offer.
 	if (!transfer.batchId && received.playlist && saved.trackId) {
 		void addReceivedPlaylist(received.playlist, [saved.trackId], received.playlistArtwork);
 	}
@@ -900,8 +901,9 @@ const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
 type BatchArgs = [OwnDevice, OutgoingBatchItem[], unreadable?: number, from?: TracksCollection];
 export async function sendBatch(...[target, items, unreadable = 0, from = {}]: BatchArgs) {
 	const fail = (error: string): TransferReply => ({ ok: false, error });
-	if (items.length < 2 || items.length > MAX_BATCH_TRACKS) {
-		return fail(`Pick between 2 and ${MAX_BATCH_TRACKS} tracks.`);
+	const fewest = from.album || from.playlist ? 1 : 2;
+	if (items.length < fewest || items.length > MAX_BATCH_TRACKS) {
+		return fail(`Pick between ${fewest} and ${MAX_BATCH_TRACKS} tracks.`);
 	}
 	const current = get(outgoingBatch);
 	const busy = "Wait until the tracks you're sending now are done.";
@@ -1131,7 +1133,7 @@ function incomingItemEnded(batchId: string, id: string, reason: Reason) {
 		if (reason === 'cancelled') return endIncomingBatch(batchId, 'cancelled', CANCELLED_BY_SENDER);
 		if (reason !== 'expired') return endIncomingBatch(batchId, 'failed', ENDED_UNEXPECTEDLY);
 		incomingBatches.update((list) => list.filter((b) => b.id !== batchId));
-		return notifyExpired(batch.sender.name, `${batch.count} tracks`);
+		return notifyExpired(batch.sender.name, countTracks(batch.count));
 	}
 	const bytes = transfer?.offer.file.size ?? 0;
 	const settle = (b: IncomingBatch) => ({ settled: b.settled + 1, doneBytes: b.doneBytes + bytes });
@@ -1195,6 +1197,8 @@ export function closeIncomingBatch(id: string) {
 	const batch = findBatchIn(id);
 	if (batch && isBatchOver(batch)) incomingBatches.update((l) => l.filter((b) => b.id !== id));
 }
+
+export const countTracks = (count: number) => `${count} ${count === 1 ? 'track' : 'tracks'}`;
 
 export function formatSize(bytes: number): string {
 	if (bytes < 1024) return `${bytes} B`;
@@ -1335,8 +1339,9 @@ export async function sendSync(
 	// if no items, return an error
 	if (!items.length) return { ok: false, error: "Couldn't read these tracks." };
 
-	// if there's only one item, send it as an offer instead of a batch
-	if (items.length === 1) {
+	// One track goes as a single offer, unless it is an album's or a playlist's. Those go as a
+	// batch even with one track, so the receiver sees the album or playlist before it accepts.
+	if (items.length === 1 && !from?.album && !from?.playlist) {
 		const { file, data, song, label } = items[0];
 		return sendOffer(target, file, data, song, label, undefined, from);
 	}
