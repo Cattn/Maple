@@ -11,6 +11,7 @@
 		curTime,
 		currentDuration,
 		loopEnabled,
+		queueState,
 		shuffleEnabled
 	} from '$lib/store';
 	import { next, previous, togglePlay, seekTo, toggleShuffle, toggleLoop } from '$lib/player';
@@ -43,6 +44,25 @@
 		duration > 0 && Number.isFinite(duration) ? Math.min(1, Math.max(0, progress / duration)) : 0
 	);
 	const showLyricsButton = $derived(hasLyrics($activeSong));
+	const playingFrom = $derived.by(() => {
+		const { type, label } = $queueState.source;
+		switch (type) {
+			case 'tracks':
+				return { eyebrow: 'Playing from', name: 'My Library' };
+			case 'album':
+				return { eyebrow: 'Playing from album', name: label || $activeSong.album || 'Album' };
+			case 'artist':
+				return { eyebrow: 'Playing from artist', name: label || $activeSong.artist || 'Artist' };
+			case 'playlist':
+				return { eyebrow: 'Playing from playlist', name: label || 'Playlist' };
+			case 'recent':
+				return { eyebrow: 'Playing from', name: label || 'Recently Played' };
+			case 'custom':
+				return label ? { eyebrow: 'Playing from', name: label } : { eyebrow: 'Now playing', name: '' };
+			default:
+				return { eyebrow: 'Now playing', name: '' };
+		}
+	});
 
 	let lastPathname = page.url.pathname;
 
@@ -212,8 +232,10 @@
 					{@render icon(ICONS.chevronDown)}
 				</button>
 				<div class="head-text">
-					<span class="eyebrow">Now playing</span>
-					<span class="source">{$activeSong.album || $activeSong.artist || 'Maple'}</span>
+					<span class="eyebrow">{playingFrom.eyebrow}</span>
+					{#if playingFrom.name}
+						<span class="source">{playingFrom.name}</span>
+					{/if}
 				</div>
 				<span class="icon-btn-spacer" aria-hidden="true"></span>
 			</div>
