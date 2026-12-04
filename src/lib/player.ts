@@ -3,6 +3,7 @@ import { embeddedLyrics } from '$lib/lyrics';
 import { browser } from '$app/environment';
 import { get } from 'svelte/store';
 import { OPFS } from '$lib/opfs';
+import { isGeneratedArtwork } from '$lib/artwork';
 import { openTrackFile } from '$lib/library';
 import { toast } from 'svelte-sonner';
 import type { Song } from '$lib/types';
@@ -146,13 +147,27 @@ function initMediaSession() {
 	});
 }
 
-function updateMediaSessionMetadata(song: Song, artworkUrl?: string) {
+function storedArtworkPath(song: Song) {
+	return typeof song.image === 'string' && song.image && !isGeneratedArtwork(song.image)
+		? song.image
+		: undefined;
+}
+
+function updateMediaSessionMetadata(song: Song, artworkUrl?: string | null) {
 	if (!browser || !('mediaSession' in navigator)) return;
 	initMediaSession();
 
 	const artwork: MediaImage[] = artworkUrl
 		? [{ src: artworkUrl, sizes: '512x512', type: 'image/jpeg' }]
-		: [];
+		: artworkUrl === null
+			? [
+					{
+						src: new URL('/placeholder.png', location.href).href,
+						sizes: '800x800',
+						type: 'image/png'
+					}
+				]
+			: [];
 
 	navigator.mediaSession.metadata = new MediaMetadata({
 		title: song.title || 'Unknown Title',
@@ -287,6 +302,8 @@ function prepareNextAudio() {
 		return;
 	}
 	const song = state.items[(state.currentIndex + 1) % state.items.length];
+	const nextArtwork = storedArtworkPath(song);
+	if (nextArtwork) void OPFS.getImageUrl(nextArtwork).catch(() => {});
 	const prepared = {
 		key: audioKey(song),
 		blob: undefined as Blob | undefined,
@@ -403,13 +420,17 @@ async function playAtIndex(index: number) {
 		return value;
 	});
 	void checkLyrics(song, blob);
-	updateMediaSessionMetadata(song);
-	if (song.image && typeof song.image === 'string') {
-		void OPFS.getImageUrl(song.image)
+	const artworkPath = storedArtworkPath(song);
+	const cachedArtwork = artworkPath && OPFS.cachedImageUrl(artworkPath);
+	updateMediaSessionMetadata(song, artworkPath ? cachedArtwork : null);
+	if (artworkPath && !cachedArtwork) {
+		void OPFS.getImageUrl(artworkPath)
 			.then((url) => {
 				if (request === playbackRequest) updateMediaSessionMetadata(song, url);
 			})
-			.catch(() => {});
+			.catch(() => {
+				if (request === playbackRequest) updateMediaSessionMetadata(song, null);
+			});
 	}
 	prepareNextAudio();
 	if ((await started) && request === playbackRequest) claim(song);

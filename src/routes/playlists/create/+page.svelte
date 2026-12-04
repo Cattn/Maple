@@ -5,6 +5,8 @@
 	import { v4 as uuidv4 } from 'uuid';
 	import type { Playlist, Song } from '$lib/types';
 	import { OPFS } from '$lib/opfs';
+	import Artwork from '$lib/components/Artwork.svelte';
+	import { generatedArtwork } from '$lib/artwork';
 	import { refreshLibrary, tracks } from '$lib/global.svelte';
 	import { title } from '$lib/store';
 
@@ -18,11 +20,6 @@
 	let filteredTracks = $state<Song[]>([]);
 
 	let selectedTrackIds = $state<string[]>([]);
-
-	async function loadPlaceholderImage(): Promise<Blob> {
-		const res = await fetch('/placeholder.png');
-		return await res.blob();
-	}
 
 	function handlePhotoChange(event: Event) {
 		const target = event.target as HTMLInputElement;
@@ -71,7 +68,7 @@
 
 	async function createPlaylist() {
 		const id = uuidv4();
-		const image = imageFile ?? (await loadPlaceholderImage());
+		const image = imageFile ?? generatedArtwork(name);
 		const now = Date.now();
 		const playlist: Playlist = {
 			id,
@@ -164,11 +161,13 @@
 				<input id="playlist-photo" type="file" accept="image/*" onchange={handlePhotoChange} />
 			</div>
 
-			<img
-				src={imagePreviewUrl}
+			<Artwork
+				path={imageFile ? imagePreviewUrl : undefined}
+				label={name}
 				alt="Playlist preview"
-				class="border-outline h-52 w-52 rounded-lg border object-cover"
-				draggable="false"
+				kind="playlist"
+				lazy={false}
+				class="border-outline h-52 w-52 rounded-lg border"
 			/>
 
 			<div class="text-on-surface-variant text-sm">

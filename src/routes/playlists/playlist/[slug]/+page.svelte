@@ -9,6 +9,7 @@
 	import { confirmDialog } from '$lib/confirm.svelte';
 	import { Button } from 'm3-svelte';
 	import ListTrack from '$lib/components/ListTrack.svelte';
+	import Artwork from '$lib/components/Artwork.svelte';
 	import Filters from '$lib/components/Filters.svelte';
 	import { visibleFlip } from '$lib/animate';
 	import { cubicOut } from 'svelte/easing';
@@ -207,18 +208,15 @@
 
 <div class="flex flex-col gap-8 pt-4 pr-3 pl-3 md:flex-row md:pt-14 md:pr-20 md:pl-14 lg:pl-28">
 	<div class="w-full md:w-1/3 md:shrink-0">
-		{#if playlist?.image}
-			{#await OPFS.getImageUrl(playlist.image as string) then imageUrl}
-				<div class="aspect-square w-full">
-					<img
-						src={imageUrl}
-						alt={playlist?.name}
-						class="w-full h-full rounded-lg object-cover shadow-md"
-					/>
-				</div>
-			{:catch}
-				<div class="bg-surface-container aspect-square w-full rounded-lg"></div>
-			{/await}
+		{#if playlist}
+			<Artwork
+				path={playlist.image}
+				label={playlist.name}
+				alt={playlist.name}
+				kind="playlist"
+				lazy={false}
+				class="aspect-square w-full rounded-lg shadow-md"
+			/>
 		{:else}
 			<div class="bg-surface-container aspect-square w-full rounded-lg"></div>
 		{/if}
@@ -362,19 +360,12 @@
 								>
 									<div class="flex items-center justify-between gap-4">
 										<div class="flex min-w-0 items-center gap-3">
-											{#if song.image}
-												{#await OPFS.getImageUrl(song.image as string) then imageUrl}
-													<img
-														src={imageUrl}
-														alt="{song.title} - {song.artist}"
-														class="h-12 w-12 rounded-md object-cover"
-													/>
-												{:catch}
-													<div class="bg-surface-container-high h-12 w-12 rounded-md"></div>
-												{/await}
-											{:else}
-												<div class="bg-surface-container-high h-12 w-12 rounded-md"></div>
-											{/if}
+											<Artwork
+												path={song.image}
+												label={song.album || song.title}
+												alt="{song.title} - {song.artist}"
+												class="h-12 w-12 shrink-0 rounded-md"
+											/>
 											<div class="min-w-0">
 												<div class="text-on-surface truncate font-semibold">{song.title}</div>
 												<div class="text-on-surface-variant truncate text-sm">

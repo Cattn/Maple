@@ -19,34 +19,17 @@
 		toggleShuffle,
 		toggleLoop
 	} from '$lib/player';
-	import { OPFS } from '$lib/opfs';
-	import { browser } from '$app/environment';
+	import Artwork from './Artwork.svelte';
 
 	let { lyricsOpen = $bindable(), queueOpen = $bindable() }:
 		{ lyricsOpen: boolean; queueOpen: boolean } = $props();
 
-	let artwork = $state(null as string | null);
 	let progress = $state(0);
 	let duration = $state(0);
 	let paused = $state(true);
 	let fillPercent = $state(0);
 	let trackEl: HTMLDivElement | null = null;
 	let dragging = $state(false);
-
-	$effect(() => {
-		if (!browser) return;
-		if ($activeSong?.image) {
-			OPFS.getImageUrl($activeSong.image as string)
-				.then((url) => {
-					artwork = url;
-				})
-				.catch(() => {
-					artwork = null;
-				});
-		} else {
-			artwork = null;
-		}
-	});
 
 	$effect(() => {
 		progress = $curTime ?? 0;
@@ -153,10 +136,11 @@
 			class="grid h-full w-full grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 pt-4"
 		>
 			<div class="ml-2 flex min-w-0 items-center justify-start gap-2 lg:ml-6">
-				<img
-					src={artwork ??
-						'https://raw.githubusercontent.com/Cattn/Maple/8c1ab06960d3cec36714bf99cd6cee4ebb53913a/static/temp/MapleD.svg'}
+				<Artwork
+					path={$activeSong?.image}
+					label={$activeSong?.album || $activeSong?.title || ''}
 					alt={$activeSong.title || 'Song Art'}
+					lazy={false}
 					class="h-14 w-14 shrink-0 rounded-lg"
 				/>
 				<div class="hidden min-w-0 flex-col lg:flex">
