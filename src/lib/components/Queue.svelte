@@ -1,71 +1,17 @@
 <script lang="ts">
 	import { queueState } from '$lib/store';
-	import { get } from 'svelte/store';
+	import { moveQueueItem, removeQueueItem } from '$lib/queue';
 	import ListTrack from '$lib/components/ListTrack.svelte';
 	import { visibleFlip } from '$lib/animate';
 	import { cubicOut } from 'svelte/easing';
 
-	let { onClose, embedded = false }: { onClose?: () => void; embedded?: boolean } = $props();
+	let { onClose }: { onClose?: () => void } = $props();
 
 	let dragIndex = $state<number | null>(null);
 	let dropIndex = $state<number | null>(null);
 	let canDrag = $state(true);
 	const firstVisibleIndex = $derived(Math.max(0, $queueState.currentIndex));
 	const visibleItems = $derived($queueState.items.slice(firstVisibleIndex));
-
-	function moveQueueItem(fromIndex: number, toIndex: number) {
-		const state = get(queueState);
-		if (fromIndex === toIndex) return;
-		const firstVisibleIndex = Math.max(0, state.currentIndex);
-		if (
-			fromIndex < firstVisibleIndex ||
-			toIndex < firstVisibleIndex ||
-			fromIndex >= state.items.length ||
-			toIndex >= state.items.length
-		)
-			return;
-
-		const next = [...state.items];
-		const [moved] = next.splice(fromIndex, 1);
-		next.splice(toIndex, 0, moved);
-
-		let newCurrentIndex = state.currentIndex;
-		if (state.currentIndex === fromIndex) {
-			newCurrentIndex = toIndex;
-		} else if (state.currentIndex > fromIndex && state.currentIndex <= toIndex) {
-			newCurrentIndex = state.currentIndex - 1;
-		} else if (state.currentIndex < fromIndex && state.currentIndex >= toIndex) {
-			newCurrentIndex = state.currentIndex + 1;
-		}
-
-		queueState.set({
-			items: next,
-			currentIndex: newCurrentIndex,
-			source: state.source
-		});
-	}
-
-	function removeQueueItem(index: number) {
-		const state = get(queueState);
-		if (index < 0 || index >= state.items.length) return;
-
-		const next = state.items.filter((_, i) => i !== index);
-		let newCurrentIndex = state.currentIndex;
-
-		if (index < state.currentIndex) {
-			newCurrentIndex = state.currentIndex - 1;
-		} else if (index === state.currentIndex && next.length > 0) {
-			newCurrentIndex = Math.min(state.currentIndex, next.length - 1);
-		} else if (next.length === 0) {
-			newCurrentIndex = -1;
-		}
-
-		queueState.set({
-			items: next,
-			currentIndex: newCurrentIndex,
-			source: state.source
-		});
-	}
 
 	if (typeof window !== 'undefined') {
 		canDrag = !window.matchMedia('(pointer: coarse)').matches;
@@ -74,12 +20,7 @@
 
 <section
 	aria-label="Queue"
-	class={[
-		'bg-surface',
-		embedded
-			? 'border-outline-variant min-h-0 min-w-0 overflow-clip rounded-3xl border'
-			: 'fixed inset-0 bottom-[calc(10rem+env(safe-area-inset-bottom))] z-40 overflow-y-auto'
-	]}
+	class="bg-surface fixed inset-0 bottom-[calc(10rem+env(safe-area-inset-bottom))] z-40 overflow-y-auto"
 >
 	<div class="flex h-full flex-col">
 		<header
@@ -121,10 +62,7 @@
 		</header>
 
 		<div
-			class={[
-				'flex-1 p-4 pt-2 md:min-h-0 md:overflow-y-auto md:overscroll-y-contain md:px-6 md:pb-6',
-				embedded && 'inset-scrollbar inset-scrollbar-bottom'
-			]}
+			class="flex-1 p-4 pt-2 md:min-h-0 md:overflow-y-auto md:overscroll-y-contain md:px-6 md:pb-6"
 		>
 			<div class="bg-surface-container rounded-2xl shadow-sm">
 				<ul class="divide-outline-variant/50 divide-y">
