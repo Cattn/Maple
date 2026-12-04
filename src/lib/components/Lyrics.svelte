@@ -1,10 +1,9 @@
 <script lang="ts">
 	import { activeSong, curTime } from '$lib/store';
 	import { seekTo } from '$lib/player';
-	import { OPFS } from '$lib/opfs';
+	import Artwork from './Artwork.svelte';
 	let { onClose, embedded = false }: { onClose: () => void; embedded?: boolean } = $props();
 	let lines = $derived($activeSong.lyrics ?? []);
-	let artwork = $state<string | null>(null);
 	let container: HTMLDivElement;
 	const index = $derived(
 		lines.reduce(
@@ -12,26 +11,6 @@
 			-1
 		)
 	);
-	$effect(() => {
-		const image = $activeSong.image;
-		let cancelled = false;
-		let objectUrl: string | undefined;
-		artwork = null;
-		if (typeof image === 'string') {
-			void OPFS.getImageUrl(image)
-				.then((url) => {
-					if (!cancelled) artwork = url;
-				})
-				.catch(() => {});
-		} else if (image instanceof Blob) {
-			objectUrl = URL.createObjectURL(image);
-			artwork = objectUrl;
-		}
-		return () => {
-			cancelled = true;
-			if (objectUrl) URL.revokeObjectURL(objectUrl);
-		};
-	});
 	$effect(() => {
 		const element = container?.querySelector(`[data-line="${index}"]`);
 		element?.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -53,10 +32,12 @@
 	]}
 >
 	<header class="border-outline-variant flex items-start justify-between gap-4 border-b p-6">
-		<img
-			src={artwork ?? '/placeholder.png'}
+		<Artwork
+			path={$activeSong.image}
+			label={$activeSong.album || $activeSong.title || ''}
 			alt="Album art"
-			class="h-14 w-14 shrink-0 rounded-xl object-cover"
+			lazy={false}
+			class="h-14 w-14 shrink-0 rounded-xl"
 		/>
 		<div class="min-w-0 flex-1">
 			<h2 class="truncate text-xl font-bold">{$activeSong.title || 'Nothing playing'}</h2>

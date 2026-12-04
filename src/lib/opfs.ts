@@ -3,6 +3,8 @@ import type { StatsSnapshot } from '$lib/stats';
 import { SERVER } from '$lib/api/server';
 import { dir, file, write } from 'opfs-tools';
 import { toast } from 'svelte-sonner';
+
+export const IMAGE_CHANGED_EVENT = 'maple:image-changed';
 export class OPFS {
 	private static albumsCache: Album[] | null = null;
 	private static artistsCache: Artist[] | null = null;
@@ -200,11 +202,21 @@ export class OPFS {
 		return this.imageUrlCache.get(path);
 	}
 
+	public static forgetImage(path: string) {
+		const url = this.imageUrlCache.get(path);
+		if (url) URL.revokeObjectURL(url);
+		this.imageUrlCache.delete(path);
+		if (typeof window !== 'undefined') {
+			window.dispatchEvent(new CustomEvent(IMAGE_CHANGED_EVENT, { detail: path }));
+		}
+	}
+
 	public static async getImageUrl(path: string) {
 		const cached = this.imageUrlCache.get(path);
 		if (cached) return cached;
 		const response = await OPFS.get().image(path);
 		const arrayBuffer = await response.arrayBuffer();
+		if (arrayBuffer.byteLength === 0) throw new Error(`Image is empty or missing: ${path}`);
 		const existing = this.imageUrlCache.get(path);
 		if (existing) return existing;
 		const blob = new Blob([arrayBuffer]);
@@ -255,13 +267,11 @@ export class OPFS {
 			return;
 		}
 
-		const imageFileName = `${album.id}.image`;
-		const imageArrayBuffer =
-			album.image instanceof Blob
-				? await album.image.arrayBuffer()
-				: await new Response(album.image).arrayBuffer();
-		await write(`/images/${imageFileName}`, imageArrayBuffer);
-		album.image = `/images/${imageFileName}`;
+		if (album.image instanceof Blob) {
+			const imageFileName = `${album.id}.image`;
+			await write(`/images/${imageFileName}`, await album.image.arrayBuffer());
+			album.image = `/images/${imageFileName}`;
+		}
 
 		if (!album.tracks) {
 			album.tracks = [];
@@ -357,13 +367,12 @@ export class OPFS {
 			return false;
 		}
 
-		const imageFileName = `${track.id}.image`;
-		const imageArrayBuffer =
-			track.image instanceof Blob
-				? await track.image.arrayBuffer()
-				: await new Response(track.image).arrayBuffer();
-		await write(`/images/${imageFileName}`, imageArrayBuffer);
-		const trackWithImagePath = { ...track, image: `/images/${imageFileName}` };
+		const trackWithImagePath = { ...track };
+		if (track.image instanceof Blob) {
+			const imageFileName = `${track.id}.image`;
+			await write(`/images/${imageFileName}`, await track.image.arrayBuffer());
+			trackWithImagePath.image = `/images/${imageFileName}`;
+		}
 
 		tracks.push(trackWithImagePath);
 		await this.writeTracksCache(tracks);
@@ -383,10 +392,11 @@ export class OPFS {
 		playlist.createdAt ??= now;
 		playlist.modifiedAt ??= playlist.createdAt;
 
-		const imageFileName = `${playlist.id}.image`;
-		const imageArrayBuffer = await new Response(playlist.image).arrayBuffer();
-		await write(`/images/${imageFileName}`, imageArrayBuffer);
-		playlist.image = `/images/${imageFileName}`;
+		if (playlist.image instanceof Blob) {
+			const imageFileName = `${playlist.id}.image`;
+			await write(`/images/${imageFileName}`, await playlist.image.arrayBuffer());
+			playlist.image = `/images/${imageFileName}`;
+		}
 
 		this.playlistsCache.push(playlist);
 		await this.writeCache('/playlists/playlists.json', this.playlistsCache);
@@ -483,6 +493,7 @@ export class OPFS {
 					const imageArrayBuffer = await new Response(album.image).arrayBuffer();
 					await write(`/images/${imageFileName}`, imageArrayBuffer);
 					album.image = `/images/${imageFileName}`;
+					this.forgetImage(album.image);
 				}
 				this.albumsCache[index] = album;
 				await this.writeCache('/albums/albums.json', this.albumsCache);
@@ -594,6 +605,7 @@ export class OPFS {
 					const imageArrayBuffer = await new Response(playlist.image).arrayBuffer();
 					await write(`/images/${imageFileName}`, imageArrayBuffer);
 					playlist.image = `/images/${imageFileName}`;
+					this.forgetImage(playlist.image);
 				}
 				this.playlistsCache[index] = playlist;
 				await this.writeCache('/playlists/playlists.json', this.playlistsCache);
@@ -636,7 +648,10 @@ export class OPFS {
 		return track;
 	}
 
-	public static async setDurationIfMissing(id: string, duration: number): Promise<number | undefined> {
+	public static async setDurationIfMissing(
+		id: string,
+		duration: number
+	): Promise<number | undefined> {
 		if (!Number.isFinite(duration) || duration <= 0) return;
 		const tracks = await this.get().tracks();
 		const track = tracks.find((item) => item.id === id);
@@ -662,7 +677,9 @@ export class OPFS {
 				if (track.source?.kind !== 'linked-folder') {
 					await file(`/tracks/${track.id}.${track.ext}`).remove();
 				}
-				await file(`/images/${track.id}.image`).remove();
+				await file(`/images/${track.id}.image`)
+					.remove()
+					.catch(() => {});
 
 				async function removeTrackFromCollections<T extends Album | Artist | Playlist>(
 					trackId: string,
