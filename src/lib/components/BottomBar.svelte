@@ -237,25 +237,47 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+		padding-inline: 0.15em;
+		margin-inline: -0.15em;
 	}
 
 	.title {
-		color: rgb(var(--m3-scheme-on-surface));
-		font-size: 1.125rem;
+		color: rgb(var(--m3-scheme-primary));
+		font-size: 1.25rem;
 		line-height: 1.5rem;
-		font-weight: 800;
+		font-weight: 1000;
+		letter-spacing: 0.005em;
 		font-variation-settings:
-			'wdth' 118,
-			'GRAD' 50,
-			'YTLC' 514;
+			'slnt' 0,
+			'wdth' 140,
+			'GRAD' 82,
+			'XOPQ' 100,
+			'XTRA' 468,
+			'YOPQ' 79,
+			'YTAS' 750,
+			'YTDE' -203,
+			'YTFI' 738,
+			'YTLC' 514,
+			'YTUC' 712;
 	}
 
 	.artist {
 		color: rgb(var(--m3-scheme-on-surface-variant));
-		font-size: 0.875rem;
+		font-size: 1rem;
 		line-height: 1.25rem;
-		font-weight: 500;
-		font-variation-settings: 'wdth' 100;
+		font-weight: 650;
+		font-variation-settings:
+			'slnt' -7,
+			'wdth' 60,
+			'GRAD' 100,
+			'XOPQ' 96,
+			'XTRA' 468,
+			'YOPQ' 79,
+			'YTAS' 750,
+			'YTDE' -203,
+			'YTFI' 738,
+			'YTLC' 514,
+			'YTUC' 712;
 	}
 
 	.center {
