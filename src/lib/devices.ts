@@ -1,4 +1,4 @@
-import { writable, get } from 'svelte/store';
+import { derived, writable, get, type Readable } from 'svelte/store';
 import { toast } from 'svelte-sonner';
 import { v4 as uuidv4, validate as isUuid } from 'uuid';
 
@@ -22,6 +22,7 @@ import {
 import type { DuplicateChoice } from './library';
 import { PEER_SERVER } from './api/server';
 import DeviceMessage from './components/DeviceMessage.svelte';
+import SendProgress from './components/SendProgress.svelte';
 import { browser } from '$app/env';
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
@@ -40,6 +41,18 @@ const MANIFEST_TIMEOUT_MS = 15_000;
 const MAX_MANIFEST_BYTES = 950_000; // 950 KB, as 1MB is the max
 export const MAX_BATCH_TRACKS = 500;
 const NOTICE_MS = 5_000;
+// Sonner restarts a toast's timer each time the toast is updated, and setTimeout treats an
+// infinite delay as 0, so an updated toast with an infinite duration closes at once. This is
+// setTimeout's longest delay (about 24.8 days) instead.
+const UNTIL_ENDED = 2 ** 31 - 1;
+// A toast that takes over from a sending toast (same ID) keeps every field it doesn't set, so
+// these clear the ones the sending toast had.
+const ENDED_TOAST = {
+	duration: NOTICE_MS,
+	action: undefined,
+	description: undefined,
+	dismissable: true
+};
 const CANCELLED_BY_SENDER = 'This transfer was canceled by the sender.';
 const CANCELLED_BY_RECEIVER = 'This transfer was canceled by the receiver.';
 const ENDED_UNEXPECTEDLY = 'Sorry, this transfer ended unexpectedly!';
@@ -361,11 +374,12 @@ export function watchDevices(client: MapleSocket) {
 		const online = get(devices).some((d) => d.id === offer.target.id);
 		if (!client.connected || !online) return endOutgoing(offer, 'disconnected');
 		updateOutgoing(transferId, (o) => ({ ...o, status: 'accepted' }));
-		toast.dismiss(transferId);
 		const batch = get(outgoingBatch);
-		if (offer.batchId && batch?.id === offer.batchId && batch.status === 'offered') {
-			outgoingBatch.set({ ...batch, status: 'sending' });
-			toast.dismiss(batch.id);
+		if (!offer.batchId) showSending({ ...offer, status: 'accepted' });
+		else if (batch?.id === offer.batchId && batch.status === 'offered') {
+			const sending = { ...batch, status: 'sending' } as const;
+			outgoingBatch.set(sending);
+			showBatchSending(sending);
 		}
 		openPeer(transferId).catch(() => failOutgoing(transferId, NO_PEER_SERVER));
 	});
@@ -427,9 +441,13 @@ function failOutgoing(transferId: string, error: string) {
 	closePeer(transferId);
 	const offer = findOut(transferId);
 	if (!offer || isOver(offer) || offer.completed) return;
-	updateOutgoing(transferId, (o) => ({ ...o, status: 'failed', error }));
 	recordOutgoing(offer, 'failed', error);
-	if (offer.batchId) void finishTransfer(transferId, 'failed');
+	if (!offer.batchId) {
+		removeOutgoing(transferId);
+		return notifyStopped(offer, 'failed', error);
+	}
+	updateOutgoing(transferId, (o) => ({ ...o, status: 'failed', error }));
+	void finishTransfer(transferId, 'failed');
 }
 function endOutgoing(offer: OutgoingOffer, reason: Reason) {
 	const state = findOut(offer.transferId) ?? offer;
@@ -441,8 +459,12 @@ function endOutgoingOffer(offer: OutgoingOffer, reason: Reason) {
 	closePeer(id);
 	if (isOver(offer) || offer.completed) return;
 	if (reason === 'completed') {
-		updateOutgoing(id, (o) => ({ ...o, completed: true, sent: o.file.size }));
-		return recordOutgoing(offer, 'sent');
+		recordOutgoing(offer, 'sent');
+		if (offer.batchId) {
+			return updateOutgoing(id, (o) => ({ ...o, completed: true, sent: o.file.size }));
+		}
+		removeOutgoing(id);
+		return notifySent(offer);
 	}
 	if (offer.cancelling) {
 		recordOutgoing(offer, 'cancelled', CANCELLED_BY_YOU);
@@ -452,8 +474,10 @@ function endOutgoingOffer(offer: OutgoingOffer, reason: Reason) {
 	if (offer.status === 'accepted') {
 		const status = reason === 'cancelled' ? 'cancelled' : 'failed';
 		const error = status === 'cancelled' ? CANCELLED_BY_RECEIVER : ENDED_UNEXPECTEDLY;
-		updateOutgoing(id, (o) => ({ ...o, status, error }));
-		return recordOutgoing(offer, status, error);
+		recordOutgoing(offer, status, error);
+		if (offer.batchId) return updateOutgoing(id, (o) => ({ ...o, status, error }));
+		removeOutgoing(id);
+		return notifyStopped(offer, status, error);
 	}
 	removeOutgoing(id);
 	if (reason === 'expired') recordOutgoing(offer, 'expired');
@@ -462,6 +486,58 @@ function endOutgoingOffer(offer: OutgoingOffer, reason: Reason) {
 	if (offer.batchId) return; // a batch has its own notices
 	const names = [`"${offer.label}"`, `"${offer.file.name}"`, offer.file.name] as const;
 	notifyUnanswered(id, offer.target.name, names, reason, () => void retryOffer(offer));
+}
+export type SendingProgress = { percent: number; text: string };
+function measure(done: number, total: number, prefix = ''): SendingProgress {
+	const percent = total > 0 ? (done / total) * 100 : 0;
+	return { percent, text: `${prefix}${formatSize(done)} of ${formatSize(total)}` };
+}
+type ToastTitle = { before: string; device: string };
+/**
+ * A send in progress is a toast and not a popup, so the rest of the page stays usable while it
+ * runs. It takes over the "waiting" toast, which has the same ID.
+ */
+function showProgress(
+	id: string,
+	title: ToastTitle,
+	progress: Readable<SendingProgress | undefined>,
+	cancelling: boolean,
+	cancel: () => Promise<unknown>
+) {
+	// Sonner passes componentProps to both the title (DeviceMessage) and the description
+	// (SendProgress), and each takes only the props it knows.
+	const componentProps = { ...title, progress };
+	const action = {
+		label: cancelling ? 'Canceling…' : 'Cancel',
+		onClick: (event: MouseEvent) => {
+			// Sonner closes a toast when its action is clicked, unless the click's default is
+			// prevented. Keeping it up lets it show "Canceling…", and keeps Cancel there if the
+			// cancel fails.
+			event.preventDefault();
+			void cancel();
+		}
+	};
+	const description = SendProgress;
+	const options = { id, componentProps, description, action, dismissable: false };
+	toast.info(DeviceMessage, { ...options, duration: UNTIL_ENDED });
+}
+function showSending(offer: OutgoingOffer) {
+	const { transferId: id, label, target } = offer;
+	const progress = derived(outgoingOffers, (list) => {
+		const now = list.find((o) => o.transferId === id);
+		return now && measure(now.sent, now.file.size);
+	});
+	const title = { before: `Sending "${label}" to `, device: target.name };
+	showProgress(id, title, progress, !!offer.cancelling, () => cancelOutgoing(id));
+}
+function notifySent(offer: OutgoingOffer) {
+	const componentProps = { before: `Sent "${offer.label}" to `, device: offer.target.name };
+	toast.success(DeviceMessage, { ...ENDED_TOAST, id: offer.transferId, componentProps });
+}
+function notifyStopped(offer: OutgoingOffer, status: Ended, error: string) {
+	const options = { ...ENDED_TOAST, id: offer.transferId, description: `"${offer.label}"` };
+	if (status === 'cancelled') toast.info(error, options);
+	else toast.error(error, options);
 }
 async function retryOffer(offer: OutgoingOffer) {
 	const { target, file, data, track, label, album, playlist } = offer;
@@ -767,12 +843,52 @@ export function isBatchOver(batch: { status: string }): boolean {
 function endOutgoingBatch(status: BatchEnd, error?: string) {
 	const batch = get(outgoingBatch);
 	if (!batch || isBatchOver(batch)) return;
-	toast.dismiss(batch.id);
-	const ended = { status, error, transferId: undefined, cancelling: false };
-	if (batch.status !== 'offered') return outgoingBatch.set({ ...batch, ...ended });
 	outgoingBatch.set(null);
+	if (batch.status !== 'offered') return notifyBatchEnded(batch, status, error);
+	toast.dismiss(batch.id);
 	const description = capitalize(describeBatch(batch));
 	if (status === 'failed') toast.error(error ?? ENDED_UNEXPECTEDLY, { description });
+}
+function showBatchSending(batch: OutgoingBatch) {
+	const { id, items, target } = batch;
+	const total = items.reduce((sum, i) => sum + i.file.size, 0);
+	const progress = derived([outgoingBatch, outgoingOffers], ([now, offers]) => {
+		if (now?.id !== id) return undefined;
+		const current = offers.find((o) => o.transferId === now.transferId);
+		const position = `Track ${Math.min(now.index + 1, items.length)} of ${items.length} · `;
+		return measure(now.doneBytes + (current?.sent ?? 0), total, position);
+	});
+	const title = { before: `Sending ${describeBatch(batch)} to `, device: target.name };
+	showProgress(id, title, progress, !!batch.cancelling, cancelOutgoingBatch);
+}
+function notifyBatchEnded(batch: OutgoingBatch, status: BatchEnd, error?: string) {
+	const { id, sent, failed, unreadable, target } = batch;
+	const what = describeBatch(batch);
+	const summary = [
+		sent && `${sent} sent`,
+		failed && `${failed} failed`,
+		unreadable && `${unreadable} couldn't be read on this device`
+	]
+		.filter(Boolean)
+		.join(' · ');
+	if (status !== 'done') {
+		const description = [capitalize(what), summary].filter(Boolean).join(' · ');
+		const options = { ...ENDED_TOAST, id, description };
+		if (status === 'cancelled') toast.info(error ?? CANCELLED_BY_YOU, options);
+		else toast.error(error ?? ENDED_UNEXPECTEDLY, options);
+		return;
+	}
+	const device = target.name;
+	const description = failed || unreadable ? summary : undefined;
+	const options = { ...ENDED_TOAST, id, description };
+	if (!sent) {
+		const componentProps = { before: `Couldn't send ${what} to `, device };
+		toast.error(DeviceMessage, { ...options, componentProps });
+	} else {
+		const componentProps = { before: `Sent ${what} to `, device };
+		if (failed) toast.warning(DeviceMessage, { ...options, componentProps });
+		else toast.success(DeviceMessage, { ...options, componentProps });
+	}
 }
 /** What notices call a batch: the album or playlist “Name”, or e.g. 12 tracks. */
 function describeBatch(batch: OutgoingBatch): string {
@@ -873,7 +989,10 @@ function nextBatchItem(batch: OutgoingBatch, outcome: 'sent' | 'failed') {
 		outgoingBatch.set(finished);
 		return endOutgoingBatch('cancelled', CANCELLED_BY_YOU);
 	}
-	if (index + 1 >= items.length) return outgoingBatch.set({ ...finished, status: 'done' });
+	if (index + 1 >= items.length) {
+		outgoingBatch.set(finished);
+		return endOutgoingBatch('done');
+	}
 	outgoingBatch.set({ ...finished, index: index + 1 });
 	void offerBatchItem(batch.id).then((r) => r.ok || endOutgoingBatch('failed', r.error));
 }
@@ -892,17 +1011,18 @@ export async function cancelOutgoingBatch() {
 	};
 	const id = batch.transferId;
 	if (!id) return stop(batch); // between files, or the first offer is on its way
-	updateOutgoingBatch(batch.id, (b) => ({ ...b, cancelling: true }));
+	const refresh = (cancelling: boolean) => {
+		updateOutgoingBatch(batch.id, (b) => ({ ...b, cancelling }));
+		const now = get(outgoingBatch);
+		if (now?.id === batch.id && now.status === 'sending') showBatchSending(now);
+	};
+	refresh(true);
 	await cancelOutgoing(id);
 	const now = get(outgoingBatch);
 	if (now?.id !== batch.id || !now.cancelling || now.transferId !== id) return;
 	const offer = findOut(id);
 	if (!offer) stop(now);
-	else if (!offer.cancelling) updateOutgoingBatch(batch.id, (b) => ({ ...b, cancelling: false }));
-}
-export function closeOutgoingBatch() {
-	const batch = get(outgoingBatch);
-	if (batch && isBatchOver(batch)) outgoingBatch.set(null);
+	else if (!offer.cancelling) refresh(false);
 }
 function clearNextFileTimer(batchId: string) {
 	clearTimeout(nextFileTimers.get(batchId));
@@ -1119,7 +1239,12 @@ export async function cancelOutgoing(transferId: string) {
 	const offer = findOut(transferId);
 	if (!offer || offer.cancelling || isOver(offer)) return;
 	if (offer.completed) return removeOutgoing(transferId); // nothing left to cancel
-	updateOutgoing(transferId, (o) => ({ ...o, cancelling: true }));
+	const refresh = (cancelling: boolean) => {
+		updateOutgoing(transferId, (o) => ({ ...o, cancelling }));
+		const now = findOut(transferId);
+		if (now?.status === 'accepted' && !now.batchId) showSending(now);
+	};
+	refresh(true);
 	const reply = await cancelTransfer(transferId);
 	if (!findOut(transferId)?.cancelling) return; // peer:ended already removed it
 	if (reply.ok) {
@@ -1127,13 +1252,8 @@ export async function cancelOutgoing(transferId: string) {
 		removeOutgoing(transferId);
 		return toast.dismiss(transferId);
 	}
-	updateOutgoing(transferId, (o) => ({ ...o, cancelling: false }));
+	refresh(false);
 	toast.error(`Couldn't cancel: ${reply.error}`);
-}
-export const isSent = (offer: OutgoingOffer) => offer.status === 'accepted' && !!offer.completed;
-export function closeOutgoing(transferId: string) {
-	const offer = findOut(transferId);
-	if (offer && (isOver(offer) || isSent(offer))) removeOutgoing(transferId);
 }
 const cancelTransfer = (transferId: string) => request('peer:cancel', { transferId });
 export const finishTransfer = (transferId: string, outcome: 'completed' | 'failed') =>

@@ -19,12 +19,8 @@
 		answerOffer,
 		cancelIncoming,
 		cancelIncomingBatch,
-		cancelOutgoing,
-		cancelOutgoingBatch,
 		closeIncoming,
 		closeIncomingBatch,
-		closeOutgoing,
-		closeOutgoingBatch,
 		confirmIncoming,
 		declineBatch,
 		devices,
@@ -34,140 +30,86 @@
 		isBatchOver,
 		isOver,
 		isReceived,
-		isSent,
 		openPlaylist,
-		outgoingBatch,
-		outgoingOffers,
 		playlistToSend,
 		renameSelf,
 		selfId,
 		sendSync,
 		tracksToSend,
 		type BatchDuplicateChoice,
-		type IncomingBatch,
-		type OutgoingBatch
+		type IncomingBatch
 	} from '$lib/devices';
 
 	const MAX_NAME = 40;
 
-	/** One transfer as the popup sees it, whichever way it's going. */
+	/**
+	 * One track another device is sending to this one. This device's own sends are toasts (see
+	 * showProgress in devices.ts), so they never block the page.
+	 */
 	interface Shown {
 		id: string;
-		/** in: another device is sending to this one. out: this device is sending. */
-		direction: 'in' | 'out';
 		status: 'pending' | 'answering' | 'accepted' | 'cancelled' | 'failed';
 		file: TransferFile;
-		/** What to call the track: its title when this device sent it, else the file name. */
+		/** The file name, since the track's own title only comes with the file. */
 		title: string;
-		artist?: string;
-		/** The other device's name. */
+		/** The sending device's name. */
 		peer: string;
-		/** Bytes received (in) or sent (out) so far. */
+		/** Bytes received so far. */
 		bytes: number;
-		/** Every byte has arrived (in) or gone out (out). */
+		/** Every byte has arrived. */
 		done: boolean;
 		/** Waiting for the server to confirm a cancel. */
 		cancelling: boolean;
-		/** Incoming only: the library already has this track (see IncomingTransfer). */
+		/** The library already has this track (see IncomingTransfer). */
 		duplicate?: { title: string; artist: string; linked: boolean };
 		error?: string;
 	}
 
-	// One thing at a time. Offers to this device come first, since they need an answer (a batch,
-	// several tracks at once, before a single track); this device's own transfers show up here
-	// once the other side accepts. Files that are part of a batch are shown by their batch.
 	let batchIn: IncomingBatch | undefined = $derived($incomingBatches[0]);
 	let singleIn = $derived($incomingTransfers.find((t) => !t.batchId));
-	let batchOut: OutgoingBatch | undefined = $derived(
-		$outgoingBatch && $outgoingBatch.status !== 'offered' ? $outgoingBatch : undefined
-	);
-	let showBatchOut = $derived(!batchIn && !singleIn && !!batchOut);
 
 	let current: Shown | undefined = $derived.by(() => {
-		if (batchIn) return undefined;
-		const incoming = singleIn;
-		if (incoming) {
-			return {
-				id: incoming.offer.id,
-				direction: 'in',
-				status: incoming.status,
-				file: incoming.offer.file,
-				title: incoming.offer.file.name,
-				peer: incoming.offer.sender.name,
-				bytes: incoming.received,
-				done: isReceived(incoming),
-				cancelling: !!incoming.cancelling,
-				duplicate: incoming.duplicate,
-				error: incoming.error
-			};
-		}
-		if (batchOut) return undefined;
-		// Pending offers are shown as a toast instead (see sendOffer in devices.ts), even while canceling.
-		const outgoing = $outgoingOffers.find((o) => !o.batchId && o.status !== 'pending');
-		if (outgoing) {
-			return {
-				id: outgoing.transferId,
-				direction: 'out',
-				status: outgoing.status,
-				file: outgoing.file,
-				title: outgoing.label,
-				artist: outgoing.track.artist || undefined,
-				peer: outgoing.target.name,
-				bytes: outgoing.sent,
-				done: isSent(outgoing),
-				cancelling: !!outgoing.cancelling,
-				error: outgoing.error
-			};
-		}
-		return undefined;
+		if (batchIn || !singleIn) return undefined;
+		return {
+			id: singleIn.offer.id,
+			status: singleIn.status,
+			file: singleIn.offer.file,
+			title: singleIn.offer.file.name,
+			peer: singleIn.offer.sender.name,
+			bytes: singleIn.received,
+			done: isReceived(singleIn),
+			cancelling: !!singleIn.cancelling,
+			duplicate: singleIn.duplicate,
+			error: singleIn.error
+		};
 	});
 
-	// Picking a device to send tracks to. A transfer that needs the popup goes first: an
-	// offer that arrives mid-pick is answered, then the picker comes back.
-	let picking = $derived(!current && !batchIn && !showBatchOut && !!$tracksToSend);
-	/**
-	 * The tracks being picked for, and the album or playlist they are when it's one of those
-	 * being sent.
-	 */
+	let picking = $derived(!current && !batchIn && !!$tracksToSend);
 	let songs = $derived($tracksToSend?.songs ?? []);
 	let pickedAlbum = $derived($tracksToSend?.album);
 	let pickedPlaylist = $derived($tracksToSend?.playlist);
 
-	// Writable so the dialog can close itself; it reopens whenever another transfer is queued.
-	let open = $derived(!!current || picking || !!batchIn || showBatchOut);
+	let open = $derived(!!current || picking || !!batchIn);
 
 	let over = $derived(!!current && isOver(current));
 	let answered = $derived(current?.status === 'accepted' || over);
-	let incoming = $derived(current?.direction === 'in');
 
-	// The batch being sent or received, and the bytes of it that have gone so far (the files
-	// that are done plus the one in progress).
 	let batchInBytes = $derived(
 		batchIn
 			? batchIn.doneBytes +
 					($incomingTransfers.find((t) => t.offer.id === batchIn.transferId)?.received ?? 0)
 			: 0
 	);
-	let batchOutSize = $derived(batchOut?.items.reduce((sum, i) => sum + i.file.size, 0) ?? 0);
-	// The file being sent now in the batch, if its offer has gone out.
-	let batchOutCurrent = $derived(
-		batchOut?.transferId
-			? $outgoingOffers.find((o) => o.transferId === batchOut.transferId)
-			: undefined
-	);
-	let batchOutBytes = $derived(batchOut ? batchOut.doneBytes + (batchOutCurrent?.sent ?? 0) : 0);
 
-	function batchHeadline(status: string, receiving: boolean) {
+	function batchHeadline(status: string) {
 		switch (status) {
 			case 'pending':
 			case 'answering':
 				return 'Incoming tracks';
 			case 'receiving':
 				return 'Receiving tracks';
-			case 'sending':
-				return 'Sending tracks';
 			case 'done':
-				return receiving ? 'Tracks received' : 'Tracks sent';
+				return 'Tracks received';
 			case 'cancelled':
 				return 'Transfer canceled';
 			default:
@@ -175,23 +117,12 @@
 		}
 	}
 
-	/** How a batch's files went so far, e.g. "10 added to your library · 2 already there". */
 	function incomingSummary(batch: IncomingBatch) {
 		return [
 			batch.imported &&
 				`${batch.imported} added to your library${batch.folderName ? ` in “${batch.folderName}”` : ''}`,
 			batch.skipped && `${batch.skipped} already there`,
 			batch.failed && `${batch.failed} failed`
-		]
-			.filter(Boolean)
-			.join(' · ');
-	}
-
-	function outgoingSummary(batch: OutgoingBatch) {
-		return [
-			batch.sent && `${batch.sent} sent`,
-			batch.failed && `${batch.failed} failed`,
-			batch.unreadable && `${batch.unreadable} couldn't be read on this device`
 		]
 			.filter(Boolean)
 			.join(' · ');
@@ -206,58 +137,43 @@
 
 	let headline = $derived(
 		batchIn
-			? batchHeadline(batchIn.status, true)
-			: showBatchOut && batchOut
-				? batchHeadline(batchOut.status, false)
-				: picking
-					? pickedAlbum
-						? 'Send album'
-						: pickedPlaylist
-							? 'Send playlist'
-							: songs.length > 1
+			? batchHeadline(batchIn.status)
+			: picking
+				? pickedAlbum
+					? 'Send album'
+					: pickedPlaylist
+						? 'Send playlist'
+						: songs.length > 1
 							? 'Send tracks'
 							: 'Send track'
-					: !current
-						? ''
-						: current.status === 'accepted'
-							? incoming
-								? current.done
-									? 'Track received'
-									: 'Receiving track'
-								: current.done
-									? 'Track sent'
-									: 'Sending track'
-							: current.status === 'cancelled'
-								? 'Transfer canceled'
-								: current.status === 'failed'
-									? 'Transfer ended'
-									: 'Incoming track'
+				: !current
+					? ''
+					: current.status === 'accepted'
+						? current.done
+							? 'Track received'
+							: 'Receiving track'
+						: current.status === 'cancelled'
+							? 'Transfer canceled'
+							: current.status === 'failed'
+								? 'Transfer ended'
+								: 'Incoming track'
 	);
 
-	// The text around the other device's name, which is shown in bold between the two.
 	let progressText: [string, string] = $derived(
 		!current
 			? ['', '']
-			: incoming
-				? current.done
-					? ['Received from ', '.']
-					: current.bytes === 0
-						? ['Waiting for ', ' to start sending…']
-						: ['Receiving from ', '…']
-				: current.done
-					? ['Sent to ', '.']
-					: current.bytes === 0
-						? ['Starting to send to ', '…']
-						: ['Sending to ', '…']
+			: current.done
+				? ['Received from ', '.']
+				: current.bytes === 0
+					? ['Waiting for ', ' to start sending…']
+					: ['Receiving from ', '…']
 	);
 
 	let percent = $derived(
 		current && current.file.size > 0 ? (current.bytes / current.file.size) * 100 : 0
 	);
 
-	// Where an incoming track is saved: Maple's own storage or one of the library's linked
-	// (external) folders. Starts at the default from Settings for each offer; the user can pick
-	// another.
+
 	const linkedFolders = IFS.linkedFolders;
 	let saveOptions = $derived([
 		{ id: INTERNAL_LOCATION, name: 'Internal storage' },
@@ -266,15 +182,9 @@
 			.map((f) => ({ id: f.id, name: f.handle.name }))
 	]);
 	let pickedLocation = $state<string>(INTERNAL_LOCATION);
-	// The offer being answered: a batch waiting for an answer, or a single incoming track.
-	let incomingId = $derived(
-		batchIn
-			? batchIn.status === 'pending'
-				? batchIn.id
-				: undefined
-			: incoming
-				? current?.id
-				: undefined
+	
+		let incomingId = $derived(
+		batchIn ? (batchIn.status === 'pending' ? batchIn.id : undefined) : current?.id
 	);
 	$effect(() => {
 		if (!incomingId) return;
@@ -282,7 +192,7 @@
 		batchDuplicates = 'skip';
 		IFS.loadFolders().catch(() => {});
 	});
-	// A folder that was unlinked since falls back to internal storage.
+
 	let saveLocation = $derived(
 		saveOptions.some((o) => o.id === pickedLocation) ? pickedLocation : INTERNAL_LOCATION
 	);
@@ -296,6 +206,7 @@
 
 	/** One file per track being picked for, once loaded (null if it couldn't be read). */
 	let songFiles = $state<(File | null)[]>();
+	
 	/** The single track's file: undefined while it loads, null if it couldn't be read. */
 	let songFile = $derived(songFiles?.[0]);
 	let readableCount = $derived(songFiles?.filter(Boolean).length ?? 0);
@@ -346,20 +257,6 @@
 								? 'active'
 								: 'waiting';
 			return { ...track, status };
-		})
-	);
-	let batchOutRows: BatchTrackRow[] | undefined = $derived(
-		batchOut?.items.map(({ song }, i) => {
-			const result = batchOut.results[i];
-			const status =
-				result === 'sent'
-					? 'done'
-					: result
-						? result
-						: i === batchOut.index && batchOut.status === 'sending'
-							? 'active'
-							: 'waiting';
-			return { title: song.title, artist: song.artist, size: batchOut.items[i].file.size, status };
 		})
 	);
 	let artwork = $state<string>();
@@ -473,13 +370,7 @@
 	}
 
 	let dismissable = $derived(
-		batchIn
-			? isBatchOver(batchIn)
-			: showBatchOut && batchOut
-				? isBatchOver(batchOut)
-				: current
-					? over
-					: !renaming
+		batchIn ? isBatchOver(batchIn) : current ? over : !renaming
 	);
 
 	function close() {
@@ -487,17 +378,11 @@
 			closeIncomingBatch(batchIn.id);
 			return;
 		}
-		if (showBatchOut) {
-			closeOutgoingBatch();
-			return;
-		}
 		if (!current) {
 			tracksToSend.set(null);
 			return;
 		}
-		if (!over) return;
-		if (incoming) closeIncoming(current.id);
-		else closeOutgoing(current.id);
+		if (over) closeIncoming(current.id);
 	}
 
 	/**
@@ -507,16 +392,6 @@
 	function openReceivedPlaylist(playlistId: string) {
 		close();
 		void openPlaylist(playlistId);
-	}
-
-	function cancel(id: string) {
-		if (incoming) void cancelIncoming(id);
-		else void cancelOutgoing(id);
-	}
-
-	function finish(id: string) {
-		if (incoming) void confirmIncoming(id);
-		else closeOutgoing(id);
 	}
 
 	// Esc does nothing until the transfer has ended. closeOnEsc alone isn't enough: the popup
@@ -530,7 +405,7 @@
 	// Closing an ended transfer can leave the next one hidden, and the browser may still close
 	// the popup some other way. Show it again while anything is waiting.
 	function reopen(e: Event) {
-		if (!current && !picking && !batchIn && !showBatchOut) return;
+		if (!current && !picking && !batchIn) return;
 		const dialog = e.currentTarget as HTMLDialogElement;
 		if (!open)
 			open = true; // the Dialog's own effect calls showModal
@@ -678,76 +553,6 @@
 				<p class="text-error">{batch.error}</p>
 			{/if}
 		</div>
-	{:else if showBatchOut && batchOut}
-		{@const batch = batchOut}
-		{@const summary = outgoingSummary(batch)}
-		<div class="flex flex-col gap-4">
-			{#snippet batchOutDetails()}
-				{batch.album || batch.playlist ? `${batch.items.length} tracks · ` : ''}{formatSize(
-					batchOutSize
-				)}<DeviceMessage
-					before=" to "
-					device={batch.target.name}
-				/>
-			{/snippet}
-			<BatchTracks
-				title={batch.album?.metadata.name ??
-					batch.playlist?.metadata.name ??
-					`${batch.items.length} tracks`}
-				details={batchOutDetails}
-				tracks={batchOutRows}
-				icon={batch.album ? 'album' : batch.playlist ? 'playlist' : 'tracks'}
-			/>
-
-			{#if batch.status === 'sending'}
-				{@const item = batch.items[batch.index]}
-				{@const sent = batchOutCurrent?.sent ?? 0}
-				<!-- Overall: every file in the batch. -->
-				<div class="flex flex-col gap-2" role="group" aria-label="Overall progress">
-					<div class="text-on-surface-variant flex justify-between gap-3 text-xs">
-						<span class="min-w-0 truncate"
-							><DeviceMessage
-								before="Sending {batch.index + 1} of {batch.items.length} to "
-								device={batch.target.name}
-								after="…"
-							/></span
-						>
-						<span class="flex-shrink-0"
-							>{formatSize(batchOutBytes)} of {formatSize(batchOutSize)}</span
-						>
-					</div>
-					<LinearProgress percent={batchOutSize > 0 ? (batchOutBytes / batchOutSize) * 100 : 0} />
-				</div>
-				<!-- The track being sent now. -->
-				{#if item}
-					<div class="flex flex-col gap-2" role="group" aria-label="Current track">
-						<div class="text-on-surface-variant flex justify-between gap-3 text-xs">
-							<span class="text-on-surface min-w-0 truncate font-semibold" title={item.label}
-								>{item.label || 'Untitled'}</span
-							>
-							<span class="flex-shrink-0"
-								>{batchOutCurrent?.status === 'accepted'
-									? `${formatSize(sent)} of ${formatSize(item.file.size)}`
-									: 'Starting…'}</span
-							>
-						</div>
-						<LinearProgress
-							height={3}
-							percent={item.file.size > 0 ? (sent / item.file.size) * 100 : 0}
-						/>
-					</div>
-				{/if}
-			{/if}
-
-			{#if summary}
-				<p class="text-on-surface-variant text-sm">{summary}.</p>
-			{/if}
-			{#if batch.status === 'cancelled'}
-				<p class="text-on-surface-variant">{batch.error}</p>
-			{:else if batch.status === 'failed'}
-				<p class="text-error">{batch.error}</p>
-			{/if}
-		</div>
 	{:else if current}
 		{@const shown = current}
 		<div class="flex flex-col gap-4">
@@ -756,16 +561,14 @@
 			{/if}
 
 			{#snippet transferDetails()}
-				{shown.artist ? `${shown.artist} · ` : ''}{formatSize(
-					shown.file.size
-				)}{#if answered}<DeviceMessage
-						before=" {incoming ? 'from' : 'to'} "
+				{formatSize(shown.file.size)}{#if answered}<DeviceMessage
+						before=" from "
 						device={shown.peer}
 					/>{/if}
 			{/snippet}
 			{@render trackCard(shown.title, undefined, transferDetails)}
 
-			{#if incoming && !answered && saveOptions.length > 1}
+			{#if !answered && saveOptions.length > 1}
 				<div class="text-on-surface-variant flex items-center justify-between gap-3 text-xs">
 					<label for="transfer-save-to" class="font-semibold">Save to</label>
 					<SelectMenu
@@ -795,7 +598,7 @@
 						>
 					</div>
 				</div>
-				{#if incoming && shown.done && shown.duplicate}
+				{#if shown.done && shown.duplicate}
 					<p class="text-on-surface-variant text-sm">
 						You already have <span class="text-on-surface font-semibold"
 							>{shown.duplicate.title}</span
@@ -977,16 +780,6 @@
 					>{batchIn.status === 'done' ? 'Done' : 'Close'}</Button
 				>
 			{/if}
-		{:else if showBatchOut && batchOut}
-			{#if batchOut.status === 'sending'}
-				<Button variant="text" disabled={batchOut.cancelling} onclick={() => cancelOutgoingBatch()}
-					>{batchOut.cancelling ? 'Canceling…' : 'Cancel'}</Button
-				>
-			{:else}
-				<Button variant={batchOut.status === 'done' ? 'filled' : 'text'} onclick={close}
-					>{batchOut.status === 'done' ? 'Done' : 'Close'}</Button
-				>
-			{/if}
 		{:else if current && !answered}
 			{@const id = current.id}
 			{@const busy = current.status === 'answering'}
@@ -997,11 +790,11 @@
 		{:else if current?.status === 'accepted'}
 			{@const id = current.id}
 
-			{#if incoming && current.done && current.duplicate}
+			{#if current.done && current.duplicate}
 				<!-- The library already has this track: throw this one away, add it as a second copy,
 				     or swap it in for the old one. -->
 				{@const busy = current.cancelling}
-				<Button variant="text" disabled={busy} onclick={() => cancel(id)}
+				<Button variant="text" disabled={busy} onclick={() => cancelIncoming(id)}
 					>{busy ? 'Discarding…' : 'Discard'}</Button
 				>
 				<Button
@@ -1015,18 +808,14 @@
 					onclick={() => confirmIncoming(id, { onDuplicate: 'replace' })}>Replace</Button
 				>
 			{:else}
-				{#if incoming || !current.done}
-					<Button variant="text" disabled={current.cancelling} onclick={() => cancel(id)}
-						>{current.cancelling ? 'Canceling…' : 'Cancel'}</Button
-					>
-				{/if}
+				<Button variant="text" disabled={current.cancelling} onclick={() => cancelIncoming(id)}
+					>{current.cancelling ? 'Canceling…' : 'Cancel'}</Button
+				>
 
 				<!-- A received track is added to the library once it arrives. -->
-				{#if !incoming || current.done}
-					<Button
-						variant="filled"
-						disabled={!current.done || current.cancelling}
-						onclick={() => finish(id)}>{incoming ? 'Save' : 'Done'}</Button
+				{#if current.done}
+					<Button variant="filled" disabled={current.cancelling} onclick={() => confirmIncoming(id)}
+						>Save</Button
 					>
 				{/if}
 			{/if}
