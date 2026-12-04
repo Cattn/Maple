@@ -90,25 +90,12 @@
 		return entries.map((e) => ({ title: e.title, artist: e.artist ?? '', status: rowStatus(e) }));
 	}
 
-	/** What happened, in a few words. */
-	function outcomeText(entry: FinishedTransfer) {
-		if (entry.detail) return entry.detail.replace(/\.$/, '');
-		const incoming = entry.direction === 'in';
-		switch (entry.outcome) {
-			case 'sent':
-				return 'Delivered & verified';
-			case 'imported':
-				return 'Imported to local library';
-			case 'discarded':
-				return 'Discarded';
-			case 'declined':
-				return incoming ? 'You declined it' : `${entry.peer} declined it`;
-			case 'expired':
-				return 'Nobody answered in time';
-			default:
-				return '';
-		}
+	/** "to <device>" or "from <device>", in lower case so that it can follow other text. */
+	function where(entry: FinishedTransfer) {
+		return `${entry.direction === 'in' ? 'from' : 'to'} ${entry.peer}`;
 	}
+
+	const capitalize = (text: string) => text[0].toUpperCase() + text.slice(1);
 
 	function timeOf(ms: number) {
 		return new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -176,9 +163,8 @@
 						{#if item.kind === 'batch'}
 							{@const latest = item.entries[item.entries.length - 1]}
 							{@const count = `${item.entries.length} tracks`}
-							{@const where = `${latest.direction === 'in' ? 'from' : 'to'} ${latest.peer}`}
 							{#snippet batchDetails()}
-								{latest.batchName ? `${count} · ${where}` : where[0].toUpperCase() + where.slice(1)}
+								{latest.batchName ? `${count} · ${where(latest)}` : capitalize(where(latest))}
 								· {timeOf(latest.endedAt)}
 							{/snippet}
 							<div class="min-w-0 sm:col-span-2">
@@ -186,10 +172,22 @@
 									title={latest.batchName ?? count}
 									details={batchDetails}
 									tracks={rows(item.entries)}
+									icon={latest.batchKind ?? 'tracks'}
 								/>
 							</div>
 						{:else}
-							{@render single(item.entry)}
+							{@const entry = item.entry}
+							<!-- No tracks are passed, so the card has no Show toggle and does not open. -->
+							{#snippet trackDetails()}
+								{capitalize(where(entry))} · {timeOf(entry.endedAt)}
+							{/snippet}
+							<div class="min-w-0">
+								<BatchTracks
+									title={entry.title || 'Untitled'}
+									details={trackDetails}
+									icon="track"
+								/>
+							</div>
 						{/if}
 					{/each}
 				</div>
@@ -197,21 +195,3 @@
 		{/each}
 	</div>
 {/if}
-
-{#snippet single(entry: FinishedTransfer)}
-	{@const text = outcomeText(entry)}
-	<div class="bg-surface-container-low min-w-0 rounded-2xl px-4 py-3 opacity-80">
-		<!-- Long titles are cut off; hovering shows the whole title. -->
-		<p class="text-on-surface truncate text-sm font-semibold" title={entry.title}>
-			{entry.title}
-		</p>
-		<p
-			class={[
-				'mt-0.5 text-xs wrap-anywhere',
-				entry.outcome === 'failed' ? 'text-error' : 'text-on-surface-variant'
-			]}
-		>
-			{entry.peer}{text ? ` · ${text}` : ''} · {timeOf(entry.endedAt)}
-		</p>
-	</div>
-{/snippet}

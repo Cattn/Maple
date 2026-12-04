@@ -580,7 +580,11 @@
 				title={batch.album ?? batch.playlist ?? `${batch.count} tracks`}
 				details={batchInDetails}
 				tracks={batchInRows}
-				icon={batch.playlist && !batch.album ? 'playlist' : 'tracks'}
+				icon={batch.album !== undefined
+					? 'album'
+					: batch.playlist !== undefined
+						? 'playlist'
+						: 'tracks'}
 			/>
 
 			{#if answering}
@@ -692,6 +696,7 @@
 					`${batch.items.length} tracks`}
 				details={batchOutDetails}
 				tracks={batchOutRows}
+				icon={batch.album ? 'album' : batch.playlist ? 'playlist' : 'tracks'}
 			/>
 
 			{#if batch.status === 'sending'}
@@ -821,6 +826,7 @@
 					details={albumDetails}
 					tracks={pickedRows}
 					{artwork}
+					icon="album"
 				/>
 			{:else if pickedPlaylist}
 				{#snippet playlistDetails()}
@@ -832,6 +838,7 @@
 					details={playlistDetails}
 					tracks={pickedRows}
 					{artwork}
+					icon="playlist"
 				/>
 			{:else if multi}
 				{@const artists = new Set(songs.map((s) => s.artist || 'Unknown artist'))}
@@ -856,7 +863,6 @@
 						class="text-on-surface-variant flex min-h-7 items-center justify-between gap-2 text-xs"
 					>
 						<span class="font-semibold">Your devices</span>
-						<!-- The server only lets a device rename itself. -->
 						{#if self && renaming}
 							<input
 								use:focusAndSelect
@@ -990,9 +996,7 @@
 			>
 		{:else if current?.status === 'accepted'}
 			{@const id = current.id}
-			<!-- Cancel works until the transfer completes; after that the sender has nothing left
-			     to cancel, while the receiver can still throw the file away. The other button only
-			     works once it completes. Both wait while the server confirms a cancel. -->
+
 			{#if incoming && current.done && current.duplicate}
 				<!-- The library already has this track: throw this one away, add it as a second copy,
 				     or swap it in for the old one. -->

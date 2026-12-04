@@ -93,8 +93,9 @@ export type IncomingBatch = BatchFlags & InBatchBase & InBatchList & InBatchMore
 export type TransferOutcome = 'sent' | 'imported' | 'discarded' | 'declined' | 'expired' | Ended;
 type FinishedBase = { id: string; direction: 'in' | 'out'; title: string; artist?: string };
 type FinishedInfo = { size: number; peer: string; outcome: TransferOutcome; detail?: string };
-// A batch's files share `batch` (its ID); `batchName` is the album's or playlist's name, if it's one.
-type FinishedBatch = { batch?: string; batchName?: string };
+// A batch's files share `batch` (its ID); `batchName` is the album's or playlist's name, if it's
+// one, and `batchKind` says which.
+type FinishedBatch = { batch?: string; batchName?: string; batchKind?: 'album' | 'playlist' };
 export type FinishedTransfer = FinishedBase & FinishedInfo & FinishedBatch & { endedAt: number };
 
 export const devices = writable<OwnDevice[]>([]);
@@ -232,21 +233,30 @@ type Outcome = [outcome: TransferOutcome, detail?: string];
 function recordOutgoing(o: OutgoingOffer, ...[outcome, detail]: Outcome) {
 	const base = { id: o.transferId, title: o.label, artist: o.track.artist || undefined };
 	const info = { size: o.file.size, peer: o.target.name, outcome, detail, batch: o.batchId };
-	record({ ...base, ...info, batchName: batchNameOut(o), direction: 'out' });
+	record({ ...base, ...info, ...batchOut(o), direction: 'out' });
 }
-/** The album's or playlist's name, when the file is one of a batch of it (for the Transfers tab). */
-function batchNameOut(o: OutgoingOffer) {
-	return o.batchId ? (o.album?.metadata.name ?? o.playlist?.metadata.name) : undefined;
+type BatchOf = Pick<FinishedBatch, 'batchName' | 'batchKind'>;
+/**
+ * The album's or playlist's name, and which it is, when the file is one of a batch of it (for
+ * the Transfers tab). If it's both, it's shown as the album, as in the transfer popup.
+ */
+function batchOf(album?: string, playlist?: string): BatchOf {
+	if (album !== undefined) return { batchName: album, batchKind: 'album' };
+	if (playlist !== undefined) return { batchName: playlist, batchKind: 'playlist' };
+	return {};
 }
-function batchNameIn(t: IncomingTransfer) {
+function batchOut(o: OutgoingOffer) {
+	return o.batchId ? batchOf(o.album?.metadata.name, o.playlist?.metadata.name) : {};
+}
+function batchIn(t: IncomingTransfer) {
 	const batch = t.batchId ? findBatchIn(t.batchId) : undefined;
-	return batch?.album ?? batch?.playlist;
+	return batchOf(batch?.album, batch?.playlist);
 }
 function recordIncoming(t: IncomingTransfer, ...[outcome, detail, track]: [...Outcome, Meta?]) {
 	const { id, file, sender } = t.offer;
 	const base = { id, title: track?.title || file.name, artist: track?.artist || undefined };
 	const info = { size: file.size, peer: sender.name, outcome, detail, batch: t.batchId };
-	record({ ...base, ...info, batchName: batchNameIn(t), direction: 'in' });
+	record({ ...base, ...info, ...batchIn(t), direction: 'in' });
 }
 export const clearTransferHistory = () => transferHistory.set([]);
 function openPeer(transferId: string): Promise<Peer> {
@@ -568,7 +578,7 @@ async function startReceiving(offer: TransferOffer) {
 	peer.on('connection', async (conn) => {
 		if (connected) return conn.close();
 		connected = true;
-		
+
 		const chunks: ArrayBuffer[] = [];
 		let track: Meta;
 		let album: TransferredAlbumMetadata | undefined;
@@ -585,7 +595,7 @@ async function startReceiving(offer: TransferOffer) {
 			if (batchId && offer.batch) {
 				updateIncomingBatch(batchId, (b) => ({ ...b, known: setAt(b.known, at - b.start, known) }));
 			}
-			
+
 			// Each start message says the batch is a playlist too, so the popup names it even if the
 			// server didn't pass the playlist's name on with the offer.
 			const name = playlist?.name;
