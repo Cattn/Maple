@@ -174,7 +174,7 @@
 <SideBar />
 <div
 	class={[
-		'fixed inset-0 md:bottom-30 md:left-23 md:grid',
+		'fixed inset-0 md:bottom-28 md:left-23 md:grid',
 		immersiveMobile ? 'bottom-0' : 'bottom-36',
 		showSidePanel &&
 			'md:bg-surface md:grid-cols-[minmax(0,1fr)_minmax(15rem,32%)] md:grid-rows-1 md:gap-4 md:p-4'
