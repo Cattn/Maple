@@ -3,9 +3,10 @@
 	import { seekTo } from '$lib/player';
 	import { press } from '$lib/playerUi';
 
-	let { onClose }: { onClose: () => void } = $props();
+	let { onClose, mobile = false }: { onClose: () => void; mobile?: boolean } = $props();
 
 	const ICONS = {
+		chevronDown: 'M12 15.4l-6-6L7.4 8l4.6 4.6L16.6 8L18 9.4z',
 		close:
 			'M6.4 19L5 17.6l5.6-5.6L5 6.4L6.4 5l5.6 5.6L17.6 5L19 6.4L13.4 12l5.6 5.6l-1.4 1.4l-5.6-5.6z',
 		follow:
@@ -71,8 +72,11 @@
 	<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" {d} /></svg>
 {/snippet}
 
-<section class="panel" aria-label="Lyrics">
-	<header class="head">
+<section class={['panel', mobile && 'mobile']} aria-label="Lyrics">
+	<header class="head" data-sheet-drag={mobile || undefined}>
+		{#if mobile}
+			<span class="sheet-handle" aria-hidden="true"></span>
+		{/if}
 		<div class="head-text">
 			<h2 class="heading">Lyrics</h2>
 			<p class="song">
@@ -90,7 +94,7 @@
 			title="Close lyrics"
 			onclick={onClose}
 		>
-			{@render icon(ICONS.close)}
+			{@render icon(mobile ? ICONS.chevronDown : ICONS.close)}
 		</button>
 	</header>
 
@@ -194,8 +198,10 @@
 		transition: opacity var(--m3-util-easing);
 	}
 
-	button:hover::before {
-		opacity: 0.08;
+	@media (hover: hover) {
+		button:hover::before {
+			opacity: 0.08;
+		}
 	}
 
 	button:global([data-pressed])::before {
@@ -333,16 +339,18 @@
 		transition: opacity var(--m3-util-easing);
 	}
 
-	.line-btn:hover::before {
-		opacity: 0.06;
-	}
+	@media (hover: hover) {
+		.line-btn:hover::before {
+			opacity: 0.06;
+		}
 
-	.line:hover {
-		opacity: 0.85;
-	}
+		.line:hover {
+			opacity: 0.85;
+		}
 
-	.line.current:hover {
-		opacity: 1;
+		.line.current:hover {
+			opacity: 1;
+		}
 	}
 
 	.gap {
@@ -425,5 +433,64 @@
 			opacity: 0;
 			translate: -50% 0.75rem;
 		}
+	}
+
+	.panel.mobile {
+		height: 100%;
+		border-radius: 1.75rem 1.75rem 0 0;
+	}
+
+	.mobile .head {
+		position: relative;
+		padding: 1.5rem 0.5rem 0.75rem 1.25rem;
+		cursor: grab;
+		touch-action: none;
+	}
+
+	.sheet-handle {
+		position: absolute;
+		top: 0.5rem;
+		left: 50%;
+		width: 2rem;
+		height: 0.25rem;
+		margin-left: -1rem;
+		border-radius: 0.125rem;
+		background: rgb(var(--m3-scheme-on-surface-variant) / 0.4);
+	}
+
+	.mobile .close {
+		width: 3rem;
+		height: 3rem;
+		border-radius: 1.5rem;
+		transition: border-radius var(--m3-util-easing-fast-spatial);
+	}
+
+	.mobile .close svg {
+		width: 1.75rem;
+		height: 1.75rem;
+	}
+
+	.mobile .close:global([data-pressed]) {
+		border-radius: 0.875rem;
+	}
+
+	.mobile .scroll {
+		margin-bottom: 0;
+	}
+
+	.mobile .scroll.plain {
+		padding-bottom: calc(3rem + env(safe-area-inset-bottom, 0px));
+	}
+
+	.mobile .line-btn {
+		-webkit-tap-highlight-color: transparent;
+	}
+
+	.mobile .line-btn:active::before {
+		opacity: 0.1;
+	}
+
+	.mobile .follow {
+		bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
 	}
 </style>
