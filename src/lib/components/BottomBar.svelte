@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { hasLyrics } from '$lib/lyrics';
 	import LyricsIcon from './LyricsIcon.svelte';
-	import { Button, Slider } from 'm3-svelte';
 	import {
 		activeSong,
 		audioPlayer,
@@ -20,72 +19,21 @@
 		toggleLoop
 	} from '$lib/player';
 	import Artwork from './Artwork.svelte';
+	import WaveSeek from './WaveSeek.svelte';
+	import { PLAYER_ICONS as ICONS, formatTime, press } from '$lib/playerUi';
 
 	let { lyricsOpen = $bindable(), queueOpen = $bindable() }:
 		{ lyricsOpen: boolean; queueOpen: boolean } = $props();
 
-	let progress = $state(0);
-	let duration = $state(0);
-	let paused = $state(true);
-	let fillPercent = $state(0);
-	let trackEl: HTMLDivElement | null = null;
-	let dragging = $state(false);
+	const progress = $derived($curTime ?? 0);
+	const duration = $derived($currentDuration ?? 0);
+	const paused = $derived(!$audioPlayer.playing);
+	const volume = $derived($audioPlayer.volume ?? 100);
+	const volumeIcon = $derived(
+		volume <= 0 ? ICONS.volumeOff : volume < 50 ? ICONS.volumeDown : ICONS.volumeUp
+	);
 
-	$effect(() => {
-		progress = $curTime ?? 0;
-	});
-
-	$effect(() => {
-		duration = $currentDuration ?? 0;
-	});
-
-	$effect(() => {
-		paused = !$audioPlayer.playing;
-	});
-
-	$effect(() => {
-		fillPercent = duration > 0 ? Math.min(100, Math.max(0, (progress / duration) * 100)) : 0;
-	});
-
-	function formatTime(seconds: number) {
-		if (!Number.isFinite(seconds)) return '0:00';
-		const mins = Math.floor(seconds / 60);
-		const secs = Math.floor(seconds % 60)
-			.toString()
-			.padStart(2, '0');
-		return `${mins}:${secs}`;
-	}
-
-	function updateFromPointer(event: PointerEvent) {
-		if (!trackEl || duration <= 0) return;
-		const rect = trackEl.getBoundingClientRect();
-		const x = Math.min(Math.max(event.clientX - rect.left, 0), rect.width);
-		const pct = rect.width ? x / rect.width : 0;
-		const newTime = pct * duration;
-		progress = newTime;
-		seekTo(newTime);
-	}
-
-	function handlePointerDown(event: PointerEvent) {
-		if (!trackEl) return;
-		dragging = true;
-		trackEl.setPointerCapture(event.pointerId);
-		updateFromPointer(event);
-	}
-
-	function handlePointerMove(event: PointerEvent) {
-		if (!dragging) return;
-		updateFromPointer(event);
-	}
-
-	function handlePointerUp(event: PointerEvent) {
-		if (!trackEl) return;
-		updateFromPointer(event);
-		try {
-			trackEl.releasePointerCapture(event.pointerId);
-		} catch {}
-		dragging = false;
-	}
+	let lastVolume = 100;
 
 	function showFullTextIfTruncated(event: MouseEvent) {
 		const el = event.currentTarget as HTMLElement;
@@ -94,214 +42,214 @@
 		else el.removeAttribute('title');
 	}
 
-	function openQueue() {
-		queueOpen = !queueOpen;
+	function toggleMute() {
+		if (volume > 0) {
+			lastVolume = volume;
+			setVolumeLevel(0);
+		} else {
+			setVolumeLevel(lastVolume > 0 ? lastVolume : 50);
+		}
 	}
 </script>
 
-<div
-	class="fixed right-0 bottom-5 left-23 mx-8 flex h-24 items-center justify-between rounded-full bg-[rgb(var(--m3-scheme-surface-container))] px-4"
->
-	<div class="relative w-full">
-		<div
-			class="absolute -top-3 right-0 left-0 grid grid-cols-[auto_1fr_auto] items-center gap-2 px-6"
-		>
-			<span class="text-[10px] text-[rgb(var(--m3-scheme-on-surface-variant))]"
-				>{formatTime(progress)}</span
-			>
-			<div
-				class="relative h-3 w-full overflow-hidden rounded-full bg-[rgb(var(--m3-scheme-surface-variant))] shadow-[inset_0_0_0_1px_rgb(var(--m3-scheme-outline-variant))]"
-				bind:this={trackEl}
-				onpointerdown={handlePointerDown}
-				onpointermove={handlePointerMove}
-				onpointerup={handlePointerUp}
-			>
-				<div
-					class="absolute top-0 left-0 h-full rounded-full bg-[rgb(var(--m3-scheme-primary))]"
-					style={`width:${fillPercent}%;`}
-				></div>
-				<div
-					class="absolute top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-2 border-[rgb(var(--m3-scheme-surface))] bg-[rgb(var(--m3-scheme-primary))] shadow-[0_1px_4px_rgba(0,0,0,0.18)]"
-					style={`left: calc(${fillPercent}% - 8px);`}
-					onpointerdown={handlePointerDown}
-					onpointermove={handlePointerMove}
-					onpointerup={handlePointerUp}
-				></div>
-			</div>
-			<span class="text-[10px] text-[rgb(var(--m3-scheme-on-surface-variant))]"
-				>{formatTime(duration)}</span
-			>
+{#snippet icon(d: string)}
+	<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" {d} /></svg>
+{/snippet}
+
+<section class="player" aria-label="Now playing">
+	<div class="meta">
+		<Artwork
+			path={$activeSong?.image}
+			label={$activeSong?.album || $activeSong?.title || ''}
+			alt={$activeSong.title || 'Song Art'}
+			lazy={false}
+			class="art"
+		/>
+		<div class="text">
+			<p class="title" onmouseenter={showFullTextIfTruncated}>
+				{$activeSong.title || 'Song Name'}
+			</p>
+			<p class="artist" onmouseenter={showFullTextIfTruncated}>
+				{$activeSong.artist || 'Artist Name'}
+			</p>
 		</div>
-		<div
-			class="grid h-full w-full grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 pt-4"
+	</div>
+
+	<div class="center">
+		<div class="controls">
+			<button
+				type="button"
+				use:press
+				class={['toggle focus-none', $shuffleEnabled && 'on']}
+				aria-label="Shuffle"
+				aria-pressed={$shuffleEnabled}
+				title="Shuffle"
+				onclick={toggleShuffle}
+			>
+				{@render icon(ICONS.shuffle)}
+			</button>
+
+			<div class="group">
+				<button
+					type="button"
+					use:press
+					class="skip prev focus-none"
+					aria-label="Previous"
+					title="Previous"
+					onclick={previous}
+				>
+					{@render icon(ICONS.previous)}
+				</button>
+				<button
+					type="button"
+					use:press
+					class={['play focus-none', !paused && 'playing']}
+					aria-label={paused ? 'Play' : 'Pause'}
+					title={paused ? 'Play' : 'Pause'}
+					onclick={togglePlay}
+				>
+					{#key paused}
+						<span class="play-icon">{@render icon(paused ? ICONS.play : ICONS.pause)}</span>
+					{/key}
+				</button>
+				<button type="button" use:press class="skip next focus-none" aria-label="Next" title="Next" onclick={next}>
+					{@render icon(ICONS.next)}
+				</button>
+			</div>
+
+			<button
+				type="button"
+				use:press
+				class={['toggle focus-none', $loopEnabled && 'on']}
+				aria-label="Repeat"
+				aria-pressed={$loopEnabled}
+				title="Repeat"
+				onclick={toggleLoop}
+			>
+				{@render icon(ICONS.repeat)}
+			</button>
+		</div>
+
+		<div class="seek">
+			<span class="time">{formatTime(progress)}</span>
+			<WaveSeek value={progress} max={duration} playing={!paused} onseek={seekTo} />
+			<span class="time">{formatTime(duration)}</span>
+		</div>
+	</div>
+
+	<div class="actions">
+		<button
+			type="button"
+			use:press
+			class={['toggle focus-none', queueOpen && 'on']}
+			aria-label="Queue"
+			aria-pressed={queueOpen}
+			title="Queue"
+			onclick={() => (queueOpen = !queueOpen)}
 		>
-			<div class="ml-2 flex min-w-0 items-center justify-start gap-2 lg:ml-6">
-				<Artwork
-					path={$activeSong?.image}
-					label={$activeSong?.album || $activeSong?.title || ''}
-					alt={$activeSong.title || 'Song Art'}
-					lazy={false}
-					class="h-14 w-14 shrink-0 rounded-lg"
+			{@render icon(ICONS.queue)}
+		</button>
+		{#if hasLyrics($activeSong)}
+			<button
+				type="button"
+				use:press
+				class={['toggle focus-none', lyricsOpen && 'on']}
+				aria-label="Lyrics"
+				aria-pressed={lyricsOpen}
+				title="Lyrics"
+				onclick={() => (lyricsOpen = !lyricsOpen)}
+			>
+				<LyricsIcon />
+			</button>
+		{/if}
+		<div class="volume">
+			<button
+				type="button"
+				use:press
+				class="toggle focus-none"
+				aria-label={volume > 0 ? 'Mute' : 'Unmute'}
+				title={volume > 0 ? 'Mute' : 'Unmute'}
+				onclick={toggleMute}
+			>
+				{@render icon(volumeIcon)}
+			</button>
+			<div class="volume-track" style:--p={volume / 100}>
+				<input
+					type="range"
+					class="focus-none"
+					aria-label="Volume"
+					min={0}
+					max={100}
+					step={1}
+					value={volume}
+					oninput={(e) => setVolumeLevel(Number(e.currentTarget.value))}
 				/>
-				<div class="hidden min-w-0 flex-col lg:flex">
-					<p class="song-title truncate" onmouseenter={showFullTextIfTruncated}>
-						{$activeSong.title || 'Song Name'}
-					</p>
-					<p class="artist-title truncate" onmouseenter={showFullTextIfTruncated}>
-						{$activeSong.artist || 'Artist Name'}
-					</p>
-				</div>
-			</div>
-			<div class="flex shrink-0 justify-center gap-2">
-				<div>
-					<Button
-						iconType="full"
-						square
-						variant={$shuffleEnabled ? 'filled' : 'outlined'}
-						onclick={toggleShuffle}
-					>
-						<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24"
-							><path
-								fill="currentColor"
-								d="M14 20v-2h2.6l-3.175-3.175L14.85 13.4L18 16.55V14h2v6zm-8.6 0L4 18.6L16.6 6H14V4h6v6h-2V7.4zm3.775-9.425L4 5.4L5.4 4l5.175 5.175z"
-							/></svg
-						>
-					</Button>
-				</div>
-				<div class="button-mod-2">
-					<Button iconType="full" square variant="tonal" onclick={previous}>
-						<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24"
-							><path
-								fill="currentColor"
-								d="M5.5 18V6h2v12zm13 0l-9-6l9-6zm-2-3.75v-4.5L13.1 12z"
-							/></svg
-						>
-					</Button>
-				</div>
-				<div class="button-mod">
-					<Button iconType="full" square variant="tonal" onclick={togglePlay}>
-						{#if paused}
-							<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24"
-								><path fill="currentColor" d="M8 19V5l11 7z" /></svg
-							>
-						{:else}
-							<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24"
-								><path fill="currentColor" d="M8 19V5h3v14zm5 0V5h3v14z" /></svg
-							>
-						{/if}
-					</Button>
-				</div>
-				<div class="button-mod-2">
-					<Button iconType="full" square variant="tonal" onclick={next}>
-						<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24"
-							><path
-								fill="currentColor"
-								d="M16.5 18V6h2v12zm-11 0V6l9 6zm2-3.75L10.9 12L7.5 9.75z"
-							/></svg
-						>
-					</Button>
-				</div>
-				<div>
-					<Button
-						iconType="full"
-						square
-						variant={$loopEnabled ? 'filled' : 'outlined'}
-						onclick={toggleLoop}
-					>
-						<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24"
-							><path
-								fill="currentColor"
-								d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6c0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8m0 14c-3.31 0-6-2.69-6-6c0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4l-4-4z"
-							/></svg
-						>
-					</Button>
-				</div>
-			</div>
-			<div class="mr-2 flex min-w-0 items-center justify-end lg:mr-6">
-				<div>
-					<Button
-						iconType="full"
-						square
-						variant={queueOpen ? 'filled' : 'tonal'}
-						aria-label="Queue"
-						aria-pressed={queueOpen}
-						onclick={openQueue}
-					>
-						<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
-							><path
-								fill="currentColor"
-								d="M16 20q-1.25 0-2.125-.875T13 17t.875-2.125T16 14q.275 0 .525.038T17 14.2V7q0-.425.288-.712T18 6h3q.425 0 .713.288T22 7t-.288.713T21 8h-2v9q0 1.25-.875 2.125T16 20M4 16q-.425 0-.712-.288T3 15t.288-.712T4 14h6q.425 0 .713.288T11 15t-.288.713T10 16zm0-4q-.425 0-.712-.288T3 11t.288-.712T4 10h10q.425 0 .713.288T15 11t-.288.713T14 12zm0-4q-.425 0-.712-.288T3 7t.288-.712T4 6h10q.425 0 .713.288T15 7t-.288.713T14 8z"
-							/></svg
-						>
-					</Button>
-				</div>
-				{#if hasLyrics($activeSong)}
-					<div class="ml-2">
-						<Button
-							iconType="full"
-							square
-							variant={lyricsOpen ? 'filled' : 'tonal'}
-							aria-label="Lyrics"
-							aria-pressed={lyricsOpen}
-							title="Lyrics"
-							onclick={() => (lyricsOpen = !lyricsOpen)}
-						>
-							<LyricsIcon />
-						</Button>
-					</div>
-				{/if}
-				<div class="mx-2 hidden xl:block">
-					<svg
-						class="fill-icon-color scale-110"
-						xmlns="http://www.w3.org/2000/svg"
-						width="20"
-						height="20"
-						viewBox="0 0 24 24"
-						><path
-							fill="currentColor"
-							d="M7 15V9h4l5-5v16l-5-5zm2-2h2.85L14 15.15v-6.3L11.85 11H9zm2.5-1"
-						/></svg
-					>
-				</div>
-				<div class="ml-3 hidden w-28 min-w-0 lg:block xl:ml-0 xl:w-40">
-					<Slider
-						min={0}
-						max={100}
-						bind:value={() => $audioPlayer.volume ?? 100, (v) => setVolumeLevel(v)}
-						step={1}
-						showValue
-						format={(n) => `${n}%`}
-					/>
-				</div>
-				<div class="mx-2 hidden xl:block">
-					<svg
-						class="fill-icon-color scale-110"
-						xmlns="http://www.w3.org/2000/svg"
-						width="20"
-						height="20"
-						viewBox="0 0 24 24"
-						><path
-							fill="currentColor"
-							d="M14 20.725v-2.05q2.25-.65 3.625-2.5t1.375-4.2t-1.375-4.2T14 5.275v-2.05q3.1.7 5.05 3.138T21 11.975t-1.95 5.613T14 20.725M3 15V9h4l5-5v16l-5-5zm11 1V7.95q1.175.55 1.838 1.65T16.5 12q0 1.275-.663 2.363T14 16m-4-7.15L7.85 11H5v2h2.85L10 15.15zM7.5 12"
-						/></svg
-					>
-				</div>
+				<span class="v-active" aria-hidden="true"></span>
+				<span class="v-rest" aria-hidden="true"></span>
+				<span class="v-thumb" aria-hidden="true"></span>
 			</div>
 		</div>
 	</div>
-</div>
+</section>
 
 <style>
-	.song-title {
-		color: var(--color-primary);
-		font-size: 20px;
-		font-family: 'Roboto Flex', sans-serif;
+	.player {
+		position: fixed;
+		right: 0.5rem;
+		bottom: 0.5rem;
+		left: 6.25rem;
+		z-index: 30;
+		display: grid;
+		height: 6rem;
+		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+		align-items: center;
+		gap: 1.5rem;
+		padding: 0.75rem 1.25rem 0.75rem 0.75rem;
+		border-radius: 1.75rem;
+		background: rgb(var(--m3-scheme-surface-container));
+		color: rgb(var(--m3-scheme-on-surface));
+	}
+
+	.meta {
+		display: flex;
+		min-width: 0;
+		align-items: center;
+		gap: 1rem;
+	}
+
+	.meta :global(.art) {
+		flex: none;
+		width: 4.5rem;
+		height: 4.5rem;
+		border-radius: 1rem;
+		overflow: hidden;
+	}
+
+	.text {
+		display: none;
+		min-width: 0;
+		flex-direction: column;
+		gap: 0.125rem;
+	}
+
+	.title,
+	.artist {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		padding-inline: 0.15em;
+		margin-inline: -0.15em;
+	}
+
+	.title {
+		color: rgb(var(--m3-scheme-primary));
+		font-size: 1.25rem;
+		line-height: 1.5rem;
 		font-weight: 1000;
-		font-style: normal;
-		line-height: 20px;
+		letter-spacing: 0.005em;
 		font-variation-settings:
 			'slnt' 0,
-			'wdth' 151,
+			'wdth' 140,
 			'GRAD' 82,
 			'XOPQ' 100,
 			'XTRA' 468,
@@ -313,17 +261,15 @@
 			'YTUC' 712;
 	}
 
-	.artist-title {
-		color: var(--color-on-surface-variant);
-		font-size: 16px;
-		font-family: 'Roboto Flex', sans-serif;
-		font-weight: 658;
-		line-height: 20px;
-		font-style: normal;
+	.artist {
+		color: rgb(var(--m3-scheme-on-surface-variant));
+		font-size: 1rem;
+		line-height: 1.25rem;
+		font-weight: 650;
 		font-variation-settings:
 			'slnt' -7,
-			'wdth' 50,
-			'GRAD' 129,
+			'wdth' 60,
+			'GRAD' 100,
 			'XOPQ' 96,
 			'XTRA' 468,
 			'YOPQ' 79,
@@ -334,58 +280,312 @@
 			'YTUC' 712;
 	}
 
-	.button-mod :global(button) {
-		padding-left: 30px;
-		padding-right: 30px;
-		background-color: var(--color-on-secondary) !important;
-		scale: 1.3;
+	.center {
+		display: flex;
+		width: clamp(20rem, 42vw, 40rem);
+		flex-direction: column;
+		align-items: stretch;
+		gap: 0.25rem;
 	}
 
-	.button-mod :global(svg) {
-		scale: 1.2;
+	.controls {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.75rem;
 	}
 
-	.button-mod-2 :global(button) {
-		padding-left: 30px;
-		padding-right: 30px;
-		margin-left: 8px;
-		margin-right: 8px;
-		transform: scaleY(1.3);
-		transform-origin: center;
+	button {
+		position: relative;
+		display: grid;
+		place-items: center;
+		border: none;
+		background: none;
+		color: inherit;
+		cursor: pointer;
+		isolation: isolate;
+		outline: none;
+		-webkit-tap-highlight-color: transparent;
 	}
 
-	.button-mod-2 :global(svg) {
-		transform: scaleX(1.3);
+	button::before {
+		content: '';
+		position: absolute;
+		inset: 0;
+		z-index: -1;
+		border-radius: inherit;
+		background: currentColor;
+		opacity: 0;
+		transition: opacity var(--m3-util-easing);
 	}
 
-	@media (max-width: 1279px) {
-		.button-mod :global(button),
-		.button-mod-2 :global(button) {
-			padding-left: 18px;
-			padding-right: 18px;
-		}
-
-		.button-mod-2 :global(button) {
-			margin-left: 4px;
-			margin-right: 4px;
-		}
+	button:hover::before {
+		opacity: 0.08;
 	}
 
-	@media (max-width: 1023px) {
-		.button-mod :global(button),
-		.button-mod-2 :global(button) {
-			padding-left: 12px;
-			padding-right: 12px;
-		}
-
-		.button-mod :global(button) {
-			margin-left: 6px;
-			margin-right: 6px;
-		}
+	button:global([data-pressed])::before {
+		opacity: 0.12;
 	}
 
-	.fill-icon-color {
+	button:focus-visible {
+		outline: 3px solid rgb(var(--m3-scheme-primary));
+		outline-offset: 2px;
+	}
+
+	button :global(svg) {
+		width: 1.5rem;
+		height: 1.5rem;
+	}
+
+	.toggle {
+		flex: none;
+		width: 2.5rem;
+		height: 2.5rem;
+		border-radius: 1.25rem;
 		color: rgb(var(--m3-scheme-on-surface-variant));
-		scale: 1.2;
+		transition:
+			border-radius var(--m3-util-easing-fast-spatial),
+			background-color var(--m3-util-easing),
+			color var(--m3-util-easing);
+	}
+
+	.toggle :global(svg) {
+		width: 1.25rem;
+		height: 1.25rem;
+	}
+
+	.toggle.on {
+		border-radius: 0.75rem;
+		background: rgb(var(--m3-scheme-primary));
+		color: rgb(var(--m3-scheme-on-primary));
+	}
+
+	.toggle:global([data-pressed]) {
+		border-radius: 0.5rem;
+	}
+
+	.group {
+		display: flex;
+		width: 13.5rem;
+		align-items: center;
+		gap: 0.25rem;
+	}
+
+	.skip,
+	.play {
+		min-width: 0;
+		transition:
+			flex-grow var(--m3-util-easing-fast-spatial),
+			border-radius var(--m3-util-easing-spatial),
+			background-color var(--m3-util-easing);
+	}
+
+	.skip {
+		flex: 1 1 0;
+		height: 3rem;
+		background: rgb(var(--m3-scheme-secondary-container));
+		color: rgb(var(--m3-scheme-on-secondary-container));
+	}
+
+	.prev {
+		border-radius: 1.5rem 0.5rem 0.5rem 1.5rem;
+	}
+
+	.next {
+		border-radius: 0.5rem 1.5rem 1.5rem 0.5rem;
+	}
+
+	.skip:hover {
+		border-radius: 1.5rem;
+	}
+
+	.skip:global([data-pressed]) {
+		flex-grow: 1.45;
+		border-radius: 1.5rem;
+	}
+
+	.play {
+		flex: 1.6 1 0;
+		height: 3.5rem;
+		border-radius: 1.75rem;
+		background: rgb(var(--m3-scheme-primary));
+		color: rgb(var(--m3-scheme-on-primary));
+	}
+
+	.play.playing {
+		border-radius: 1rem;
+	}
+
+	.play:global([data-pressed]) {
+		flex-grow: 2.1;
+		border-radius: 0.75rem;
+	}
+
+	.play :global(svg) {
+		width: 1.75rem;
+		height: 1.75rem;
+	}
+
+	.play-icon {
+		display: grid;
+		place-items: center;
+		animation: icon-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+	}
+
+	@keyframes icon-pop {
+		0% {
+			scale: 0.6;
+			opacity: 0.4;
+		}
+		60% {
+			scale: 1.12;
+			opacity: 1;
+		}
+		100% {
+			scale: 1;
+		}
+	}
+
+	.seek {
+		display: grid;
+		grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem;
+		align-items: center;
+		gap: 0.5rem;
+	}
+
+	.time {
+		color: rgb(var(--m3-scheme-on-surface-variant));
+		font-size: 0.75rem;
+		line-height: 1rem;
+		font-weight: 500;
+		font-variant-numeric: tabular-nums;
+		letter-spacing: 0.02em;
+	}
+
+	.time:first-child {
+		text-align: right;
+	}
+
+	.volume-track {
+		position: relative;
+	}
+
+	input[type='range'] {
+		position: absolute;
+		inset: 0;
+		z-index: 2;
+		width: 100%;
+		height: 100%;
+		margin: 0;
+		opacity: 0;
+		appearance: none;
+		cursor: pointer;
+		-webkit-tap-highlight-color: transparent;
+	}
+
+	input[type='range']::-webkit-slider-thumb {
+		width: 4px;
+		height: 1.25rem;
+		appearance: none;
+	}
+
+	input[type='range']::-moz-range-thumb {
+		width: 4px;
+		height: 1.25rem;
+		border: none;
+	}
+
+	.v-thumb {
+		position: absolute;
+		top: 50%;
+		width: 4px;
+		border-radius: 2px;
+		background: rgb(var(--m3-scheme-primary));
+		pointer-events: none;
+		transition:
+			height var(--m3-util-easing-fast-spatial),
+			margin var(--m3-util-easing-fast-spatial),
+			width var(--m3-util-easing-fast);
+	}
+
+	.volume-track:active .v-thumb {
+		width: 2px;
+		margin-left: -1px;
+	}
+
+	input:focus-visible ~ .v-thumb {
+		outline: 3px solid rgb(var(--m3-scheme-primary));
+		outline-offset: 3px;
+	}
+
+	.actions {
+		display: flex;
+		min-width: 0;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 0.5rem;
+	}
+
+	.volume {
+		display: flex;
+		align-items: center;
+		gap: 0.375rem;
+	}
+
+	.volume-track {
+		--x: calc(var(--p) * (100% - 4px));
+		display: none;
+		width: 6.5rem;
+		height: 2.5rem;
+	}
+
+	.v-active,
+	.v-rest {
+		position: absolute;
+		top: 50%;
+		height: 0.75rem;
+		margin-top: -0.375rem;
+		pointer-events: none;
+	}
+
+	.v-active {
+		left: 0;
+		width: max(0px, calc(var(--x) - 6px));
+		border-radius: 0.375rem 2px 2px 0.375rem;
+		background: rgb(var(--m3-scheme-primary));
+	}
+
+	.v-rest {
+		right: 0;
+		left: min(100%, calc(var(--x) + 10px));
+		border-radius: 2px 0.375rem 0.375rem 2px;
+		background: rgb(var(--m3-scheme-secondary-container));
+	}
+
+	.v-thumb {
+		left: var(--x);
+		height: 1.75rem;
+		margin-top: -0.875rem;
+	}
+
+	.volume-track:hover .v-thumb {
+		height: 2rem;
+		margin-top: -1rem;
+	}
+
+	@media (min-width: 64rem) {
+		.text {
+			display: flex;
+		}
+
+		.volume-track {
+			display: block;
+		}
+	}
+
+	@media (min-width: 80rem) {
+		.volume-track {
+			width: 8rem;
+		}
 	}
 </style>

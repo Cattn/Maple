@@ -78,7 +78,7 @@
 		'bg-surface',
 		embedded
 			? 'border-outline-variant min-h-0 min-w-0 overflow-clip rounded-3xl border'
-			: 'fixed inset-0 bottom-24 z-40 overflow-y-auto'
+			: 'fixed inset-0 bottom-[calc(10rem+env(safe-area-inset-bottom))] z-40 overflow-y-auto'
 	]}
 >
 	<div class="flex h-full flex-col">
