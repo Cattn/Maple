@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Lyrics from './Lyrics.svelte';
 	import LyricsIcon from './LyricsIcon.svelte';
-	import Queue from './Queue.svelte';
+	import QueuePanel from './QueuePanel.svelte';
 	import Artwork from './Artwork.svelte';
 	import WaveSeek from './WaveSeek.svelte';
 	import { hasLyrics } from '$lib/lyrics';
@@ -15,7 +15,7 @@
 		shuffleEnabled
 	} from '$lib/store';
 	import { next, previous, togglePlay, seekTo, toggleShuffle, toggleLoop } from '$lib/player';
-	import { PLAYER_ICONS as ICONS, formatTime, press } from '$lib/playerUi';
+	import { PLAYER_ICONS as ICONS, describeQueueSource, formatTime, press } from '$lib/playerUi';
 	import { page } from '$app/state';
 	import { fly, fade } from 'svelte/transition';
 	import { easeEmphasizedDecel, easeEmphasizedAccel } from 'm3-svelte';
@@ -32,6 +32,9 @@
 	let sheetDragY = $state(0);
 	let sheetDragging = $state(false);
 	let sheetDragStartY = 0;
+	let queueDragY = $state(0);
+	let queueDragging = $state(false);
+	let queueDragStartY: number | null = null;
 
 	let startX = 0;
 	let swiping = $state(false);
@@ -44,25 +47,7 @@
 		duration > 0 && Number.isFinite(duration) ? Math.min(1, Math.max(0, progress / duration)) : 0
 	);
 	const showLyricsButton = $derived(hasLyrics($activeSong));
-	const playingFrom = $derived.by(() => {
-		const { type, label } = $queueState.source;
-		switch (type) {
-			case 'tracks':
-				return { eyebrow: 'Playing from', name: 'My Library' };
-			case 'album':
-				return { eyebrow: 'Playing from album', name: label || $activeSong.album || 'Album' };
-			case 'artist':
-				return { eyebrow: 'Playing from artist', name: label || $activeSong.artist || 'Artist' };
-			case 'playlist':
-				return { eyebrow: 'Playing from playlist', name: label || 'Playlist' };
-			case 'recent':
-				return { eyebrow: 'Playing from', name: label || 'Recently Played' };
-			case 'custom':
-				return label ? { eyebrow: 'Playing from', name: label } : { eyebrow: 'Now playing', name: '' };
-			default:
-				return { eyebrow: 'Now playing', name: '' };
-		}
-	});
+	const playingFrom = $derived(describeQueueSource($queueState.source, $activeSong));
 
 	let lastPathname = page.url.pathname;
 
@@ -136,15 +121,45 @@
 
 	function toggleQueue() {
 		lyricsOpen = false;
-		if (!queueOpen) {
-			expanded = false;
-			sheetDragY = 0;
-			sheetDragging = false;
-			canDismiss = false;
-			queueOpen = true;
-		} else {
-			queueOpen = false;
+		queueDragY = 0;
+		queueDragging = false;
+		queueOpen = !queueOpen;
+	}
+
+	function closeQueue() {
+		queueDragStartY = null;
+		queueOpen = false;
+	}
+
+	function handleQueueDragDown(event: PointerEvent) {
+		const target = event.target as HTMLElement;
+		if (!target.closest('[data-sheet-drag]') || target.closest('button')) return;
+		queueDragStartY = event.clientY;
+	}
+
+	function handleQueueDragMove(event: PointerEvent) {
+		if (queueDragStartY === null) return;
+		const delta = event.clientY - queueDragStartY;
+		if (!queueDragging) {
+			if (delta < 6) return;
+			queueDragging = true;
+			(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
 		}
+		queueDragY = Math.max(0, delta);
+	}
+
+	function handleQueueDragUp(event: PointerEvent) {
+		queueDragStartY = null;
+		if (!queueDragging) return;
+		queueDragging = false;
+		try {
+			(event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId);
+		} catch {}
+		if (queueDragY >= DISMISS_THRESHOLD) {
+			closeQueue();
+			return;
+		}
+		queueDragY = 0;
 	}
 
 	function collapse() {
@@ -184,7 +199,9 @@
 
 <svelte:window
 	onkeydown={(e) => {
-		if (expanded && e.key === 'Escape' && !lyricsOpen) collapse();
+		if (e.key !== 'Escape' || lyricsOpen) return;
+		if (queueOpen) closeQueue();
+		else if (expanded) collapse();
 	}}
 />
 
@@ -203,7 +220,7 @@
 		onclick={collapse}
 	></button>
 	<div
-		class={['sheet', !canDismiss && 'entering', !sheetDragging && 'settle']}
+		class={['sheet', !canDismiss && 'entering', !sheetDragging && 'settle', queueOpen && 'covered']}
 		style:transform={sheetDragY > 0 || sheetDragging ? `translateY(${sheetDragY}px)` : undefined}
 		in:fly={{ y: '100%', duration: 450, easing: easeEmphasizedDecel, opacity: 1 }}
 		out:fly={{ y: '100%', duration: 250, easing: easeEmphasizedAccel, opacity: 1 }}
@@ -397,8 +414,32 @@
 {/if}
 
 {#if lyricsOpen && showLyricsButton}<Lyrics onClose={() => (lyricsOpen = false)} />{/if}
-{#if queueOpen}
-	<Queue onClose={() => (queueOpen = false)} />
+{#if expanded && queueOpen}
+	<button
+		type="button"
+		class="scrim queue-scrim focus-none"
+		aria-label="Close queue"
+		tabindex="-1"
+		style:opacity={queueDragY > 0 ? Math.max(0, 1 - queueDragY / 300) : undefined}
+		transition:fade={{ duration: 300 }}
+		onclick={closeQueue}
+	></button>
+	<div
+		class={['queue-sheet', !queueDragging && 'settle']}
+		style:transform={queueDragY > 0 ? `translateY(${queueDragY}px)` : undefined}
+		in:fly={{ y: '100%', duration: 450, easing: easeEmphasizedDecel, opacity: 1 }}
+		out:fly={{ y: '100%', duration: 250, easing: easeEmphasizedAccel, opacity: 1 }}
+		role="dialog"
+		aria-modal="true"
+		aria-label="Queue"
+		tabindex="-1"
+		onpointerdown={handleQueueDragDown}
+		onpointermove={handleQueueDragMove}
+		onpointerup={handleQueueDragUp}
+		onpointercancel={handleQueueDragUp}
+	>
+		<QueuePanel mobile onClose={closeQueue} />
+	</div>
 {/if}
 
 <style>
@@ -644,6 +685,7 @@
 			rgb(var(--m3-scheme-surface-container-low));
 		color: rgb(var(--m3-scheme-on-surface));
 		box-shadow: 0 -4px 24px rgb(var(--m3-scheme-shadow) / 0.2);
+		transform-origin: top center;
 		user-select: none;
 	}
 
@@ -652,7 +694,31 @@
 	}
 
 	.sheet.settle {
-		transition: transform var(--m3-util-easing-spatial);
+		transition:
+			transform var(--m3-util-easing-spatial),
+			scale var(--m3-util-easing-spatial);
+	}
+
+	.sheet.covered {
+		scale: 0.92;
+	}
+
+	.queue-scrim {
+		z-index: 61;
+		background: rgb(var(--m3-scheme-scrim) / 0.32);
+	}
+
+	.queue-sheet {
+		position: fixed;
+		inset-inline: 0;
+		top: calc(env(safe-area-inset-top, 0px) + 2.25rem);
+		bottom: 0;
+		z-index: 62;
+		display: flex;
+		flex-direction: column;
+		border-radius: 1.75rem 1.75rem 0 0;
+		box-shadow: 0 -4px 24px rgb(var(--m3-scheme-shadow) / 0.24);
+		outline: none;
 	}
 
 	.sheet-head {

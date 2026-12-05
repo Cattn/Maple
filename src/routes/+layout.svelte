@@ -22,7 +22,7 @@
 	import PasskeyPrompt from '$lib/components/PasskeyPrompt.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import Lyrics from '$lib/components/Lyrics.svelte';
-	import Queue from '$lib/components/Queue.svelte';
+	import QueuePanel from '$lib/components/QueuePanel.svelte';
 	import { hasLyrics } from '$lib/lyrics';
 
 	let { children, data } = $props();
@@ -199,11 +199,11 @@
 		</div>
 	</div>
 	<div class="hidden md:contents">
-		{#if queueOpen}
-			<Queue embedded onClose={() => (queueOpen = false)} />
-		{/if}
 		{#if showLyrics}
 			<Lyrics embedded onClose={() => (lyricsOpen = false)} />
+		{/if}
+		{#if queueOpen}
+			<QueuePanel onClose={() => (queueOpen = false)} />
 		{/if}
 	</div>
 </div>
