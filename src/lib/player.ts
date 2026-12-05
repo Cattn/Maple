@@ -469,6 +469,10 @@ export async function startPlayback(
 	await playAtIndex(get(shuffleEnabled) ? 0 : startIndex);
 }
 
+export function playQueueIndex(index: number) {
+	return playAtIndex(index);
+}
+
 export async function next() {
 	const state = get(queueState);
 	if (!state.items.length) return;

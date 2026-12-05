@@ -1,17 +1,9 @@
 <script lang="ts">
-	import ExternalLyrics from './ExternalLyrics.svelte';
-	import UserSettings from '$lib/preferences/usersettings';
 	import type { Song } from '$lib/types';
-	import { playlists } from '$lib/global.svelte';
-	import { OPFS } from '$lib/opfs';
-	import { refreshLibrary } from '$lib/global.svelte';
-	import { goto } from '$app/navigation';
 	import Artwork from './Artwork.svelte';
+	import TrackMenu from './TrackMenu.svelte';
 	import { startPlayback } from '$lib/player';
-	import { recentlyPlayedManager, type QueueSource } from '$lib/store';
-	import { confirmDialog } from '$lib/confirm.svelte';
-
-	const CONTEXT_MENU_EVENT = 'track-context-menu-open';
+	import type { QueueSource } from '$lib/store';
 
 	let {
 		track,
@@ -45,25 +37,8 @@
 		playbackSource?: { type?: QueueSource; id?: string; label?: string };
 	} = $props();
 
-	let showMenu = $state(false);
-	let showPlaylistSubmenu = $state(false);
-	let content: HTMLDivElement | undefined = $state(undefined);
 	let menuPosition = $state<{ top: number; left: number } | null>(null);
-	let hideSubmenuTimeout: number | null = null;
 	let longPressTimeout: number | null = null;
-
-	function portalToBody(node: HTMLElement) {
-		if (typeof document !== 'undefined' && node.parentNode !== document.body) {
-			document.body.appendChild(node);
-		}
-		return {
-			destroy() {
-				if (typeof document !== 'undefined' && node.parentNode === document.body) {
-					document.body.removeChild(node);
-				}
-			}
-		};
-	}
 
 	function onRowClick() {
 		if (!track) return;
@@ -83,15 +58,6 @@
 		);
 		const top = rect.bottom + verticalOffset;
 		menuPosition = { top, left };
-
-		window.dispatchEvent(new CustomEvent(CONTEXT_MENU_EVENT, { detail: content }));
-
-		showPlaylistSubmenu = false;
-		if (hideSubmenuTimeout) {
-			clearTimeout(hideSubmenuTimeout);
-			hideSubmenuTimeout = null;
-		}
-		showMenu = true;
 	}
 
 	function onOpenMenu(e: MouseEvent) {
@@ -117,116 +83,6 @@
 		}
 	}
 
-	function onPageClick(e: MouseEvent) {
-		if (!content) return;
-		const rect = content.getBoundingClientRect();
-		const isOutside =
-			e.clientX < rect.left ||
-			e.clientX > rect.right ||
-			e.clientY < rect.top ||
-			e.clientY > rect.bottom;
-		if (isOutside) {
-			showMenu = false;
-			showPlaylistSubmenu = false;
-			if (hideSubmenuTimeout) {
-				clearTimeout(hideSubmenuTimeout);
-				hideSubmenuTimeout = null;
-			}
-		}
-	}
-
-	function closeMenu() {
-		showMenu = false;
-		showPlaylistSubmenu = false;
-		if (hideSubmenuTimeout) {
-			clearTimeout(hideSubmenuTimeout);
-			hideSubmenuTimeout = null;
-		}
-	}
-
-	async function handleDelete() {
-		closeMenu();
-		if (!track) return;
-		const confirmed = await confirmDialog({
-			headline: 'Delete track?',
-			message: `"${track.title}" will be permanently deleted from this device.`
-		});
-		if (!confirmed) return;
-		await OPFS.track().delete(track);
-		recentlyPlayedManager.remove(track.id);
-		await refreshLibrary();
-		onDelete?.();
-	}
-
-	function handleRemove() {
-		if (onRemove) {
-			onRemove();
-		}
-		closeMenu();
-	}
-
-	function handleAddToPlaylist(playlist?: any) {
-		showMenu = false;
-		showPlaylistSubmenu = false;
-		if (hideSubmenuTimeout) {
-			clearTimeout(hideSubmenuTimeout);
-			hideSubmenuTimeout = null;
-		}
-
-		if (!track) return;
-		if (playlist === 'new') {
-			goto(`/playlists/create?addTrack=${track.id}`);
-			return;
-		}
-		if (playlist && typeof playlist === 'object') {
-			OPFS.track()
-				.addToPlaylist(track, playlist)
-				.then(() => refreshLibrary());
-		}
-	}
-
-	function handlePlaylistHover() {
-		if (hideSubmenuTimeout) {
-			clearTimeout(hideSubmenuTimeout);
-			hideSubmenuTimeout = null;
-		}
-		showPlaylistSubmenu = true;
-	}
-
-	function handlePlaylistLeave() {
-		hideSubmenuTimeout = setTimeout(() => {
-			showPlaylistSubmenu = false;
-			hideSubmenuTimeout = null;
-		}, 300);
-	}
-
-	function handleOtherMenuOpen(e: CustomEvent) {
-		if (e.detail !== content) {
-			showMenu = false;
-			showPlaylistSubmenu = false;
-			if (hideSubmenuTimeout) {
-				clearTimeout(hideSubmenuTimeout);
-				hideSubmenuTimeout = null;
-			}
-		}
-	}
-
-	if (typeof window !== 'undefined') {
-		window.addEventListener(CONTEXT_MENU_EVENT, handleOtherMenuOpen as EventListener);
-	}
-
-	$effect(() => {
-		return () => {
-			if (typeof window !== 'undefined') {
-				window.removeEventListener(CONTEXT_MENU_EVENT, handleOtherMenuOpen as EventListener);
-			}
-			if (hideSubmenuTimeout) {
-				clearTimeout(hideSubmenuTimeout);
-				hideSubmenuTimeout = null;
-			}
-		};
-	});
-
 	function formatDuration(seconds: number): string {
 		const mins = Math.floor(seconds / 60);
 		const secs = Math.floor(seconds % 60);
@@ -234,15 +90,13 @@
 	}
 </script>
 
-<svelte:window onclick={onPageClick} />
-
 <div class="relative" oncontextmenu={(e) => e.preventDefault()} role="presentation">
 	{#if showDropIndicator}
 		<div class="bg-primary/70 absolute top-0 right-0 left-0 h-0.5"></div>
 	{/if}
 	<div
 		class="group hover:bg-surface-container-high/50 flex cursor-pointer items-center justify-between px-4 py-3 transition-colors duration-150 select-none"
-		class:pointer-events-none={showMenu}
+		class:pointer-events-none={!!menuPosition}
 		onclick={onRowClick}
 		role="button"
 		tabindex="0"
@@ -298,99 +152,14 @@
 		</div>
 	</div>
 
-	{#if showMenu}
-		<div
-			bind:this={content}
-			use:portalToBody
-			class="fixed opacity-100"
-			style="z-index: 3000;"
-			style:top={`${menuPosition?.top ?? 0}px`}
-			style:left={`${menuPosition?.left ?? 0}px`}
-		>
-			<div class="bg-surface border-outline min-w-48 rounded-xl border py-2 shadow-2xl">
-				<div class="relative">
-					<button
-						onmouseenter={handlePlaylistHover}
-						onmouseleave={handlePlaylistLeave}
-						class="text-on-surface hover:bg-surface-container-high flex w-full items-center justify-between px-4 py-3 text-left transition-colors duration-150"
-					>
-						<div class="flex items-center">
-							<svg
-								class="mr-3 flex-shrink-0"
-								xmlns="http://www.w3.org/2000/svg"
-								width="20"
-								height="20"
-								viewBox="0 0 24 24"
-								><path
-									fill="currentColor"
-									d="M11 17h2v-4h4v-2h-4V7h-2v4H7v2h4zm1 5q-2.075 0-3.9-.788t-3.175-2.137T2.788 15.9T2 12t.788-3.9t2.137-3.175T8.1 2.788T12 2t3.9.788t3.175 2.137T21.213 8.1T22 12t-.788 3.9t-2.137 3.175t-3.175 2.138T12 22m0-2q3.35 0 5.675-2.325T20 12t-2.325-5.675T12 4T6.325 6.325T4 12t2.325 5.675T12 20m0-8"
-								/></svg
-							>
-							<span class="text-sm font-medium">Add to Playlist</span>
-						</div>
-						<svg
-							class="h-4 w-4 transform transition-transform duration-200 {showPlaylistSubmenu
-								? 'rotate-90'
-								: ''}"
-							xmlns="http://www.w3.org/2000/svg"
-							viewBox="0 0 24 24"
-							><path fill="currentColor" d="M8.59 16.58L13.17 12L8.59 7.41L10 6l6 6l-6 6z" /></svg
-						>
-					</button>
-
-					{#if showPlaylistSubmenu}
-						<div
-							role="menu"
-							tabindex="-1"
-							onmouseenter={handlePlaylistHover}
-							onmouseleave={handlePlaylistLeave}
-							class="bg-surface border-outline absolute top-0 mr-1 min-w-40 rounded-xl border py-2 shadow-2xl"
-							style:right={'100%'}
-							style="z-index: 2100;"
-						>
-							{#each playlists() as p}
-								<button
-									onclick={() => handleAddToPlaylist(p)}
-									class="text-on-surface hover:bg-surface-container-high w-full px-4 py-2 text-left text-sm transition-colors duration-150"
-								>
-									{p.name}
-								</button>
-							{/each}
-							<hr class="border-outline-variant my-2" />
-							<button
-								onclick={() => handleAddToPlaylist('new')}
-								class="text-on-surface hover:bg-surface-container-high flex w-full items-center px-4 py-2 text-left text-sm transition-colors duration-150"
-							>
-								<svg class="mr-2 h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
-									><path fill="currentColor" d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z" /></svg
-								>
-								Create New Playlist
-							</button>
-						</div>
-					{/if}
-				</div>
-				{#if track && UserSettings.preferences.addExternalLyrics}
-					<ExternalLyrics {track} onDone={() => (showMenu = false)} />
-				{/if}
-				<button
-					onclick={onRemove ? handleRemove : handleDelete}
-					class="text-on-surface hover:bg-surface-container-high flex w-full items-center px-4 py-3 text-left transition-colors duration-150"
-				>
-					<svg
-						class="mr-3 flex-shrink-0"
-						xmlns="http://www.w3.org/2000/svg"
-						width="20"
-						height="20"
-						viewBox="0 0 24 24"
-						><path
-							fill="currentColor"
-							d="M7 21q-.825 0-1.412-.587T5 19V6H4V4h5V3h6v1h5v2h-1v13q0 .825-.587 1.413T17 21zM17 6H7v13h10zM9 17h2V8H9zm4 0h2V8h-2zM7 6v13z"
-						/></svg
-					>
-					<span class="text-sm font-medium">{onRemove ? 'Remove' : 'Delete'}</span>
-				</button>
-			</div>
-		</div>
+	{#if menuPosition}
+		<TrackMenu
+			{track}
+			position={menuPosition}
+			onClose={() => (menuPosition = null)}
+			{onRemove}
+			{onDelete}
+		/>
 	{/if}
 </div>
 
