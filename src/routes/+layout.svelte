@@ -21,7 +21,7 @@
 	import LibraryImportSheet from '$lib/components/LibraryImportSheet.svelte';
 	import PasskeyPrompt from '$lib/components/PasskeyPrompt.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
-	import Lyrics from '$lib/components/Lyrics.svelte';
+	import LyricsPanel from '$lib/components/LyricsPanel.svelte';
 	import QueuePanel from '$lib/components/QueuePanel.svelte';
 	import { hasLyrics } from '$lib/lyrics';
 
@@ -200,7 +200,7 @@
 	</div>
 	<div class="hidden md:contents">
 		{#if showLyrics}
-			<Lyrics embedded onClose={() => (lyricsOpen = false)} />
+			<LyricsPanel onClose={() => (lyricsOpen = false)} />
 		{/if}
 		{#if queueOpen}
 			<QueuePanel onClose={() => (queueOpen = false)} />

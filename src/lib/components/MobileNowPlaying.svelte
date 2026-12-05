@@ -1,7 +1,7 @@
 <script lang="ts">
-	import Lyrics from './Lyrics.svelte';
 	import LyricsIcon from './LyricsIcon.svelte';
 	import QueuePanel from './QueuePanel.svelte';
+	import LyricsPanel from './LyricsPanel.svelte';
 	import Artwork from './Artwork.svelte';
 	import WaveSeek from './WaveSeek.svelte';
 	import { hasLyrics } from '$lib/lyrics';
@@ -32,9 +32,9 @@
 	let sheetDragY = $state(0);
 	let sheetDragging = $state(false);
 	let sheetDragStartY = 0;
-	let queueDragY = $state(0);
-	let queueDragging = $state(false);
-	let queueDragStartY: number | null = null;
+	let stackDragY = $state(0);
+	let stackDragging = $state(false);
+	let stackDragStartY: number | null = null;
 
 	let startX = 0;
 	let swiping = $state(false);
@@ -47,6 +47,7 @@
 		duration > 0 && Number.isFinite(duration) ? Math.min(1, Math.max(0, progress / duration)) : 0
 	);
 	const showLyricsButton = $derived(hasLyrics($activeSong));
+	const stackOpen = $derived(queueOpen || (lyricsOpen && showLyricsButton));
 	const playingFrom = $derived(describeQueueSource($queueState.source, $activeSong));
 
 	let lastPathname = page.url.pathname;
@@ -110,56 +111,60 @@
 
 	function expand() {
 		queueOpen = false;
+		lyricsOpen = false;
 		canDismiss = false;
 		expanded = true;
 	}
 
 	function toggleLyrics() {
-		lyricsOpen = !lyricsOpen;
 		queueOpen = false;
+		stackDragY = 0;
+		stackDragging = false;
+		lyricsOpen = !lyricsOpen;
 	}
 
 	function toggleQueue() {
 		lyricsOpen = false;
-		queueDragY = 0;
-		queueDragging = false;
+		stackDragY = 0;
+		stackDragging = false;
 		queueOpen = !queueOpen;
 	}
 
-	function closeQueue() {
-		queueDragStartY = null;
+	function closeStack() {
+		stackDragStartY = null;
 		queueOpen = false;
+		lyricsOpen = false;
 	}
 
-	function handleQueueDragDown(event: PointerEvent) {
+	function handleStackDragDown(event: PointerEvent) {
 		const target = event.target as HTMLElement;
 		if (!target.closest('[data-sheet-drag]') || target.closest('button')) return;
-		queueDragStartY = event.clientY;
+		stackDragStartY = event.clientY;
 	}
 
-	function handleQueueDragMove(event: PointerEvent) {
-		if (queueDragStartY === null) return;
-		const delta = event.clientY - queueDragStartY;
-		if (!queueDragging) {
+	function handleStackDragMove(event: PointerEvent) {
+		if (stackDragStartY === null) return;
+		const delta = event.clientY - stackDragStartY;
+		if (!stackDragging) {
 			if (delta < 6) return;
-			queueDragging = true;
+			stackDragging = true;
 			(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
 		}
-		queueDragY = Math.max(0, delta);
+		stackDragY = Math.max(0, delta);
 	}
 
-	function handleQueueDragUp(event: PointerEvent) {
-		queueDragStartY = null;
-		if (!queueDragging) return;
-		queueDragging = false;
+	function handleStackDragUp(event: PointerEvent) {
+		stackDragStartY = null;
+		if (!stackDragging) return;
+		stackDragging = false;
 		try {
 			(event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId);
 		} catch {}
-		if (queueDragY >= DISMISS_THRESHOLD) {
-			closeQueue();
+		if (stackDragY >= DISMISS_THRESHOLD) {
+			closeStack();
 			return;
 		}
-		queueDragY = 0;
+		stackDragY = 0;
 	}
 
 	function collapse() {
@@ -200,7 +205,7 @@
 <svelte:window
 	onkeydown={(e) => {
 		if (e.key !== 'Escape' || lyricsOpen) return;
-		if (queueOpen) closeQueue();
+		if (stackOpen) closeStack();
 		else if (expanded) collapse();
 	}}
 />
@@ -220,7 +225,7 @@
 		onclick={collapse}
 	></button>
 	<div
-		class={['sheet', !canDismiss && 'entering', !sheetDragging && 'settle', queueOpen && 'covered']}
+		class={['sheet', !canDismiss && 'entering', !sheetDragging && 'settle', stackOpen && 'covered']}
 		style:transform={sheetDragY > 0 || sheetDragging ? `translateY(${sheetDragY}px)` : undefined}
 		in:fly={{ y: '100%', duration: 450, easing: easeEmphasizedDecel, opacity: 1 }}
 		out:fly={{ y: '100%', duration: 250, easing: easeEmphasizedAccel, opacity: 1 }}
@@ -413,32 +418,35 @@
 	</div>
 {/if}
 
-{#if lyricsOpen && showLyricsButton}<Lyrics onClose={() => (lyricsOpen = false)} />{/if}
-{#if expanded && queueOpen}
+{#if expanded && stackOpen}
 	<button
 		type="button"
-		class="scrim queue-scrim focus-none"
-		aria-label="Close queue"
+		class="scrim stack-scrim focus-none"
+		aria-label={queueOpen ? 'Close queue' : 'Close lyrics'}
 		tabindex="-1"
-		style:opacity={queueDragY > 0 ? Math.max(0, 1 - queueDragY / 300) : undefined}
+		style:opacity={stackDragY > 0 ? Math.max(0, 1 - stackDragY / 300) : undefined}
 		transition:fade={{ duration: 300 }}
-		onclick={closeQueue}
+		onclick={closeStack}
 	></button>
 	<div
-		class={['queue-sheet', !queueDragging && 'settle']}
-		style:transform={queueDragY > 0 ? `translateY(${queueDragY}px)` : undefined}
+		class={['stack-sheet', !stackDragging && 'settle']}
+		style:transform={stackDragY > 0 ? `translateY(${stackDragY}px)` : undefined}
 		in:fly={{ y: '100%', duration: 450, easing: easeEmphasizedDecel, opacity: 1 }}
 		out:fly={{ y: '100%', duration: 250, easing: easeEmphasizedAccel, opacity: 1 }}
 		role="dialog"
 		aria-modal="true"
-		aria-label="Queue"
+		aria-label={queueOpen ? 'Queue' : 'Lyrics'}
 		tabindex="-1"
-		onpointerdown={handleQueueDragDown}
-		onpointermove={handleQueueDragMove}
-		onpointerup={handleQueueDragUp}
-		onpointercancel={handleQueueDragUp}
+		onpointerdown={handleStackDragDown}
+		onpointermove={handleStackDragMove}
+		onpointerup={handleStackDragUp}
+		onpointercancel={handleStackDragUp}
 	>
-		<QueuePanel mobile onClose={closeQueue} />
+		{#if queueOpen}
+			<QueuePanel mobile onClose={closeStack} />
+		{:else}
+			<LyricsPanel mobile onClose={closeStack} />
+		{/if}
 	</div>
 {/if}
 
@@ -703,12 +711,12 @@
 		scale: 0.92;
 	}
 
-	.queue-scrim {
+	.stack-scrim {
 		z-index: 61;
 		background: rgb(var(--m3-scheme-scrim) / 0.32);
 	}
 
-	.queue-sheet {
+	.stack-sheet {
 		position: fixed;
 		inset-inline: 0;
 		top: calc(env(safe-area-inset-top, 0px) + 2.25rem);
