@@ -30,7 +30,7 @@
 					and watch it be organized into albums, artists, playlists, and more! Start by uploading
 					your music library
 					<a href="/" class="text-class text-primary" onclick={() => createLibrary()}>here!</a>
-					or from Extra → Upload music on mobile.
+					or from More → Upload music on mobile.
 				</p>
 			</div>
 		</Card>
