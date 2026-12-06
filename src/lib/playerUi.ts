@@ -1,0 +1,94 @@
+import type { QueueSnapshot } from '$lib/store';
+
+export const PLAYER_ICONS = {
+	shuffle:
+		'M14 20v-2h2.6l-3.175-3.175L14.85 13.4L18 16.55V14h2v6zm-8.6 0L4 18.6L16.6 6H14V4h6v6h-2V7.4zm3.775-9.425L4 5.4L5.4 4l5.175 5.175z',
+	previous: 'M6 18V6h2v12zm3.5-6L18 6v12z',
+	next: 'M16 18V6h2v12zM6 18V6l8.5 6z',
+	play: 'M8 19V5l11 7z',
+	pause: 'M14 19V5h4v14zm-8 0V5h4v14z',
+	repeat:
+		'M7 22l-4-4l4-4l1.4 1.45L6.85 17H17v-4h2v6H6.85l1.55 1.55zM5 11V5h12.15L15.6 3.45L17 2l4 4l-4 4l-1.4-1.45L17.15 7H7v4z',
+	queue:
+		'M16 20q-1.25 0-2.125-.875T13 17t.875-2.125T16 14q.275 0 .525.038T17 14.2V7q0-.425.288-.712T18 6h3q.425 0 .713.288T22 7t-.288.713T21 8h-2v9q0 1.25-.875 2.125T16 20M4 16q-.425 0-.712-.288T3 15t.288-.712T4 14h6q.425 0 .713.288T11 15t-.288.713T10 16zm0-4q-.425 0-.712-.288T3 11t.288-.712T4 10h10q.425 0 .713.288T15 11t-.288.713T14 12zm0-4q-.425 0-.712-.288T3 7t.288-.712T4 6h10q.425 0 .713.288T15 7t-.288.713T14 8z',
+	chevronDown: 'M12 15.4l-6-6L7.4 8l4.6 4.6L16.6 8L18 9.4z',
+	volumeOff:
+		'M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63m2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71M4.27 3L3 4.27L7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a9 9 0 0 0 3.69-1.81L19.73 21L21 19.73l-9-9zM12 4L9.91 6.09L12 8.18z',
+	volumeDown: 'M18.5 12A4.5 4.5 0 0 0 16 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02M5 9v6h4l5 5V4L9 9z',
+	volumeUp:
+		'M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02M14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77'
+};
+
+export function formatTime(seconds: number) {
+	if (!Number.isFinite(seconds)) return '0:00';
+	const mins = Math.floor(seconds / 60);
+	const secs = Math.floor(seconds % 60)
+		.toString()
+		.padStart(2, '0');
+	return `${mins}:${secs}`;
+}
+
+const MIN_PRESS = 320;
+
+export function press(node: HTMLElement) {
+	let downAt = 0;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const down = () => {
+		clearTimeout(timer);
+		downAt = performance.now();
+		node.dataset.pressed = '';
+	};
+	const up = () => {
+		if (!('pressed' in node.dataset)) return;
+		clearTimeout(timer);
+		timer = setTimeout(
+			() => delete node.dataset.pressed,
+			Math.max(0, MIN_PRESS - (performance.now() - downAt))
+		);
+	};
+	const click = (event: MouseEvent) => {
+		if (event.detail !== 0) return;
+		down();
+		up();
+	};
+	node.addEventListener('pointerdown', down);
+	node.addEventListener('pointerup', up);
+	node.addEventListener('pointerleave', up);
+	node.addEventListener('pointercancel', up);
+	node.addEventListener('click', click);
+	return {
+		destroy() {
+			clearTimeout(timer);
+			node.removeEventListener('pointerdown', down);
+			node.removeEventListener('pointerup', up);
+			node.removeEventListener('pointerleave', up);
+			node.removeEventListener('pointercancel', up);
+			node.removeEventListener('click', click);
+		}
+	};
+}
+
+export function describeQueueSource(
+	source: QueueSnapshot['source'],
+	song?: { album?: string; artist?: string }
+) {
+	const { type, label } = source;
+	switch (type) {
+		case 'tracks':
+			return { eyebrow: 'Playing from', name: 'My Library' };
+		case 'album':
+			return { eyebrow: 'Playing from album', name: label || song?.album || 'Album' };
+		case 'artist':
+			return { eyebrow: 'Playing from artist', name: label || song?.artist || 'Artist' };
+		case 'playlist':
+			return { eyebrow: 'Playing from playlist', name: label || 'Playlist' };
+		case 'recent':
+			return { eyebrow: 'Playing from', name: label || 'Recently Played' };
+		case 'custom':
+			return label
+				? { eyebrow: 'Playing from', name: label }
+				: { eyebrow: 'Now playing', name: '' };
+		default:
+			return { eyebrow: 'Now playing', name: '' };
+	}
+}

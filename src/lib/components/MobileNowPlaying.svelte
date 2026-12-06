@@ -1,45 +1,54 @@
 <script lang="ts">
-	import Lyrics from './Lyrics.svelte';
 	import LyricsIcon from './LyricsIcon.svelte';
+	import QueuePanel from './QueuePanel.svelte';
+	import LyricsPanel from './LyricsPanel.svelte';
+	import Artwork from './Artwork.svelte';
+	import WaveSeek from './WaveSeek.svelte';
 	import { hasLyrics } from '$lib/lyrics';
-	let lyricsOpen = $state(false);
-	import { Button } from 'm3-svelte';
 	import {
 		activeSong,
 		audioPlayer,
 		curTime,
 		currentDuration,
 		loopEnabled,
+		queueState,
 		shuffleEnabled
 	} from '$lib/store';
 	import { next, previous, togglePlay, seekTo, toggleShuffle, toggleLoop } from '$lib/player';
-	import Artwork from './Artwork.svelte';
-	import { browser } from '$app/environment';
+	import { PLAYER_ICONS as ICONS, describeQueueSource, formatTime, press } from '$lib/playerUi';
 	import { page } from '$app/state';
 	import { fly, fade } from 'svelte/transition';
-	import { cubicOut } from 'svelte/easing';
-	import Queue from './Queue.svelte';
+	import { easeEmphasizedDecel, easeEmphasizedAccel } from 'm3-svelte';
 
-	let progress = $state(0);
-	let duration = $state(0);
-	let paused = $state(true);
-	let fillPercent = $state(0);
-	let trackEl = $state(null as HTMLDivElement | null);
-	let dragging = $state(false);
+	const SWIPE_THRESHOLD = 50;
+	const DISMISS_THRESHOLD = 120;
+	const RING_RADIUS = 21;
+	const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
+
+	let lyricsOpen = $state(false);
 	let queueOpen = $state(false);
 	let expanded = $state(false);
 	let canDismiss = $state(false);
 	let sheetDragY = $state(0);
 	let sheetDragging = $state(false);
 	let sheetDragStartY = 0;
+	let stackDragY = $state(0);
+	let stackDragging = $state(false);
+	let stackDragStartY: number | null = null;
 
-	let startX = $state(0);
-	let currentX = $state(0);
+	let startX = 0;
 	let swiping = $state(false);
 	let swipeOffset = $state(0);
-	const SWIPE_THRESHOLD = 50;
-	const DISMISS_THRESHOLD = 120;
 
+	const progress = $derived($curTime ?? 0);
+	const duration = $derived($currentDuration ?? 0);
+	const paused = $derived(!$audioPlayer.playing);
+	const fraction = $derived(
+		duration > 0 && Number.isFinite(duration) ? Math.min(1, Math.max(0, progress / duration)) : 0
+	);
+	const showLyricsButton = $derived(hasLyrics($activeSong));
+	const stackOpen = $derived(queueOpen || (lyricsOpen && showLyricsButton));
+	const playingFrom = $derived(describeQueueSource($queueState.source, $activeSong));
 
 	let lastPathname = page.url.pathname;
 
@@ -55,93 +64,29 @@
 		sheetDragging = false;
 	});
 
-	$effect(() => {
-		progress = $curTime ?? 0;
-	});
-
-	$effect(() => {
-		duration = $currentDuration ?? 0;
-	});
-
-	$effect(() => {
-		paused = !$audioPlayer.playing;
-	});
-
-	$effect(() => {
-		fillPercent = duration > 0 ? Math.min(100, Math.max(0, (progress / duration) * 100)) : 0;
-	});
-
-	function formatTime(seconds: number) {
-		if (!Number.isFinite(seconds)) return '0:00';
-		const mins = Math.floor(seconds / 60);
-		const secs = Math.floor(seconds % 60)
-			.toString()
-			.padStart(2, '0');
-		return `${mins}:${secs}`;
-	}
-
-	function updateFromPointer(event: PointerEvent) {
-		if (!trackEl || duration <= 0) return;
-		const rect = trackEl.getBoundingClientRect();
-		const x = Math.min(Math.max(event.clientX - rect.left, 0), rect.width);
-		const pct = rect.width ? x / rect.width : 0;
-		const newTime = pct * duration;
-		progress = newTime;
-		seekTo(newTime);
-	}
-
-	function handleSeekPointerDown(event: PointerEvent) {
-		event.stopPropagation();
-		if (!trackEl) return;
-		dragging = true;
-		trackEl.setPointerCapture(event.pointerId);
-		updateFromPointer(event);
-	}
-
-	function handleSeekPointerMove(event: PointerEvent) {
-		if (!dragging) return;
-		event.stopPropagation();
-		updateFromPointer(event);
-	}
-
-	function handleSeekPointerUp(event: PointerEvent) {
-		event.stopPropagation();
-		if (!trackEl) return;
-		updateFromPointer(event);
-		try {
-			trackEl.releasePointerCapture(event.pointerId);
-		} catch {}
-		dragging = false;
-	}
-
 	function handlePointerDown(event: PointerEvent) {
 		startX = event.clientX;
-		currentX = event.clientX;
+		swipeOffset = 0;
 		swiping = true;
 		(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
 	}
 
 	function handlePointerMove(event: PointerEvent) {
 		if (!swiping) return;
-		currentX = event.clientX;
-		swipeOffset = currentX - startX;
+		swipeOffset = event.clientX - startX;
 	}
 
 	function handlePointerUp(event: PointerEvent) {
 		if (!swiping) return;
-
-		const delta = currentX - startX;
-
+		const delta = swipeOffset;
 		if (delta < -SWIPE_THRESHOLD) {
 			next();
 		} else if (delta > SWIPE_THRESHOLD) {
 			previous();
-		} else {
-			queueOpen = false;
-			canDismiss = false;
-			expanded = true;
+		} else if (event.type === 'pointerup') {
+			swallowNextClick();
+			expand();
 		}
-
 		swiping = false;
 		swipeOffset = 0;
 		try {
@@ -149,22 +94,77 @@
 		} catch {}
 	}
 
-	function toggleLyrics() {
-		lyricsOpen = !lyricsOpen;
+	function swallowNextClick() {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const cleanup = () => {
+			clearTimeout(timer);
+			window.removeEventListener('click', stop, true);
+		};
+		const stop = (event: Event) => {
+			event.stopPropagation();
+			event.preventDefault();
+			cleanup();
+		};
+		window.addEventListener('click', stop, true);
+		timer = setTimeout(cleanup, 500);
+	}
+
+	function expand() {
 		queueOpen = false;
+		lyricsOpen = false;
+		canDismiss = false;
+		expanded = true;
+	}
+
+	function toggleLyrics() {
+		queueOpen = false;
+		stackDragY = 0;
+		stackDragging = false;
+		lyricsOpen = !lyricsOpen;
 	}
 
 	function toggleQueue() {
 		lyricsOpen = false;
-		if (!queueOpen) {
-			expanded = false;
-			sheetDragY = 0;
-			sheetDragging = false;
-			canDismiss = false;
-			queueOpen = true;
-		} else {
-			queueOpen = false;
+		stackDragY = 0;
+		stackDragging = false;
+		queueOpen = !queueOpen;
+	}
+
+	function closeStack() {
+		stackDragStartY = null;
+		queueOpen = false;
+		lyricsOpen = false;
+	}
+
+	function handleStackDragDown(event: PointerEvent) {
+		const target = event.target as HTMLElement;
+		if (!target.closest('[data-sheet-drag]') || target.closest('button')) return;
+		stackDragStartY = event.clientY;
+	}
+
+	function handleStackDragMove(event: PointerEvent) {
+		if (stackDragStartY === null) return;
+		const delta = event.clientY - stackDragStartY;
+		if (!stackDragging) {
+			if (delta < 6) return;
+			stackDragging = true;
+			(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
 		}
+		stackDragY = Math.max(0, delta);
+	}
+
+	function handleStackDragUp(event: PointerEvent) {
+		stackDragStartY = null;
+		if (!stackDragging) return;
+		stackDragging = false;
+		try {
+			(event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId);
+		} catch {}
+		if (stackDragY >= DISMISS_THRESHOLD) {
+			closeStack();
+			return;
+		}
+		stackDragY = 0;
 	}
 
 	function collapse() {
@@ -172,10 +172,6 @@
 		sheetDragY = 0;
 		sheetDragging = false;
 		expanded = false;
-	}
-
-	function onSheetIntroEnd() {
-		canDismiss = true;
 	}
 
 	function handleSheetDragDown(event: PointerEvent) {
@@ -197,8 +193,8 @@
 		try {
 			(event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId);
 		} catch {}
-
 		if (sheetDragY >= DISMISS_THRESHOLD || sheetDragY < 8) {
+			swallowNextClick();
 			collapse();
 			return;
 		}
@@ -206,257 +202,831 @@
 	}
 </script>
 
-{#snippet lyricsButton()}
-	{#if hasLyrics($activeSong)}
-		<div class="lyrics-btn">
-			<Button
-				iconType="full"
-				square
-				variant={lyricsOpen ? 'filled' : 'tonal'}
-				aria-label="Lyrics"
-				aria-pressed={lyricsOpen}
-				onclick={toggleLyrics}
-			>
-				<LyricsIcon />
-			</Button>
-		</div>
-	{/if}
+<svelte:window
+	onkeydown={(e) => {
+		if (e.key !== 'Escape' || lyricsOpen) return;
+		if (stackOpen) closeStack();
+		else if (expanded) collapse();
+	}}
+/>
+
+{#snippet icon(d: string)}
+	<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" {d} /></svg>
 {/snippet}
 
 {#if expanded}
+	<button
+		type="button"
+		class="scrim focus-none"
+		aria-label="Close player"
+		tabindex="-1"
+		style:opacity={sheetDragY > 0 ? Math.max(0, 1 - sheetDragY / 300) : undefined}
+		transition:fade={{ duration: 300 }}
+		onclick={collapse}
+	></button>
 	<div
-		class="fixed inset-0 z-60 bg-black/40"
-		style={sheetDragY > 0 ? `opacity: ${Math.max(0, 1 - sheetDragY / 300)}` : undefined}
-		transition:fade={{ duration: 300, easing: cubicOut }}
-		onpointerdown={collapse}
-		role="presentation"
-	></div>
-	<div
-		class={[
-			'bg-surface fixed inset-x-0 top-8 bottom-0 z-60 flex flex-col rounded-t-3xl px-6 pt-1 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-xl select-none',
-			!canDismiss && 'pointer-events-none',
-			!sheetDragging && 'transition-transform duration-200 ease-out'
-		]}
-		style={sheetDragY > 0 || sheetDragging ? `transform: translateY(${sheetDragY}px)` : undefined}
-		transition:fly={{ y: '100%', duration: 300, easing: cubicOut }}
-		onintroend={onSheetIntroEnd}
+		class={['sheet', !canDismiss && 'entering', !sheetDragging && 'settle', stackOpen && 'covered']}
+		style:transform={sheetDragY > 0 || sheetDragging ? `translateY(${sheetDragY}px)` : undefined}
+		in:fly={{ y: '100%', duration: 450, easing: easeEmphasizedDecel, opacity: 1 }}
+		out:fly={{ y: '100%', duration: 250, easing: easeEmphasizedAccel, opacity: 1 }}
+		onintroend={() => (canDismiss = true)}
 		role="dialog"
 		aria-modal="true"
 		aria-label="Now playing"
 	>
 		<div
-			class="flex w-full cursor-grab touch-none items-center justify-center py-3 active:cursor-grabbing"
-			role="button"
-			tabindex="0"
-			aria-label="Drag down to close"
+			class="sheet-head"
+			role="presentation"
 			onpointerdown={handleSheetDragDown}
 			onpointermove={handleSheetDragMove}
 			onpointerup={handleSheetDragUp}
 			onpointercancel={handleSheetDragUp}
-			onkeydown={(e) => {
-				if (e.key === 'Enter' || e.key === ' ') {
-					e.preventDefault();
-					collapse();
-				}
-			}}
 		>
-			<span class="block h-1.5 w-12 rounded-full bg-white shadow ring-1 ring-black/10"></span>
+			<span class="handle" aria-hidden="true"></span>
+			<div class="head-row">
+				<button
+					type="button"
+					use:press
+					class="icon-btn focus-none"
+					aria-label="Close player"
+					onclick={collapse}
+				>
+					{@render icon(ICONS.chevronDown)}
+				</button>
+				<div class="head-text">
+					<span class="eyebrow">{playingFrom.eyebrow}</span>
+					{#if playingFrom.name}
+						<span class="source">{playingFrom.name}</span>
+					{/if}
+				</div>
+				<span class="icon-btn-spacer" aria-hidden="true"></span>
+			</div>
 		</div>
 
-		<div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-6">
-			<Artwork
-				path={$activeSong?.image}
-				label={$activeSong?.album || $activeSong?.title || ''}
-				alt={$activeSong.title || 'Song Art'}
-				lazy={false}
-				class="aspect-square w-full max-w-sm rounded-2xl shadow-lg"
-			/>
-			<div class="w-full max-w-sm text-center">
-				<p class="text-primary truncate text-2xl font-bold">{$activeSong.title || 'Song Name'}</p>
-				<p class="text-on-surface-variant truncate text-base font-medium">
-					{$activeSong.artist || 'Artist Name'}
-				</p>
+		<div class="art-area">
+			<div class={['big-art', paused && 'paused']}>
+				<Artwork
+					path={$activeSong?.image}
+					label={$activeSong?.album || $activeSong?.title || ''}
+					alt={$activeSong.title || 'Song Art'}
+					lazy={false}
+					class="big-art-img"
+				/>
 			</div>
 		</div>
 
-		<div class="mx-auto w-full max-w-sm pb-4">
-			<div class="grid grid-cols-[auto_1fr_auto] items-center gap-2">
-				<span class="text-on-surface-variant text-[10px]">{formatTime(progress)}</span>
-				<div
-					class="relative h-3 w-full touch-none overflow-hidden rounded-full bg-[rgb(var(--m3-scheme-surface-variant))] shadow-[inset_0_0_0_1px_rgb(var(--m3-scheme-outline-variant))]"
-					role="slider"
-					aria-label="Seek"
-					aria-valuemin={0}
-					aria-valuemax={duration}
-					aria-valuenow={progress}
-					tabindex="0"
-					bind:this={trackEl}
-					onpointerdown={handleSeekPointerDown}
-					onpointermove={handleSeekPointerMove}
-					onpointerup={handleSeekPointerUp}
-					onpointercancel={handleSeekPointerUp}
-				>
-					<div
-						class="absolute top-0 left-0 h-full rounded-full bg-[rgb(var(--m3-scheme-primary))]"
-						style={`width:${fillPercent}%;`}
-					></div>
-					<div
-						class="absolute top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-2 border-[rgb(var(--m3-scheme-surface))] bg-[rgb(var(--m3-scheme-primary))] shadow-[0_1px_4px_rgba(0,0,0,0.18)]"
-						style={`left: calc(${fillPercent}% - 8px);`}
-						role="presentation"
-						onpointerdown={handleSeekPointerDown}
-						onpointermove={handleSeekPointerMove}
-						onpointerup={handleSeekPointerUp}
-					></div>
-				</div>
-				<span class="text-on-surface-variant text-[10px]">{formatTime(duration)}</span>
-			</div>
+		<div class="info">
+			<p class="big-title">{$activeSong.title || 'Song Name'}</p>
+			<p class="big-artist">{$activeSong.artist || 'Artist Name'}</p>
+		</div>
 
-			<div class="mt-6 flex items-center justify-center gap-3">
-				<Button
-					iconType="full"
-					square
-					variant={$shuffleEnabled ? 'filled' : 'outlined'}
-					onclick={toggleShuffle}
-				>
-					<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
-						<path
-							fill="currentColor"
-							d="M14 20v-2h2.6l-3.175-3.175L14.85 13.4L18 16.55V14h2v6zm-8.6 0L4 18.6L16.6 6H14V4h6v6h-2V7.4zm3.775-9.425L4 5.4L5.4 4l5.175 5.175z"
-						/>
-					</svg>
-				</Button>
-				<Button iconType="full" square variant="tonal" onclick={previous}>
-					<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
-						<path fill="currentColor" d="M5.5 18V6h2v12zm13 0l-9-6l9-6zm-2-3.75v-4.5L13.1 12z" />
-					</svg>
-				</Button>
-				<div class="play-btn">
-					<Button iconType="full" square variant="filled" onclick={togglePlay}>
-						{#if paused}
-							<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
-								<path fill="currentColor" d="M8 19V5l11 7z" />
-							</svg>
-						{:else}
-							<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
-								<path fill="currentColor" d="M8 19V5h3v14zm5 0V5h3v14z" />
-							</svg>
-						{/if}
-					</Button>
-				</div>
-				<Button iconType="full" square variant="tonal" onclick={next}>
-					<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
-						<path fill="currentColor" d="M16.5 18V6h2v12zm-11 0V6l9 6zm2-3.75L10.9 12L7.5 9.75z" />
-					</svg>
-				</Button>
-				<Button
-					iconType="full"
-					square
-					variant={$loopEnabled ? 'filled' : 'outlined'}
-					onclick={toggleLoop}
-				>
-					<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
-						<path
-							fill="currentColor"
-							d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6c0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8m0 14c-3.31 0-6-2.69-6-6c0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4l-4-4z"
-						/>
-					</svg>
-				</Button>
+		<div class="sheet-seek">
+			<WaveSeek --seek-pad="0.625rem" value={progress} max={duration} playing={!paused} onseek={seekTo} />
+			<div class="times">
+				<span>{formatTime(progress)}</span>
+				<span>{formatTime(duration)}</span>
 			</div>
+		</div>
 
-			<div class="mt-4 flex items-center justify-center gap-3">
-				{@render lyricsButton()}
-				<div class="queue-btn">
-					<Button
-						iconType="full"
-						square
-						variant={queueOpen ? 'filled' : 'tonal'}
-						onclick={toggleQueue}
-					>
-						<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
-							<path
-								fill="currentColor"
-								d="M16 20q-1.25 0-2.125-.875T13 17t.875-2.125T16 14q.275 0 .525.038T17 14.2V7q0-.425.288-.712T18 6h3q.425 0 .713.288T22 7t-.288.713T21 8h-2v9q0 1.25-.875 2.125T16 20M4 16q-.425 0-.712-.288T3 15t.288-.712T4 14h6q.425 0 .713.288T11 15t-.288.713T10 16zm0-4q-.425 0-.712-.288T3 11t.288-.712T4 10h10q.425 0 .713.288T15 11t-.288.713T14 12zm0-4q-.425 0-.712-.288T3 7t.288-.712T4 6h10q.425 0 .713.288T15 7t-.288.713T14 8z"
-							/>
-						</svg>
-					</Button>
-				</div>
+		<div class="controls">
+			<button
+				type="button"
+				use:press
+				class={['toggle focus-none', $shuffleEnabled && 'on']}
+				aria-label="Shuffle"
+				aria-pressed={$shuffleEnabled}
+				onclick={toggleShuffle}
+			>
+				{@render icon(ICONS.shuffle)}
+			</button>
+			<div class="group">
+				<button
+					type="button"
+					use:press
+					class="skip prev focus-none"
+					aria-label="Previous"
+					onclick={previous}
+				>
+					{@render icon(ICONS.previous)}
+				</button>
+				<button
+					type="button"
+					use:press
+					class={['play focus-none', !paused && 'playing']}
+					aria-label={paused ? 'Play' : 'Pause'}
+					onclick={togglePlay}
+				>
+					{#key paused}
+						<span class="play-icon">{@render icon(paused ? ICONS.play : ICONS.pause)}</span>
+					{/key}
+				</button>
+				<button type="button" use:press class="skip next focus-none" aria-label="Next" onclick={next}>
+					{@render icon(ICONS.next)}
+				</button>
 			</div>
+			<button
+				type="button"
+				use:press
+				class={['toggle focus-none', $loopEnabled && 'on']}
+				aria-label="Repeat"
+				aria-pressed={$loopEnabled}
+				onclick={toggleLoop}
+			>
+				{@render icon(ICONS.repeat)}
+			</button>
+		</div>
+
+		<div class="extras">
+			{#if showLyricsButton}
+				<button
+					type="button"
+					use:press
+					class={['chip focus-none', lyricsOpen && 'on']}
+					aria-pressed={lyricsOpen}
+					onclick={toggleLyrics}
+				>
+					<LyricsIcon />
+					Lyrics
+				</button>
+			{/if}
+			<button
+				type="button"
+				use:press
+				class={['chip focus-none', queueOpen && 'on']}
+				aria-pressed={queueOpen}
+				onclick={toggleQueue}
+			>
+				{@render icon(ICONS.queue)}
+				Queue
+			</button>
 		</div>
 	</div>
 {:else}
 	<div
-		class="bg-surface-container-high fixed right-4 bottom-22 left-4 z-40 touch-pan-y rounded-2xl p-2 shadow-lg select-none"
+		class={['mini', !swiping && 'settle']}
 		role="group"
 		aria-label="Now playing"
+		style:transform="translateX({swipeOffset * 0.35}px)"
+		style:opacity={1 - Math.min(Math.abs(swipeOffset) / 400, 0.4)}
 		onpointerdown={handlePointerDown}
 		onpointermove={handlePointerMove}
 		onpointerup={handlePointerUp}
 		onpointercancel={handlePointerUp}
-		style="transform: translateX({swipeOffset * 0.3}px);"
 	>
-		<div class="flex items-center gap-3">
+		<button type="button" class="mini-open focus-none" aria-label="Open player" onclick={expand}>
 			<Artwork
 				path={$activeSong?.image}
 				label={$activeSong?.album || $activeSong?.title || ''}
 				alt={$activeSong.title || 'Song Art'}
 				lazy={false}
-				class="h-12 w-12 shrink-0 rounded-lg"
+				class="mini-art"
 			/>
-			<div class="min-w-0 flex-1 overflow-hidden">
-				<p class="text-primary truncate text-sm font-bold">{$activeSong.title || 'Song Name'}</p>
-				<p class="text-on-surface-variant truncate text-xs font-medium">
-					{$activeSong.artist || 'Artist Name'}
-				</p>
-			</div>
-			<div
-				class="flex shrink-0 items-center gap-1"
-				role="presentation"
-				onpointerdown={(e) => e.stopPropagation()}
+			<span class="mini-text">
+				<span class="mini-title">{$activeSong.title || 'Song Name'}</span>
+				<span class="mini-artist">{$activeSong.artist || 'Artist Name'}</span>
+			</span>
+		</button>
+		<div class="mini-actions" role="presentation" onpointerdown={(e) => e.stopPropagation()}>
+			<button
+				type="button"
+				use:press
+				class="mini-play focus-none"
+				aria-label={paused ? 'Play' : 'Pause'}
+				onclick={togglePlay}
 			>
-				{@render lyricsButton()}
-				<div class="queue-btn" role="presentation" onpointerdown={(e) => e.stopPropagation()}>
-					<Button
-						iconType="full"
-						square
-						variant={queueOpen ? 'filled' : 'tonal'}
-						onclick={toggleQueue}
-					>
-						<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
-							<path
-								fill="currentColor"
-								d="M16 20q-1.25 0-2.125-.875T13 17t.875-2.125T16 14q.275 0 .525.038T17 14.2V7q0-.425.288-.712T18 6h3q.425 0 .713.288T22 7t-.288.713T21 8h-2v9q0 1.25-.875 2.125T16 20M4 16q-.425 0-.712-.288T3 15t.288-.712T4 14h6q.425 0 .713.288T11 15t-.288.713T10 16zm0-4q-.425 0-.712-.288T3 11t.288-.712T4 10h10q.425 0 .713.288T15 11t-.288.713T14 12zm0-4q-.425 0-.712-.288T3 7t.288-.712T4 6h10q.425 0 .713.288T15 7t-.288.713T14 8z"
-							/>
-						</svg>
-					</Button>
-				</div>
-				<div class="play-btn" role="presentation" onpointerdown={(e) => e.stopPropagation()}>
-					<Button iconType="full" square variant="filled" onclick={togglePlay}>
-						{#if paused}
-							<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
-								<path fill="currentColor" d="M8 19V5l11 7z" />
-							</svg>
-						{:else}
-							<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
-								<path fill="currentColor" d="M8 19V5h3v14zm5 0V5h3v14z" />
-							</svg>
-						{/if}
-					</Button>
-				</div>
-			</div>
+				<svg class="progress-ring" viewBox="0 0 48 48" aria-hidden="true">
+					<circle class="ring-track" cx="24" cy="24" r={RING_RADIUS} />
+					<circle
+						class="ring-fill"
+						cx="24"
+						cy="24"
+						r={RING_RADIUS}
+						stroke-dasharray={RING_LENGTH}
+						stroke-dashoffset={RING_LENGTH * (1 - fraction)}
+					/>
+				</svg>
+				<span class="mini-play-core">
+					{#key paused}
+						<span class="play-icon">{@render icon(paused ? ICONS.play : ICONS.pause)}</span>
+					{/key}
+				</span>
+			</button>
+			<button type="button" use:press class="mini-next focus-none" aria-label="Next" onclick={next}>
+				{@render icon(ICONS.next)}
+			</button>
 		</div>
 	</div>
 {/if}
 
-{#if lyricsOpen && hasLyrics($activeSong)}<Lyrics onClose={() => (lyricsOpen = false)} />{/if}
-{#if queueOpen}
-	<Queue onClose={() => (queueOpen = false)} />
+{#if expanded && stackOpen}
+	<button
+		type="button"
+		class="scrim stack-scrim focus-none"
+		aria-label={queueOpen ? 'Close queue' : 'Close lyrics'}
+		tabindex="-1"
+		style:opacity={stackDragY > 0 ? Math.max(0, 1 - stackDragY / 300) : undefined}
+		transition:fade={{ duration: 300 }}
+		onclick={closeStack}
+	></button>
+	<div
+		class={['stack-sheet', !stackDragging && 'settle']}
+		style:transform={stackDragY > 0 ? `translateY(${stackDragY}px)` : undefined}
+		in:fly={{ y: '100%', duration: 450, easing: easeEmphasizedDecel, opacity: 1 }}
+		out:fly={{ y: '100%', duration: 250, easing: easeEmphasizedAccel, opacity: 1 }}
+		role="dialog"
+		aria-modal="true"
+		aria-label={queueOpen ? 'Queue' : 'Lyrics'}
+		tabindex="-1"
+		onpointerdown={handleStackDragDown}
+		onpointermove={handleStackDragMove}
+		onpointerup={handleStackDragUp}
+		onpointercancel={handleStackDragUp}
+	>
+		{#if queueOpen}
+			<QueuePanel mobile onClose={closeStack} />
+		{:else}
+			<LyricsPanel mobile onClose={closeStack} />
+		{/if}
+	</div>
 {/if}
 
 <style>
-	.play-btn :global(button),
-	.queue-btn :global(button),
-	.lyrics-btn :global(button) {
+	button {
+		position: relative;
+		display: grid;
+		place-items: center;
+		border: none;
+		background: none;
+		padding: 0;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
+		isolation: isolate;
+		outline: none;
+		-webkit-tap-highlight-color: transparent;
+	}
+
+	button::before {
+		content: '';
+		position: absolute;
+		inset: 0;
+		z-index: -1;
+		border-radius: inherit;
+		background: currentColor;
+		opacity: 0;
+		transition: opacity var(--m3-util-easing);
+	}
+
+	button:global([data-pressed])::before {
+		opacity: 0.12;
+	}
+
+	button:focus-visible {
+		outline: 3px solid rgb(var(--m3-scheme-primary));
+		outline-offset: 2px;
+	}
+
+	button :global(svg) {
+		width: 1.5rem;
+		height: 1.5rem;
+	}
+
+	.play-icon {
+		display: grid;
+		place-items: center;
+		animation: icon-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+	}
+
+	@keyframes icon-pop {
+		0% {
+			scale: 0.6;
+			opacity: 0.4;
+		}
+		60% {
+			scale: 1.12;
+			opacity: 1;
+		}
+		100% {
+			scale: 1;
+		}
+	}
+
+	.mini {
+		position: fixed;
+		right: 0.5rem;
+		bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+		left: 0.5rem;
+		z-index: 44;
+		display: flex;
+		height: 4rem;
+		align-items: center;
+		gap: 0.25rem;
+		padding: 0.5rem 0.375rem 0.5rem 0.5rem;
+		border-radius: 1.25rem;
+		background: rgb(var(--m3-scheme-surface-container-highest));
+		color: rgb(var(--m3-scheme-on-surface));
+		box-shadow:
+			0 1px 2px rgb(var(--m3-scheme-shadow) / 0.15),
+			0 4px 12px rgb(var(--m3-scheme-shadow) / 0.12);
+		touch-action: pan-y;
+		user-select: none;
+	}
+
+	.settle {
+		transition:
+			transform var(--m3-util-easing-spatial),
+			opacity var(--m3-util-easing);
+	}
+
+	.mini-open {
+		display: flex;
+		min-width: 0;
+		height: 100%;
+		flex: 1;
+		align-items: center;
+		gap: 0.75rem;
+		border-radius: 0.75rem;
+		text-align: left;
+	}
+
+	.mini-open::before {
+		display: none;
+	}
+
+	.mini-open :global(.mini-art) {
+		flex: none;
+		width: 3rem;
+		height: 3rem;
+		border-radius: 0.75rem;
+		overflow: hidden;
+	}
+
+	.mini-text {
+		display: flex;
+		min-width: 0;
+		flex-direction: column;
+	}
+
+	.mini-title,
+	.mini-artist {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.mini-title {
+		font-size: 0.9375rem;
+		line-height: 1.25rem;
+		font-weight: 750;
+		font-variation-settings: 'wdth' 110;
+	}
+
+	.mini-artist {
+		color: rgb(var(--m3-scheme-on-surface-variant));
+		font-size: 0.8125rem;
+		line-height: 1.125rem;
+		font-weight: 500;
+	}
+
+	.mini-actions {
+		display: flex;
+		flex: none;
+		align-items: center;
+		gap: 0.125rem;
+	}
+
+	.mini-play {
+		width: 3rem;
+		height: 3rem;
 		border-radius: 50%;
+	}
+
+	.mini-play::before {
+		display: none;
+	}
+
+	.mini-play .progress-ring {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		rotate: -90deg;
+	}
+
+	.progress-ring circle {
+		fill: none;
+		stroke-width: 3;
+	}
+
+	.ring-track {
+		stroke: rgb(var(--m3-scheme-outline-variant));
+	}
+
+	.ring-fill {
+		stroke: rgb(var(--m3-scheme-primary));
+		stroke-linecap: round;
+		transition: stroke-dashoffset 250ms linear;
+	}
+
+	.mini-play-core {
+		display: grid;
+		width: 2rem;
+		height: 2rem;
+		place-items: center;
+		border-radius: 50%;
+		background: rgb(var(--m3-scheme-primary));
+		color: rgb(var(--m3-scheme-on-primary));
+		transition: box-shadow var(--m3-util-easing);
+	}
+
+	.mini-play:global([data-pressed]) .mini-play-core {
+		box-shadow: inset 0 0 0 1rem rgb(var(--m3-scheme-on-primary) / 0.16);
+	}
+
+	.mini-play-core :global(svg) {
+		width: 1.125rem;
+		height: 1.125rem;
+	}
+
+	.mini-next {
+		width: 2.75rem;
+		height: 2.75rem;
+		border-radius: 1.375rem;
+		color: rgb(var(--m3-scheme-on-surface-variant));
+		transition: border-radius var(--m3-util-easing-fast-spatial);
+	}
+
+	.mini-next:global([data-pressed]) {
+		border-radius: 0.75rem;
+	}
+
+	.scrim {
+		position: fixed;
+		inset: 0;
+		z-index: 60;
+		background: rgb(var(--m3-scheme-scrim) / 0.4);
+		cursor: default;
+	}
+
+	.scrim::before {
+		display: none;
+	}
+
+	.sheet {
+		position: fixed;
+		inset-inline: 0;
+		top: calc(env(safe-area-inset-top, 0px) + 0.75rem);
+		bottom: 0;
+		z-index: 60;
+		display: flex;
+		flex-direction: column;
+		gap: 1.25rem;
+		padding: 0 1.5rem calc(1.5rem + env(safe-area-inset-bottom, 0px));
+		overflow: hidden;
+		border-radius: 1.75rem 1.75rem 0 0;
+		background:
+			linear-gradient(
+				to bottom,
+				rgb(var(--m3-scheme-primary-container) / 0.7),
+				rgb(var(--m3-scheme-surface-container-low) / 0) 55%
+			),
+			rgb(var(--m3-scheme-surface-container-low));
+		color: rgb(var(--m3-scheme-on-surface));
+		box-shadow: 0 -4px 24px rgb(var(--m3-scheme-shadow) / 0.2);
+		transform-origin: top center;
+		user-select: none;
+	}
+
+	.sheet.entering {
+		pointer-events: none;
+	}
+
+	.sheet.settle {
+		transition:
+			transform var(--m3-util-easing-spatial),
+			scale var(--m3-util-easing-spatial);
+	}
+
+	.sheet.covered {
+		scale: 0.92;
+	}
+
+	.stack-scrim {
+		z-index: 61;
+		background: rgb(var(--m3-scheme-scrim) / 0.32);
+	}
+
+	.stack-sheet {
+		position: fixed;
+		inset-inline: 0;
+		top: calc(env(safe-area-inset-top, 0px) + 2.25rem);
+		bottom: 0;
+		z-index: 62;
+		display: flex;
+		flex-direction: column;
+		border-radius: 1.75rem 1.75rem 0 0;
+		box-shadow: 0 -4px 24px rgb(var(--m3-scheme-shadow) / 0.24);
+		outline: none;
+	}
+
+	.sheet-head {
+		display: flex;
+		flex: none;
+		flex-direction: column;
+		align-items: center;
+		margin-inline: -0.75rem;
+		padding-top: 0.5rem;
+		cursor: grab;
+		touch-action: none;
+	}
+
+	.sheet-head:active {
+		cursor: grabbing;
+	}
+
+	.handle {
+		width: 2rem;
+		height: 0.25rem;
+		border-radius: 0.125rem;
+		background: rgb(var(--m3-scheme-on-surface-variant) / 0.4);
+	}
+
+	.head-row {
+		display: grid;
+		width: 100%;
+		grid-template-columns: 3rem minmax(0, 1fr) 3rem;
+		align-items: center;
+		padding-top: 0.375rem;
+	}
+
+	.icon-btn {
+		width: 3rem;
+		height: 3rem;
+		border-radius: 1.5rem;
+		color: rgb(var(--m3-scheme-on-surface-variant));
+		transition: border-radius var(--m3-util-easing-fast-spatial);
+	}
+
+	.icon-btn :global(svg) {
+		width: 1.75rem;
+		height: 1.75rem;
+	}
+
+	.icon-btn:global([data-pressed]) {
+		border-radius: 0.875rem;
+	}
+
+	.head-text {
+		display: flex;
+		min-width: 0;
+		flex-direction: column;
+		align-items: center;
+		text-align: center;
+	}
+
+	.eyebrow {
+		color: rgb(var(--m3-scheme-on-surface-variant));
+		font-size: 0.6875rem;
+		line-height: 1rem;
+		font-weight: 600;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+	}
+
+	.source {
+		max-width: 100%;
+		overflow: hidden;
+		font-size: 0.875rem;
+		line-height: 1.25rem;
+		font-weight: 700;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.art-area {
+		display: grid;
+		min-height: 0;
+		flex: 1;
+		place-items: center;
+		container-type: size;
+	}
+
+	.big-art {
+		width: min(100cqw, 100cqh, 26rem);
+		height: min(100cqw, 100cqh, 26rem);
+		transition: scale var(--m3-util-easing-slow-spatial);
+	}
+
+	.big-art.paused {
+		scale: 0.88;
+	}
+
+	.big-art :global(.big-art-img) {
+		width: 100%;
+		height: 100%;
+		overflow: hidden;
+		border-radius: 2rem;
+		box-shadow: 0 8px 28px rgb(var(--m3-scheme-shadow) / 0.22);
+	}
+
+	.info {
+		display: flex;
+		min-width: 0;
+		flex: none;
+		flex-direction: column;
+		gap: 0.125rem;
+	}
+
+	.big-title,
+	.big-artist {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.big-title {
+		font-size: 1.625rem;
+		line-height: 2rem;
+		font-weight: 800;
+		font-variation-settings:
+			'wdth' 118,
+			'GRAD' 50,
+			'YTLC' 514;
+	}
+
+	.big-artist {
+		color: rgb(var(--m3-scheme-on-surface-variant));
+		font-size: 1rem;
+		line-height: 1.5rem;
+		font-weight: 500;
+	}
+
+	.sheet-seek {
+		flex: none;
+		margin-block: -0.625rem -0.25rem;
+	}
+
+	.times {
+		display: flex;
+		justify-content: space-between;
+		color: rgb(var(--m3-scheme-on-surface-variant));
+		font-size: 0.75rem;
+		line-height: 1rem;
+		font-weight: 500;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.controls {
+		display: flex;
+		flex: none;
+		align-items: center;
+		gap: 0.75rem;
+	}
+
+	.toggle {
+		flex: none;
+		width: 3rem;
+		height: 3rem;
+		border-radius: 1.5rem;
+		color: rgb(var(--m3-scheme-on-surface-variant));
+		transition:
+			border-radius var(--m3-util-easing-fast-spatial),
+			background-color var(--m3-util-easing),
+			color var(--m3-util-easing);
+	}
+
+	.toggle.on {
+		border-radius: 0.875rem;
+		background: rgb(var(--m3-scheme-primary));
+		color: rgb(var(--m3-scheme-on-primary));
+	}
+
+	.toggle:global([data-pressed]) {
+		border-radius: 0.625rem;
+	}
+
+	.group {
+		display: flex;
+		min-width: 0;
+		flex: 1;
+		align-items: center;
+		gap: 0.25rem;
+	}
+
+	.skip,
+	.play {
+		min-width: 0;
+		transition:
+			flex-grow var(--m3-util-easing-fast-spatial),
+			border-radius var(--m3-util-easing-spatial),
+			background-color var(--m3-util-easing);
+	}
+
+	.skip {
+		flex: 1 1 0;
+		height: 3.75rem;
+		background: rgb(var(--m3-scheme-secondary-container));
+		color: rgb(var(--m3-scheme-on-secondary-container));
+	}
+
+	.skip :global(svg) {
+		width: 1.75rem;
+		height: 1.75rem;
+	}
+
+	.prev {
+		border-radius: 1.875rem 0.75rem 0.75rem 1.875rem;
+	}
+
+	.next {
+		border-radius: 0.75rem 1.875rem 1.875rem 0.75rem;
+	}
+
+	.skip:global([data-pressed]) {
+		flex-grow: 1.45;
+		border-radius: 1.875rem;
+	}
+
+	.play {
+		flex: 1.6 1 0;
+		height: 4.5rem;
+		border-radius: 2.25rem;
+		background: rgb(var(--m3-scheme-primary));
+		color: rgb(var(--m3-scheme-on-primary));
+	}
+
+	.play.playing {
+		border-radius: 1.25rem;
+	}
+
+	.play:global([data-pressed]) {
+		flex-grow: 2.1;
+		border-radius: 0.875rem;
+	}
+
+	.play :global(svg) {
+		width: 2.25rem;
+		height: 2.25rem;
+	}
+
+	.extras {
+		display: flex;
+		flex: none;
+		justify-content: center;
+		gap: 0.5rem;
+	}
+
+	.chip {
+		display: flex;
+		height: 3rem;
+		max-width: 12rem;
+		flex: 1;
+		align-items: center;
+		justify-content: center;
+		gap: 0.5rem;
+		border-radius: 1.5rem;
+		background: rgb(var(--m3-scheme-secondary-container));
+		color: rgb(var(--m3-scheme-on-secondary-container));
+		font-size: 0.875rem;
+		font-weight: 600;
+		transition:
+			border-radius var(--m3-util-easing-fast-spatial),
+			background-color var(--m3-util-easing),
+			color var(--m3-util-easing);
+	}
+
+	.chip :global(svg) {
+		width: 1.25rem;
+		height: 1.25rem;
+	}
+
+	.chip.on {
+		border-radius: 0.875rem;
+		background: rgb(var(--m3-scheme-primary));
+		color: rgb(var(--m3-scheme-on-primary));
+	}
+
+	.chip:global([data-pressed]) {
+		border-radius: 0.75rem;
+	}
+
+	@media (hover: hover) {
+		button:hover::before {
+			opacity: 0.08;
+		}
+	}
+
+	@media (max-height: 40rem) {
+		.sheet {
+			gap: 0.75rem;
+		}
+
+		.play {
+			height: 4rem;
+		}
+
+		.skip {
+			height: 3.25rem;
+		}
 	}
 </style>

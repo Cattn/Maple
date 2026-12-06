@@ -23,8 +23,8 @@
 	import PasskeyPrompt from '$lib/components/PasskeyPrompt.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import TransferDialog from '$lib/components/TransferDialog.svelte';
-	import Lyrics from '$lib/components/Lyrics.svelte';
-	import Queue from '$lib/components/Queue.svelte';
+	import LyricsPanel from '$lib/components/LyricsPanel.svelte';
+	import QueuePanel from '$lib/components/QueuePanel.svelte';
 	import { hasLyrics } from '$lib/lyrics';
 
 	let { children, data } = $props();
@@ -183,8 +183,8 @@
 <SideBar />
 <div
 	class={[
-		'fixed inset-0 md:bottom-30 md:left-23 md:grid',
-		immersiveMobile ? 'bottom-0' : 'bottom-36',
+		'fixed inset-0 md:bottom-28 md:left-23 md:grid',
+		immersiveMobile ? 'bottom-0' : 'bottom-[calc(10rem+env(safe-area-inset-bottom))]',
 		showSidePanel &&
 			'md:bg-surface md:grid-cols-[minmax(0,1fr)_minmax(15rem,32%)] md:grid-rows-1 md:gap-4 md:p-4'
 	]}
@@ -208,11 +208,11 @@
 		</div>
 	</div>
 	<div class="hidden md:contents">
-		{#if queueOpen}
-			<Queue embedded onClose={() => (queueOpen = false)} />
-		{/if}
 		{#if showLyrics}
-			<Lyrics embedded onClose={() => (lyricsOpen = false)} />
+			<LyricsPanel onClose={() => (lyricsOpen = false)} />
+		{/if}
+		{#if queueOpen}
+			<QueuePanel onClose={() => (queueOpen = false)} />
 		{/if}
 	</div>
 </div>
