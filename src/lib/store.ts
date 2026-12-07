@@ -57,7 +57,7 @@ export const queueState = writable<QueueSnapshot>({
 	currentIndex: -1,
 	source: { type: 'none' }
 });
-export const loopEnabled = writable(true);
+export const loopMode = writable<'off' | 'all' | 'one'>('all');
 export const shuffleEnabled = writable(false);
 export const originalQueue = writable<Song[]>([]);
 export const recentlyPlayed = writable<Song[]>([]);
