@@ -17,7 +17,7 @@ import {
 	recentlyPlayedManager,
 	SavedUser,
 	setCurTime,
-	loopEnabled,
+	loopMode,
 	shuffleEnabled,
 	originalQueue,
 	syncAudioState
@@ -297,7 +297,7 @@ async function loadAudioBlob(song: Song) {
 function prepareNextAudio() {
 	const state = get(queueState);
 	if (!state.items.length) return;
-	if (state.currentIndex === state.items.length - 1 && !get(loopEnabled)) {
+	if (state.currentIndex === state.items.length - 1 && get(loopMode) === 'off') {
 		preparedAudio = null;
 		return;
 	}
@@ -415,7 +415,7 @@ async function playAtIndex(index: number) {
 			);
 			audio.src = audioUrl;
 			started = playAudio(audio);
-			return { ...value, audio, playing: !audio.paused, currentTime: 0, onEnded: next };
+			return { ...value, audio, playing: !audio.paused, currentTime: 0, onEnded: songEnded };
 		}
 		return value;
 	});
@@ -477,7 +477,7 @@ export async function next() {
 	const state = get(queueState);
 	if (!state.items.length) return;
 	const isLastTrack = state.currentIndex >= state.items.length - 1;
-	if (isLastTrack && !get(loopEnabled)) {
+	if (isLastTrack && get(loopMode) === 'off') {
 		audioPlayer.update((value) => {
 			if (value.audio instanceof HTMLAudioElement) {
 				value.audio.pause();
@@ -488,6 +488,14 @@ export async function next() {
 	}
 	statsManager.recordSkip();
 	await playAtIndex(state.currentIndex + 1);
+}
+
+function songEnded() {
+	const audio = get(audioPlayer).audio;
+	if (get(loopMode) !== 'one' || !audio) return next();
+	statsManager.recordPlay(get(activeSong), get(queueState).source);
+	seekTo(0);
+	void playAudio(audio);
 }
 
 export async function previous() {
@@ -571,6 +579,6 @@ export function toggleShuffle() {
 }
 
 export function toggleLoop() {
-	loopEnabled.update((v) => !v);
+	loopMode.update((mode) => (mode === 'off' ? 'all' : mode === 'all' ? 'one' : 'off'));
 	prepareNextAudio();
 }
