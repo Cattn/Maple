@@ -10,7 +10,7 @@
 		audioPlayer,
 		curTime,
 		currentDuration,
-		loopEnabled,
+		loopMode,
 		queueState,
 		shuffleEnabled
 	} from '$lib/store';
@@ -327,12 +327,16 @@
 			<button
 				type="button"
 				use:press
-				class={['toggle focus-none', $loopEnabled && 'on']}
-				aria-label="Repeat"
-				aria-pressed={$loopEnabled}
+				class={['toggle focus-none', $loopMode !== 'off' && 'on']}
+				aria-label={$loopMode === 'one' ? 'Repeat one' : 'Repeat'}
+				aria-pressed={$loopMode !== 'off'}
 				onclick={toggleLoop}
 			>
-				{@render icon(ICONS.repeat)}
+				{#key $loopMode === 'one'}
+					<span class={$loopMode === 'one' ? 'loop-spin' : 'play-icon'}>
+						{@render icon($loopMode === 'one' ? ICONS.repeatOne : ICONS.repeat)}
+					</span>
+				{/key}
 			</button>
 		</div>
 
@@ -495,6 +499,27 @@
 		display: grid;
 		place-items: center;
 		animation: icon-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+	}
+
+	.loop-spin {
+		display: grid;
+		place-items: center;
+		animation: loop-spin 700ms cubic-bezier(0.2, 0, 0, 1);
+	}
+
+	@keyframes loop-spin {
+		0% {
+			rotate: -360deg;
+			scale: 0.7;
+		}
+		65% {
+			rotate: 20deg;
+			scale: 1.1;
+		}
+		100% {
+			rotate: 0deg;
+			scale: 1;
+		}
 	}
 
 	@keyframes icon-pop {
@@ -896,13 +921,8 @@
 	}
 
 	.toggle.on {
-		border-radius: 0.875rem;
 		background: rgb(var(--m3-scheme-primary));
 		color: rgb(var(--m3-scheme-on-primary));
-	}
-
-	.toggle:global([data-pressed]) {
-		border-radius: 0.625rem;
 	}
 
 	.group {
