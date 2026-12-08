@@ -6,174 +6,93 @@
     <strong>Maple</strong>
 </h3>
 
-<p align="center">
-    <a href="https://play.maple.music/" target="_blank">web</a> · <a href="https://beta.cattn.dev/" target="_blank">beta</a> · <a href="https://maple.music/apple" target="_blank">iOS</a>
-</p>
+## What is this project?
 
-> Need Help? Join our [Development Server](https://discord.gg/Wxrp73HVj4)
+This project is a fork of **Maple**, adding peer-to-peer file transfer support. You can send tracks, playlists, and albums to your own devices or friends! You can also sync your library across devices to make sure every device has the same library.
 
-https://github.com/user-attachments/assets/83778c71-c67c-4830-9b1e-c57177d8fa05
+## How do you test it?
 
-<p align="center">
-    Maple is a music library and organization tool. It allows you to upload your music library and watch it be organized into albums, artists, playlists, and more! You are given robust controls to play and organize your music. In the future, it will include optional social and stat-tracking features.
-</p>
+You can use our public instance of maple [here](https://beta.maple.music/), or you can self host it. 
+> For instructions on how to test it locally, go to the [Development](#development) section
 
-## How to use?
+1. Create an account [https://beta.maple.music/register](https://beta.maple.music/register) (Make sure you verify your email, you may have to check spam.)
+2. Add music to your library
+<img src="static/readme/upload.png" />
 
-- Head to settings
-- Upload your music library
-- That's it!
+<img src="static/readme/library.png" />
 
-## How do Accounts work?
+3. Login to your account in an incognito tab, or another device.
+4. Visit [https://beta.maple.music/friends](https://beta.maple.music/friends) on the device with a library, then go to the devices tab to verify your other device (or tab) is there.
+5. Then hit sync to transfer your library to that device.
+6. On the other device, accept the transfer.
 
-Accounts give you access to social, and other online features! Want to know what your friends are listening to? Share your music to your discord server? Have access to a public API to get your recent listening history? All of that & More is unlocked when you make an account! No email required + free!.
+You can also right click on tracks in your library, albums, and playlists and hit "Send", which allows you to send them to a device from there.
 
-## Q&As
+## Our Fork
 
-Will my library be sent to anyone?
+### Core
 
-- No! Your library is completely managed on-device using the Origin Private File System (OPFS). If you enable developer controls in settings, you can interface with this OPFS in a rudimentary terminal-style environment!
+The server uses socket.io to connect users/devices, and the rest is done via p2p on the client.
 
-Help! I have \_\_\_ Bug!
+| File | What it does | In our fork | By |
+| --- | --- | --- | --- |
+| `api/iomanager/peers.ts` | Tracks signed-in devices and passes offers, answers, and the PeerJS handoff between them. | Added | Logan |
+| `src/lib/devices.ts` | Keeps the device list, offers files, runs sends and receives, and syncs a library. | Added | Both |
+| `src/lib/peerManager.ts` | Opens the PeerJS connection and moves the file in chunks. | Added | Both |
+| `api/types/peer.ts` | Shared shapes for devices, transfer offers, batches, and library manifests. | Added | Logan |
+| `api/validation/peer.ts` | Checks those socket messages before the server uses them. | Added | Logan |
+| `src/lib/library.ts` | Saves a received track or playlist into the library, including duplicates and album details. | Modified | Daniel |
 
-- You can report any bugs in the Issues tab [here](https://github.com/Maple-Development/Maple/issues)!
-  > Please note, this site is still early in development. Many features/bugs are known and are actively being worked on. Check our discord [here](https://discord.gg/Wxrp73HVj4) for more information.
+### Interface
 
-How do the account features work?
+| File | What it does | In our fork | By |
+| --- | --- | --- | --- |
+| `src/routes/friends/+page.svelte` | Added the devices and transfers tabs. | Modified | Both |
+| `src/lib/components/DevicesList.svelte` | Lists your other devices, and let's you start a library sync. | Added | Logan |
+| `src/lib/components/TransferDialog.svelte` | Incoming transfer: accept or decline, and choose where a file is saved. | Added | Daniel |
+| `src/lib/components/TransfersList.svelte` | Transfers tab. Shows transfers that already finished on this device. | Added | Daniel |
+| `src/lib/components/SendProgress.svelte` | Progress bar shown while a file is sending. | Added | Daniel |
+| `src/lib/components/Track.svelte` | We added the "Send" context menu option | Modified | Daniel |
 
-- By creating an account, and logging in, you unlock the ability to share your currently playing music with a community webhook instance or your own personal webhook. You also can add friends, transfer your library to other devices, and more! All person to person transfers are peer2peer based.
+### Supporting
 
-What data is saved on the server?
+| File | What it does | In our fork | By |
+| --- | --- | --- | --- |
+| `src/lib/opfs.ts` | We added an import lock & replacing an existing track. | Modified | Daniel |
+| `src/lib/ifs.ts` | Write a received file into a linked folder, after asking for permission. | Modified | Logan |
+| `src/lib/transferHistory.ts` | Remembers finished transfers in localStorage so the Transfers tab survives a reload. | Added | Daniel |
+| `src/lib/components/SelectMenu.svelte` | Dropdown used when picking a save location for a received file. | Added | Daniel |
 
-- Your username, id, hashed & salted password\*, pfp, and then friendship status with other users. More information may be stored temporarily, or for other features. Please see our Privacy Policy for more information.
-  > \*your plaintext password will NEVER be avalible to anyone, even those with access to our servers.
+## Development
+> For developing, or quickly testing the code! Please use Node.js **22.13 or later**.
 
-If you have any other questions, feel free to DM `cattn.` on discord, or email me @ `Logan@cattn.dev`
+Terminal 1 (API):
 
-## API Documentation
-
-> API Link: https://api.maple.music/
-
-### `GET` - `/public/get/user/:username`
-
-Returns a user based on the given username.
-
-Request Example:
-
-```js
-const response = await fetch(`${this.SERVER}/public/get/user/${username}`, {
-	method: 'GET'
-});
-const data = await response.json();
+```sh
+cd api
+npm ci --include=dev
+npm run preview
 ```
 
-Response:
+Terminal 2 (frontend, from the repository root):
 
-```
-{
-    id: id,
-    username: username,
-    name: name | null
-}
+```sh
+npm ci --include=dev
+npm run dev -- --port 5173 --strictPort
 ```
 
-### `GET` - `/public/get/user/id/:id`
-
-Returns a user based on the given id. `listening` is only included if the user's listening activity is public, or if you are logged in as that user.
-
-Request Example:
-
-```js
-const response = await fetch(`${this.SERVER}/public/get/user/id/${id}`, {
-	credentials: 'include',
-	method: 'GET'
-});
-const data = await response.json();
-```
-
-Response:
-
-```
-{
-    id: id,
-    username: username,
-    name: name | null,
-    listening: {
-        current: {
-            title: title,
-            artist: artist,
-            album: album,
-            duration: duration | null,
-            playing: playing,
-            position: position,
-            playbackRate: playbackRate,
-            artwork: artwork | null
-        } | null,
-        lastPlayed: {
-            title: title,
-            artist: artist,
-            album: album,
-            duration: duration | null,
-            playedAt: playedAt | null,
-            artwork: artwork | null
-        } | null
-    } | null
-}
-```
-
-### `GET` - `/public/get/pfp/:id`
-
-Returns a profile picture based on the given id.
-
-Request Example:
-
-```js
-const response = await fetch(`${this.SERVER}/public/get/pfp/${id}`, {
-	method: 'GET'
-});
-const data = await response;
-```
-
-Response:
-
-```
-File Object
-```
-
-### `GET` - `/public/get/albumArt/:id/:artwork`
-
-Returns the album art of the song a user is currently playing, based on the given id. `artwork` should be the `artwork` value from that user's `listening` data. Only available if the user's listening activity is public, or if you are logged in as that user.
-
-Request Example:
-
-```js
-const response = await fetch(`${this.SERVER}/public/get/albumArt/${id}/${artwork}`, {
-	credentials: 'include',
-	method: 'GET'
-});
-const data = await response;
-```
-
-Response:
-
-```
-File Object
-```
-
-## What's the inspiration behind it?
-
-Maple was inspired by various experiences, such as being on a plane without internet. While I had my music with me, I found local tools like Windows Media Player lacking. This project not only aims to solve that issue but also serves as a learning experience for me.
-
-## Wondering how we use your data?
-
-You can view our privacy policy [here](https://maple.music/privacy)!
+From there, open localhost:5173. You can login with the guest account (user: **guest**, password: **guest**). Feel free to do this on as many devices as you want to test features freely! Everything will clean up when you close the dev server.
 
 ## Credits
 
-### Lead Developer
+### Lead Developers
 
-- Cattn
+- Logan
+- Daniel 
 
 ### Logos & Various Help
+> On the original project
 
 - Nailington ([@Nailington](https://github.com/Nailington))
+
+You can view the privacy policy [here](https://maple.music/privacy).
