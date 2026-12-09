@@ -41,7 +41,8 @@ export const manifestSchema = z
 	)
 
 export const transferRequestSchema = z.object({
-	targetDeviceId: z.string().min(1).max(128),
+	targetDeviceId: z.string().min(1).max(128).optional(),
+	friendId: z.string().min(1).max(128).optional(),
 	file: transferFileSchema,
 	batch: transferBatchSchema.optional()
 });

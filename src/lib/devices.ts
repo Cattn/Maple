@@ -28,6 +28,7 @@ import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
 import { IFS } from './ifs';
 import { OPFS } from './opfs';
+import { onlineFriends } from './store';
 import { INTERNAL_LOCATION } from './preferences/usersettings';
 import { recordTransfer, type FinishedTransfer, type TransferOutcome } from './transferHistory';
 
@@ -78,13 +79,14 @@ type InBase = { offer: TransferOffer; status: 'pending' | 'answering' | 'accepte
 // Where a single track goes once it has arrived, picked when it was accepted.
 type SaveTo = { saveTo?: { location: string; folderName?: string } };
 export type IncomingTransfer = Flags & Duplicate & InBase & SaveTo & { received: number };
-type OutBase = { transferId: string; target: OwnDevice; file: TransferFile; data: Blob };
+export type SendTarget = OwnDevice & { friend?: boolean };
+type OutBase = { transferId: string; target: SendTarget; file: TransferFile; data: Blob };
 type OutState = { status: 'pending' | 'accepted' | Ended; label: string; sent: number };
 export type OutgoingOffer = Flags & OutBase & OutState & { track: Meta } & TracksCollection;
 export type BatchDuplicateChoice = DuplicateChoice | 'skip';
 export type OutgoingBatchItem = { song: Song; label: string; file: TransferFile; data: Blob };
 type BatchFlags = { transferId?: string; cancelling?: boolean; error?: string };
-type OutBatchBase = { id: string; target: OwnDevice; items: OutgoingBatchItem[]; index: number };
+type OutBatchBase = { id: string; target: SendTarget; items: OutgoingBatchItem[]; index: number };
 type OutBatchCounts = { doneBytes: number; sent: number; failed: number; unreadable: number };
 type OutBatchState = { status: 'offered' | 'sending' | BatchEnd; results: ('sent' | 'failed')[] };
 type OutBatchAlbum = TracksCollection; // set when the batch is an album's or a playlist's tracks
@@ -364,8 +366,17 @@ export function watchDevices(client: MapleSocket) {
 	});
 
 	client.on('peer:devices', (list) => {
+		const gone = get(devices).filter((d) => !list.some((device) => device.id === d.id));
 		devices.set(list);
-		dropDevices((id) => !list.some((device) => device.id === id));
+		dropDevices((id) => gone.some((d) => d.id === id));
+	});
+
+	client.on('peer:friends', (ids) => onlineFriends.set(new Set(ids)));
+
+	client.on('peer:answered', ({ transferId }) => {
+		const batchId = findIn(transferId)?.batchId;
+		if (batchId) incomingBatches.update((list) => list.filter((b) => b.id !== batchId));
+		closeIncoming(transferId);
 	});
 
 	client.on('peer:incoming', (offer) => {
@@ -378,7 +389,9 @@ export function watchDevices(client: MapleSocket) {
 		if (offer?.status !== 'pending' || offer.cancelling) return;
 		if (!accepted) return endOutgoing(offer, 'cancelled');
 		// Make sure the other device hasn't gone offline since it answered.
-		const online = get(devices).some((d) => d.id === offer.target.id);
+		const online = offer.target.friend
+			? get(onlineFriends).has(offer.target.id)
+			: get(devices).some((d) => d.id === offer.target.id);
 		if (!client.connected || !online) return endOutgoing(offer, 'disconnected');
 		updateOutgoing(transferId, (o) => ({ ...o, status: 'accepted' }));
 		const batch = get(outgoingBatch);
@@ -425,6 +438,7 @@ export function watchDevices(client: MapleSocket) {
 
 	client.on('disconnect', () => {
 		devices.set([]);
+		onlineFriends.set(new Set());
 		dropDevices(() => true);
 	});
 }
@@ -905,7 +919,7 @@ function describeBatch(batch: OutgoingBatch): string {
 	return `${batch.items.length} tracks`;
 }
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-type BatchArgs = [OwnDevice, OutgoingBatchItem[], unreadable?: number, from?: TracksCollection];
+type BatchArgs = [SendTarget, OutgoingBatchItem[], unreadable?: number, from?: TracksCollection];
 export async function sendBatch(...[target, items, unreadable = 0, from = {}]: BatchArgs) {
 	const fail = (error: string): TransferReply => ({ ok: false, error });
 	const fewest = from.album || from.playlist ? 1 : 2;
@@ -1225,7 +1239,7 @@ function request<E extends Requests>(event: E, payload: Parameters<PeerClientEve
 		timed.emit(event, payload, ((err, reply) => resolve(err ? failed : reply)) satisfies Ack)
 	);
 }
-type OfferArgs = [OwnDevice, TransferFile, Blob, Song, label?: string, batch?: TransferBatch];
+type OfferArgs = [SendTarget, TransferFile, Blob, Song, label?: string, batch?: TransferBatch];
 type FromArg = [from?: TracksCollection]; // sent with the track when it's part of one
 export async function sendOffer(
 	...[target, file, data, song, label, batch, from]: [...OfferArgs, ...FromArg]
@@ -1234,7 +1248,8 @@ export async function sendOffer(
 	const strip = (key: string, value: unknown) =>
 		['image', 'source'].includes(key) ? undefined : value;
 	const track: Meta = JSON.parse(JSON.stringify(song, strip));
-	const payload = { targetDeviceId: target.id, file, ...(batch ? { batch } : {}) };
+	const to = target.friend ? { friendId: target.id } : { targetDeviceId: target.id };
+	const payload = { ...to, file, ...(batch ? { batch } : {}) };
 	const reply = await request('peer:offer', payload);
 	if (!reply.ok) return reply;
 	const { transferId } = reply;
@@ -1324,7 +1339,7 @@ export async function planSync(deviceId: string) {
 }
 
 export async function sendSync(
-	target: OwnDevice,
+	target: SendTarget,
 	songs: Song[],
 	from?: TracksCollection
 ): Promise<TransferReply> {

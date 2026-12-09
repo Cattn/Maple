@@ -1,6 +1,8 @@
 import type { Database } from "../storage/sqlite.js";
 import type { OwnDevice, TransferOffer, TransferEnded, TransferFile } from "../types/peer.js";
 import type { MapleServer, MapleSocket } from "../types/socket.js";
+import type { FriendshipManager } from "../user/friendships.js";
+import type { ProfileManager } from "../user/profiles.js";
 import { activeSession } from "../auth/session.js";
 import { accountRoom } from "./io.js";
 import { randomUUID } from "node:crypto";
@@ -15,10 +17,11 @@ interface ConnectedDevice {
 }
 
 interface PendingOffer {
-	accountId: string;
+	senderAccountId: string;
+	targetAccountId: string;
 	offer: TransferOffer;
 	senderSocketId: string;
-	targetSocketId: string;
+	targetSocketIds: string[];
 	targetPeerId?: string;
 	status: 'pending' | 'accepted';
 	expiryTimer: ReturnType<typeof setTimeout>;
@@ -51,7 +54,30 @@ export class PeerManager {
 	private offers = new Map<string, PendingOffer>();
 	private approvedBatches = new Map<string, ApprovedBatch>();
 
-	constructor(private io: MapleServer, private db: Database) {}
+	constructor(
+		private io: MapleServer,
+		private db: Database,
+		private friendships: FriendshipManager,
+		private profiles: ProfileManager
+	) {}
+
+	private onlineFriends(id: string): string[] {
+		return this.friendships.friendIds(id).filter((friendId) => this.accounts.has(friendId));
+	}
+
+	private publishPresence(id: string): void {
+		this.refreshFriends(...this.onlineFriends(id));
+	}
+
+	refreshFriends(...ids: string[]): void {
+		for (const id of ids) {
+			if (this.accounts.has(id)) this.io.to(accountRoom(id)).emit('peer:friends', this.onlineFriends(id));
+		}
+	}
+
+	private involves(pending: PendingOffer, id: string): boolean {
+		return pending.senderAccountId === id || pending.targetAccountId === id;
+	}
 
 	private clearBatch(key: string): void {
 		clearTimeout(this.approvedBatches.get(key)?.timer);
@@ -90,7 +116,7 @@ export class PeerManager {
 
 		this.io
 			.to(pending.senderSocketId)
-			.to(pending.targetSocketId)
+			.to(pending.targetSocketIds)
 			.emit('peer:ended', { transferId, reason });
 	}
 
@@ -134,6 +160,7 @@ export class PeerManager {
 			}
 
 			let accountDevices = this.accounts.get(user.id);
+			const cameOnline = !accountDevices;
 			// if the account has no devices, create a new map
 			if (!accountDevices) {
 				accountDevices = new Map();
@@ -154,9 +181,12 @@ export class PeerManager {
 				entry.device = { id, name, deviceType, trackCount };
 			}
 
+			const firstRegistration = registeredDeviceId === undefined;
 			entry.socketIds.add(client.id);
 			registeredDeviceId = id;
 			publish();
+			if (firstRegistration) client.emit('peer:friends', this.onlineFriends(user.id));
+			if (cameOnline) this.publishPresence(user.id);
 		});
 
 		client.on('peer:manifest', async (request, reply) => {
@@ -245,28 +275,35 @@ export class PeerManager {
 				return;
 			}
 
-			const accountDevices = this.accounts.get(user.id);
-			const sender = accountDevices?.get(registeredDeviceId);
-			const target = accountDevices?.get(parsed.data.targetDeviceId);
+			const { file, batch, friendId, targetDeviceId } = parsed.data;
+			if (friendId && !this.friendships.friendIds(user.id).includes(friendId)) {
+				reply({ ok: false, error: 'You can only send tracks to friends.' });
+				return;
+			}
 
+			const sender = this.accounts.get(user.id)?.get(registeredDeviceId);
 			if (!sender) {
 				reply({ ok: false, error: 'Register this device first.' });
 				return;
 			}
 
-			if (!target) {
-				reply({ ok: false, error: 'The target device is unavailable.' });
+			const targetAccountId = friendId ?? user.id;
+			const targetDevices = this.accounts.get(targetAccountId);
+			const target = friendId ? undefined : targetDevices?.get(targetDeviceId ?? '');
+
+			if (!targetDevices || (!friendId && !target)) {
+				reply({ ok: false, error: friendId ? 'Your friend is offline.' : 'The target device is unavailable.' });
 				return;
 			}
 
-            if (sender.device.id === target.device.id) {
+			if (sender.device.id === target?.device.id) {
 				reply({ ok: false, error: 'Choose another device' });
 				return;
 			}
 
 			for (const pending of this.offers.values()) {
 				if (
-					pending.accountId === user.id &&
+					pending.senderAccountId === user.id &&
 					pending.offer.sender.id === sender.device.id
 				) {
 					reply({ ok: false, error: 'You already have a pending offer.' });
@@ -274,8 +311,8 @@ export class PeerManager {
 				}
 			}
 
-			const { file, batch } = parsed.data;
-			let targetSocketId = newestSocket(target);
+			const receivers = target ? [target] : [...targetDevices.values()];
+			let targetSocketIds = receivers.map(newestSocket).filter((id) => id !== undefined);
 
 			if (batch?.index === 0) {
 				if (this.approvedBatches.has(batchKey(client.id, batch.id))) {
@@ -296,7 +333,7 @@ export class PeerManager {
 				}
 			} else if (batch) {
 				const approved = this.approvedBatches.get(batchKey(client.id, batch.id));
-				if (!approved || !target.socketIds.has(approved.targetSocketId)) {
+				if (!approved || !receivers.some((device) => device.socketIds.has(approved.targetSocketId))) {
 					reply({ ok: false, error: 'This batch was not accepted by the receiving tab.' });
 					return;
 				}
@@ -316,20 +353,23 @@ export class PeerManager {
 					return;
 				}
 
-				targetSocketId = approved.targetSocketId;
+				targetSocketIds = [approved.targetSocketId];
 				clearTimeout(approved.timer);
 				approved.timer = undefined;
 			}
 
-			if (targetSocketId === undefined) {
+			if (!targetSocketIds.length) {
 				reply({ ok: false, error: 'The target device is unavailable.' });
 				return;
 			}
 
+			const profile = friendId ? this.profiles.byId(user.id) : undefined;
 			const offer: TransferOffer = {
 				id: randomUUID(),
-				sender: { ...sender.device },
-				targetDeviceId: target.device.id,
+				sender: profile
+					? { ...sender.device, name: profile.name?.trim() || profile.username }
+					: { ...sender.device },
+				...(target ? { targetDeviceId: target.device.id } : { friendId: user.id }),
 				file,
 				...(batch ? { batch } : {})
 			};
@@ -341,15 +381,16 @@ export class PeerManager {
 			}, OFFER_EXPIRY_MS);
 			
 			this.offers.set(offer.id, {
-				accountId: user.id,
+				senderAccountId: user.id,
+				targetAccountId,
 				offer,
 				senderSocketId: client.id,
-				targetSocketId,
+				targetSocketIds,
 				status: 'pending',
 				expiryTimer
 			});
 
-			this.io.to(targetSocketId).emit('peer:incoming', offer);
+			this.io.to(targetSocketIds).emit('peer:incoming', offer);
 			reply({ ok: true, transferId: offer.id });
 		});
 
@@ -374,20 +415,24 @@ export class PeerManager {
 			const { transferId, accepted } = parsed.data;
 			const pending = this.offers.get(transferId);
 
-			if (!pending || pending.accountId !== user.id) {
+			if (!pending || !this.involves(pending, user.id)) {
 				reply({ ok: false, error: 'Transfer offer not found.' });
 				return;
 			}
 		
-			if (pending.targetSocketId !== client.id) {
+			if (!pending.targetSocketIds.includes(client.id)) {
 				reply({ ok: false, error: 'This offer belongs to another tab.' });
 				return;
 			}
-		
+
 			if (pending.status !== 'pending') {
 				reply({ ok: false, error: 'This offer has already been accepted.' });
 				return;
 			}
+
+			const others = pending.targetSocketIds.filter((id) => id !== client.id);
+			if (others.length) this.io.to(others).emit('peer:answered', { transferId });
+			pending.targetSocketIds = [client.id];
 
 			const batch = pending.offer.batch;
 			if (accepted) {
@@ -400,7 +445,10 @@ export class PeerManager {
 				}
 		
 				const senderSessionExpiresAt = activeSession(this.db, sender.data.user);
-				if (sender.data.user.id !== user.id || senderSessionExpiresAt === undefined) {
+				const unfriended =
+					pending.senderAccountId !== pending.targetAccountId &&
+					!this.friendships.friendIds(user.id).includes(pending.senderAccountId);
+				if (sender.data.user.id !== pending.senderAccountId || senderSessionExpiresAt === undefined || unfriended) {
 					this.endTransfer(transferId, 'unauthorized');
 					reply({ ok: false, error: 'The sender is no longer authorized.' });
 					return;
@@ -411,7 +459,7 @@ export class PeerManager {
 				if (batch?.index === 0 && batch.tracks) {
 					this.approvedBatches.set(batchKey(pending.senderSocketId, batch.id), {
 						senderSocketId: pending.senderSocketId,
-						targetSocketId: pending.targetSocketId,
+						targetSocketId: client.id,
 						files: batch.tracks.map((track) => track.file),
 						nextIndex: 0,
 						remainingBytes: batch.remainingBytes
@@ -451,12 +499,12 @@ export class PeerManager {
 			const { transferId, peerId } = parsed.data;
 			const pending = this.offers.get(transferId);
 
-			if (!pending || pending.accountId !== user.id) {
+			if (!pending || !this.involves(pending, user.id)) {
 				reply({ ok: false, error: 'Transfer offer not found.' });
 				return;
 			}
 		
-			if (pending.targetSocketId !== client.id || pending.status !== 'accepted') {
+			if (!pending.targetSocketIds.includes(client.id) || pending.status !== 'accepted') {
 				reply({ ok: false, error: 'Only the tab that accepted can mark this transfer ready.' });
 				return;
 			}
@@ -477,7 +525,7 @@ export class PeerManager {
 				return;
 			}
 
-			if (sender.data.user.id !== user.id || activeSession(this.db, sender.data.user) === undefined) {
+			if (sender.data.user.id !== pending.senderAccountId || activeSession(this.db, sender.data.user) === undefined) {
 				this.endTransfer(transferId, 'unauthorized');
 				reply({ ok: false, error: 'The sender is no longer authorized.' });
 				return;
@@ -508,12 +556,12 @@ export class PeerManager {
 			const { transferId, outcome } = parsed.data;
 			const pending = this.offers.get(transferId);
 
-			if (!pending || pending.accountId !== user.id) {
+			if (!pending || !this.involves(pending, user.id)) {
 				reply({ ok: false, error: 'Transfer not found.' });
 				return;
 			}
 		
-			const isRecipient = pending.targetSocketId === client.id;
+			const isRecipient = pending.targetSocketIds.includes(client.id);
 			const isSender = pending.senderSocketId === client.id;
 		
 			if (!isRecipient && !isSender) {
@@ -555,12 +603,12 @@ export class PeerManager {
 			const { transferId } = parsed.data;
 			const pending = this.offers.get(transferId);
 
-			if (!pending || pending.accountId !== user.id) {
+			if (!pending || !this.involves(pending, user.id)) {
 				reply({ ok: false, error: 'Transfer offer not found.' });
 				return;
 			}
 
-			const isParticipant = pending.senderSocketId === client.id || pending.targetSocketId === client.id;
+			const isParticipant = pending.senderSocketId === client.id || pending.targetSocketIds.includes(client.id);
 			if (!isParticipant) {
 				reply({ ok: false, error: 'This offer belongs to another tab.' });
 				return;
@@ -572,11 +620,17 @@ export class PeerManager {
 
         client.on('disconnect', () => {
 			for (const [transferId, pending] of this.offers) {
-				const isParticipant =
-					pending.senderSocketId === client.id ||
-					pending.targetSocketId === client.id;
-			
-				if (isParticipant) {
+				if (pending.senderSocketId === client.id) {
+					this.endTransfer(transferId, 'disconnected');
+					continue;
+				}
+
+				if (!pending.targetSocketIds.includes(client.id)) {
+					continue;
+				}
+
+				pending.targetSocketIds = pending.targetSocketIds.filter((id) => id !== client.id);
+				if (pending.status === 'accepted' || !pending.targetSocketIds.length) {
 					this.endTransfer(transferId, 'disconnected');
 				}
 			}
@@ -607,6 +661,7 @@ export class PeerManager {
 
 			if (accountDevices.size === 0) {
 				this.accounts.delete(user.id);
+				this.publishPresence(user.id);
 			}
 
 			publish();

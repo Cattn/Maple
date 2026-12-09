@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { Button, Dialog, LinearProgress } from 'm3-svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -8,7 +9,9 @@
 	import { IFS } from '$lib/ifs';
 	import UserSettings, { INTERNAL_LOCATION } from '$lib/preferences/usersettings';
 	import { openTrackFile } from '$lib/library';
-	import { isLoggedIn } from '$lib/store';
+	import { friends, isLoggedIn, onlineFriends } from '$lib/store';
+	import { SERVER } from '$lib/api/server';
+	import type { Friend } from '$lib/types';
 	import DeviceMessage from './DeviceMessage.svelte';
 	import SelectMenu from './SelectMenu.svelte';
 	import BatchTracks, { type BatchTrackRow } from './BatchTracks.svelte';
@@ -38,7 +41,8 @@
 		sendSync,
 		tracksToSend,
 		type BatchDuplicateChoice,
-		type IncomingBatch
+		type IncomingBatch,
+		type SendTarget
 	} from '$lib/devices';
 
 	const MAX_NAME = 40;
@@ -206,8 +210,21 @@
 	let targets = $derived($devices.filter((d) => d.id !== $selfId));
 	let self = $derived($devices.find((d) => d.id === $selfId));
 	let pickedId = $state<string | null>(null);
+	const friendName = (friend: Friend) => friend.name?.trim() || friend.username;
+	let friendTargets = $derived(
+		$friends
+			.filter((f) => $onlineFriends.has(f.id))
+			.sort((a, b) => friendName(a).localeCompare(friendName(b), undefined, { sensitivity: 'base' }))
+	);
+	let friendTarget = $derived(
+		friendTargets.find((f) => f.id === pickedId) ?? (targets.length ? undefined : friendTargets[0])
+	);
+	const pfpErrors = new SvelteSet<string>();
 	// The first device is picked until the user picks another, or if theirs goes offline.
-	let target = $derived(targets.find((d) => d.id === pickedId) ?? targets[0]);
+	let target = $derived(
+		friendTarget ? undefined : (targets.find((d) => d.id === pickedId) ?? targets[0])
+	);
+	let targetName = $derived(friendTarget ? friendName(friendTarget) : target?.name);
 
 	/** One file per track being picked for, once loaded (null if it couldn't be read). */
 	let songFiles = $state<(File | null)[]>();
@@ -320,7 +337,9 @@
 
 	async function sendPicked() {
 		const picked = $tracksToSend;
-		const to = target;
+		const to: SendTarget | undefined = friendTarget
+			? { id: friendTarget.id, name: friendName(friendTarget), deviceType: 'desktop', friend: true }
+			: target;
 		if (!picked || !to || !readableCount || sending) return;
 		sending = true;
 		sendError = undefined;
@@ -752,6 +771,54 @@
 						</p>
 					{/if}
 				</div>
+
+				{#if $friends.length}
+					<div class="flex flex-col gap-2" role="group" aria-label="Friends">
+						<div class="text-on-surface-variant flex min-h-7 items-center text-xs">
+							<span class="font-semibold">Friends</span>
+						</div>
+
+						{#if friendTargets.length}
+							<div class="flex flex-wrap gap-1.5">
+								{#each friendTargets as friend (friend.id)}
+									{@const active = friendTarget?.id === friend.id}
+									<button
+										type="button"
+										aria-pressed={active}
+										onclick={() => (pickedId = friend.id)}
+										class={[
+											'inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-2xl border px-3 py-1.5 text-xs font-semibold transition-colors',
+											active
+												? 'bg-secondary-container text-on-secondary-container border-primary/40'
+												: 'bg-surface-container text-on-surface-variant hover:text-on-surface border-transparent'
+										]}
+									>
+										{#if !pfpErrors.has(friend.id)}
+											<img
+												src={`${SERVER}/public/get/pfp/${encodeURIComponent(friend.id)}`}
+												alt=""
+												class="-my-0.5 -ml-1 h-4 w-4 shrink-0 rounded-full object-cover"
+												onerror={() => pfpErrors.add(friend.id)}
+											/>
+										{:else}
+											<span
+												class="bg-primary-container text-on-primary-container -my-0.5 -ml-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-bold select-none"
+												aria-hidden="true"
+											>
+												{friendName(friend)[0].toUpperCase()}
+											</span>
+										{/if}
+										<span class="min-w-0 text-left [overflow-wrap:anywhere]">{friendName(friend)}</span>
+									</button>
+								{/each}
+							</div>
+						{:else}
+							<p class="text-on-surface-variant text-xs">
+								None of your friends are online. They need Maple open to receive tracks.
+							</p>
+						{/if}
+					</div>
+				{/if}
 			{/if}
 
 			{#if multi && unreadableCount}
@@ -843,9 +910,9 @@
 				<Button
 					variant="filled"
 					onclick={sendPicked}
-					disabled={!target || !readableCount || sending}
+					disabled={!targetName || !readableCount || sending}
 				>
-					{sending ? 'Sending…' : target ? `Send to ${target.name}` : 'Send'}
+					{sending ? 'Sending…' : targetName ? `Send to ${targetName}` : 'Send'}
 				</Button>
 			{:else}
 				<Button variant="filled" onclick={signIn}>Sign in</Button>

@@ -88,8 +88,8 @@
 		</div>
 		<p class="text-on-surface text-lg font-bold">No transfers</p>
 		<p class="text-on-surface-variant mt-1 max-w-xs text-sm">
-			Select tracks to send them to another of your devices, or open a track's menu and choose Send
-			to Device.
+			Select tracks to send them to another of your devices or a friend, or open a track's menu and
+			choose Send.
 		</p>
 		<div class="mt-5">{@render sendButton()}</div>
 	</div>

@@ -29,7 +29,8 @@ export interface TransferBatchTrack {
 }
 
 export interface TransferRequest {
-    targetDeviceId: string
+    targetDeviceId?: string
+    friendId?: string
     file: TransferFile
     batch?: TransferBatch
 }
@@ -37,7 +38,8 @@ export interface TransferRequest {
 export interface TransferOffer {
     id: string
     sender: OwnDevice
-    targetDeviceId: string
+    targetDeviceId?: string
+    friendId?: string
     file: TransferFile
     batch?: TransferBatch
 }
@@ -121,5 +123,7 @@ export interface PeerServerEvents {
     'peer:decision': (decision: TransferDecision) => void;
     'peer:ended': (event: TransferEnded) => void;
     'peer:connect': (event: TransferReady) => void;
+    'peer:answered': (event: TransferCancel) => void;
+    'peer:friends': (ids: string[]) => void;
     'peer:manifest': (reply: (tracks: ManifestTrack[] | null) => void) => void;
 }

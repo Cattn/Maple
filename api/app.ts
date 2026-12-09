@@ -41,7 +41,7 @@ export function createMaple(
 	const profiles = new ProfileManager(db);
 	const friendships = new FriendshipManager(db, io);
 	const playback = new PlaybackManager(io, profiles, friendships, links);
-	const peers = new PeerManager(io, db);
+	const peers = new PeerManager(io, db, friendships, profiles);
 	const services = { db, io, auth, links, profiles, friendships, playback, peers };
 	app.set('trust proxy', config.trustedProxies);
 	app.use((req, res, next) => {

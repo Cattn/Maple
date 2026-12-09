@@ -14,6 +14,7 @@
 	import {
 		friends,
 		isLoggedIn,
+		onlineFriends,
 		pendingRequests,
 		SavedUser,
 		socket,
@@ -22,6 +23,7 @@
 	import type { Friend, Profile } from '$lib/types';
 	import TransfersList from '$lib/components/TransfersList.svelte';
 	import DevicesList from '$lib/components/DevicesList.svelte';
+	import SelectTracks from '$lib/components/SelectTracks.svelte';
 	import { devices } from '$lib/devices';
 
 	const REQUESTS_HIDDEN_KEY = 'friends.requestsHidden';
@@ -33,6 +35,14 @@
 	] as const;
 
 	let activeTab = $state<(typeof TABS)[number]['id']>('friends');
+
+	let sendToId = $state<string | null>(null);
+	let sendTo = $derived(sendToId ? $friends.find((friend) => friend.id === sendToId) : undefined);
+
+	function selectTab(id: (typeof TABS)[number]['id']) {
+		activeTab = id;
+		sendToId = null;
+	}
 
 	function readRequestsExpanded() {
 		if (!browser) return true;
@@ -131,9 +141,7 @@
 	let incomingCount = $derived(incomingRequests.length);
 	let totalRequestCount = $derived(incomingRequests.length + outgoingRequests.length);
 
-	let activeListenerCount = $derived(
-		$friends.filter((friend) => Boolean(friend.listening?.current)).length
-	);
+	let onlineCount = $derived($friends.filter((friend) => $onlineFriends.has(friend.id)).length);
 
 	let normalizedQuery = $derived(searchQuery.trim().toLowerCase());
 
@@ -167,7 +175,12 @@
 	);
 
 	let filteredOther = $derived(
-		filteredFriends.filter((friend) => !friend.listening?.current).sort(compareByName)
+		filteredFriends
+			.filter((friend) => !friend.listening?.current)
+			.sort((a, b) => {
+				const onlineDiff = Number($onlineFriends.has(b.id)) - Number($onlineFriends.has(a.id));
+				return onlineDiff !== 0 ? onlineDiff : compareByName(a, b);
+			})
 	);
 
 	// Add-friend smart pre-checks (case-insensitive to match server COLLATE NOCASE)
@@ -383,28 +396,38 @@
 {#snippet avatar(
 	profile: Pick<Profile, 'id' | 'name' | 'username'>,
 	sizeClass = 'h-10 w-10',
-	textClass = 'text-sm'
+	textClass = 'text-sm',
+	online = false
 )}
-	{#if !pfpErrors.has(profile.id)}
-		<img
-			src={pfpUrl(profile.id)}
-			alt={displayName(profile)}
-			class={[sizeClass, 'shrink-0 rounded-full object-cover']}
-			onerror={() => pfpErrors.add(profile.id)}
-		/>
-	{:else}
-		<div
-			class={[
-				sizeClass,
-				textClass,
-				avatarTone(profile.id),
-				'flex shrink-0 items-center justify-center rounded-full font-bold select-none'
-			]}
-			aria-hidden="true"
-		>
-			{initialsFor(profile)}
-		</div>
-	{/if}
+	<span class="relative flex shrink-0">
+		{#if !pfpErrors.has(profile.id)}
+			<img
+				src={pfpUrl(profile.id)}
+				alt={displayName(profile)}
+				class={[sizeClass, 'shrink-0 rounded-full object-cover']}
+				onerror={() => pfpErrors.add(profile.id)}
+			/>
+		{:else}
+			<div
+				class={[
+					sizeClass,
+					textClass,
+					avatarTone(profile.id),
+					'flex shrink-0 items-center justify-center rounded-full font-bold select-none'
+				]}
+				aria-hidden="true"
+			>
+				{initialsFor(profile)}
+			</div>
+		{/if}
+		{#if online}
+			<span
+				class="bg-primary ring-surface-container absolute right-0 bottom-0 h-[28%] w-[28%] rounded-full ring-2"
+				aria-label="Online"
+				title="Online"
+			></span>
+		{/if}
+	</span>
 {/snippet}
 
 {#if !$isLoggedIn}
@@ -466,12 +489,12 @@
 		<header class="mb-7 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 			<div class="flex items-baseline gap-3">
 				<h1 class="text-on-surface text-3xl font-black tracking-tight sm:text-4xl">Social</h1>
-				{#if activeListenerCount > 0}
+				{#if onlineCount > 0}
 					<span
 						class="text-on-surface-variant inline-flex items-center gap-1.5 text-xs font-medium"
 					>
 						<span class="bg-primary h-1.5 w-1.5 rounded-full"></span>
-						{activeListenerCount} listening
+						{onlineCount} online
 					</span>
 				{/if}
 			</div>
@@ -484,7 +507,7 @@
 					{@const active = activeTab === tab.id}
 					<button
 						type="button"
-						onclick={() => (activeTab = tab.id)}
+						onclick={() => selectTab(tab.id)}
 						aria-current={active ? 'page' : undefined}
 						class={[
 							'flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full border-none px-4 py-2 text-xs font-semibold transition-colors sm:flex-initial',
@@ -516,6 +539,8 @@
 			<TransfersList />
 		{:else if activeTab === 'devices'}
 			<DevicesList />
+		{:else if sendTo}
+			<SelectTracks friend={sendTo} onclose={() => (sendToId = null)} />
 		{:else}
 			<div class="flex flex-col gap-9">
 				<div class="flex items-center justify-end gap-2">
@@ -780,6 +805,7 @@
 									{@const art = artworkUrl(friend)}
 									{@const label = displayName(friend)}
 									{@const isBusy = busyUsers.has(friend.id)}
+									{@const online = $onlineFriends.has(friend.id)}
 
 									<article
 										class="group bg-surface-container hover:bg-surface-container-high relative flex flex-col gap-4 overflow-hidden rounded-[1.75rem] p-4 transition-colors"
@@ -796,7 +822,7 @@
 										<!-- Friend header -->
 										<div class="relative flex items-center justify-between gap-2">
 											<div class="flex min-w-0 items-center gap-2.5">
-												{@render avatar(friend, 'h-8 w-8', 'text-xs')}
+												{@render avatar(friend, 'h-8 w-8', 'text-xs', online)}
 												<span
 													class="text-on-surface truncate text-sm font-semibold"
 													title={`${label} (@${friend.username})`}
@@ -805,7 +831,7 @@
 												</span>
 											</div>
 
-											<div class="flex shrink-0 items-center gap-1.5">
+											<div class="flex shrink-0 items-center gap-3">
 												{#if current.playing}
 													<span class="eq-bars" aria-label="Playing" title="Playing">
 														<span></span>
@@ -818,26 +844,47 @@
 													</span>
 												{/if}
 
-												<button
-													type="button"
-													onclick={() => removeFriend(friend)}
-													disabled={isBusy}
-													aria-label={`Remove ${label}`}
-													title={`Remove ${label}`}
-													class="text-on-surface-variant hover:bg-error-container/60 hover:text-error flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-none bg-transparent opacity-70 transition-all focus-visible:opacity-100 disabled:opacity-40 sm:opacity-0 sm:group-hover:opacity-100"
-												>
-													<svg
-														xmlns="http://www.w3.org/2000/svg"
-														width="16"
-														height="16"
-														viewBox="0 0 24 24"
+												<div class="-mr-1.5 flex shrink-0 items-center gap-0.5">
+													{#if online}
+														<button
+															type="button"
+															onclick={() => (sendToId = friend.id)}
+															disabled={isBusy}
+															aria-label={`Send a track to ${label}`}
+															title={`Send a track to ${label}`}
+															class="text-on-surface-variant/80 hover:bg-primary/10 hover:text-primary flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border-none bg-transparent transition-colors disabled:opacity-40"
+														>
+															<svg
+																xmlns="http://www.w3.org/2000/svg"
+																width="16"
+																height="16"
+																viewBox="0 0 24 24"
+															>
+																<path fill="currentColor" d="M3 20v-6l8-2l-8-2V4l19 8z" />
+															</svg>
+														</button>
+													{/if}
+													<button
+														type="button"
+														onclick={() => removeFriend(friend)}
+														disabled={isBusy}
+														aria-label={`Remove ${label}`}
+														title={`Remove ${label}`}
+														class="text-on-surface-variant/80 hover:bg-error-container/60 hover:text-error flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border-none bg-transparent transition-colors disabled:opacity-40"
 													>
-														<path
-															fill="currentColor"
-															d="M6.4 19L5 17.6l5.6-5.6L5 6.4L6.4 5l5.6 5.6L17.6 5L19 6.4L13.4 12l5.6 5.6l-1.4 1.4l-5.6-5.6z"
-														/>
-													</svg>
-												</button>
+														<svg
+															xmlns="http://www.w3.org/2000/svg"
+															width="16"
+															height="16"
+															viewBox="0 0 24 24"
+														>
+															<path
+																fill="currentColor"
+																d="M6.4 19L5 17.6l5.6-5.6L5 6.4L6.4 5l5.6 5.6L17.6 5L19 6.4L13.4 12l5.6 5.6l-1.4 1.4l-5.6-5.6z"
+															/>
+														</svg>
+													</button>
+												</div>
 											</div>
 										</div>
 
@@ -912,6 +959,7 @@
 									{@const label = displayName(friend)}
 									{@const isBusy = busyUsers.has(friend.id)}
 									{@const shortTime = formatShortTime(last?.playedAt, nowMs)}
+									{@const online = $onlineFriends.has(friend.id)}
 									{@const hasSeparateName = Boolean(
 										friend.name?.trim() &&
 										friend.name.trim().toLowerCase() !== friend.username.toLowerCase()
@@ -920,7 +968,7 @@
 									<div
 										class="group bg-surface-container-low hover:bg-surface-container flex items-center gap-3.5 rounded-2xl px-4 py-3 transition-colors"
 									>
-										{@render avatar(friend, 'h-11 w-11', 'text-sm')}
+										{@render avatar(friend, 'h-11 w-11', 'text-sm', online)}
 
 										<div class="min-w-0 flex-1">
 											<div class="flex items-baseline gap-1.5">
@@ -974,26 +1022,47 @@
 											{/if}
 										</div>
 
-										<button
-											type="button"
-											onclick={() => removeFriend(friend)}
-											disabled={isBusy}
-											aria-label={`Remove ${label}`}
-											title={`Remove ${label}`}
-											class="text-on-surface-variant hover:bg-error-container/60 hover:text-error flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border-none bg-transparent opacity-65 transition-all focus-visible:opacity-100 disabled:opacity-40 sm:opacity-0 sm:group-hover:opacity-100"
-										>
-											<svg
-												xmlns="http://www.w3.org/2000/svg"
-												width="18"
-												height="18"
-												viewBox="0 0 24 24"
+										<div class="-mr-1.5 flex shrink-0 items-center gap-0.5">
+											{#if online}
+												<button
+													type="button"
+													onclick={() => (sendToId = friend.id)}
+													disabled={isBusy}
+													aria-label={`Send a track to ${label}`}
+													title={`Send a track to ${label}`}
+													class="text-on-surface-variant/80 hover:bg-primary/10 hover:text-primary flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border-none bg-transparent transition-colors disabled:opacity-40"
+												>
+													<svg
+														xmlns="http://www.w3.org/2000/svg"
+														width="18"
+														height="18"
+														viewBox="0 0 24 24"
+													>
+														<path fill="currentColor" d="M3 20v-6l8-2l-8-2V4l19 8z" />
+													</svg>
+												</button>
+											{/if}
+											<button
+												type="button"
+												onclick={() => removeFriend(friend)}
+												disabled={isBusy}
+												aria-label={`Remove ${label}`}
+												title={`Remove ${label}`}
+												class="text-on-surface-variant/80 hover:bg-error-container/60 hover:text-error flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border-none bg-transparent transition-colors disabled:opacity-40"
 											>
-												<path
-													fill="currentColor"
-													d="M6.4 19L5 17.6l5.6-5.6L5 6.4L6.4 5l5.6 5.6L17.6 5L19 6.4L13.4 12l5.6 5.6l-1.4 1.4l-5.6-5.6z"
-												/>
-											</svg>
-										</button>
+												<svg
+													xmlns="http://www.w3.org/2000/svg"
+													width="18"
+													height="18"
+													viewBox="0 0 24 24"
+												>
+													<path
+														fill="currentColor"
+														d="M6.4 19L5 17.6l5.6-5.6L5 6.4L6.4 5l5.6 5.6L17.6 5L19 6.4L13.4 12l5.6 5.6l-1.4 1.4l-5.6-5.6z"
+													/>
+												</svg>
+											</button>
+										</div>
 									</div>
 								{/each}
 							</div>

@@ -3,13 +3,14 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { tracks } from '$lib/global.svelte';
 	import { MAX_BATCH_TRACKS, openSendPopup } from '$lib/devices';
+	import type { Friend } from '$lib/types';
 
 	/**
 	 * Select mode on the Transfers tab: pick tracks from the library to send to another device
 	 * at once. Sending opens the device picker (TransferDialog.svelte); `onclose` runs once
 	 * they're sent, or when the user leaves select mode.
 	 */
-	let { onclose }: { onclose: () => void } = $props();
+	let { onclose, friend }: { onclose: () => void; friend?: Friend } = $props();
 
 	let query = $state('');
 	const selected = new SvelteSet<string>();
@@ -49,7 +50,7 @@
 
 	function send() {
 		if (!picked.length || tooMany) return;
-		void openSendPopup({ songs: picked, onSent: onclose });
+		void openSendPopup({ songs: picked, targetId: friend?.id, onSent: onclose });
 	}
 </script>
 
@@ -69,7 +70,11 @@
 				/>
 			</svg>
 		</button>
-		<h2 class="text-on-surface mr-auto text-base font-bold">Select tracks to send</h2>
+		<h2 class="text-on-surface mr-auto text-base font-bold">
+			{friend
+				? `Select tracks to send to ${friend.name?.trim() || friend.username}`
+				: 'Select tracks to send'}
+		</h2>
 		<div
 			class="bg-surface-container focus-within:bg-surface-container-high flex w-full min-w-0 items-center gap-2 rounded-full px-3.5 transition-colors sm:w-60"
 		>

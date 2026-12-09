@@ -20,7 +20,7 @@ function reply(res: Response, outcome: FriendOutcome, message: string) {
 	return res.status(status).json({ error });
 }
 
-export function createFriendsRouter({ auth, friendships, playback }: Services) {
+export function createFriendsRouter({ auth, friendships, playback, peers }: Services) {
 	const router = express.Router();
 
 	router.use(requireSession(auth));
@@ -41,6 +41,7 @@ export function createFriendsRouter({ auth, friendships, playback }: Services) {
 
 	router.post('/me/requests/:id/accept', (req, res) => {
 		const outcome = friendships.accept(accountId(req), req.params.id);
+		if (outcome === 'ok') peers.refreshFriends(accountId(req), req.params.id);
 		return reply(res, outcome, 'Friend request accepted successfully');
 	});
 
@@ -51,6 +52,7 @@ export function createFriendsRouter({ auth, friendships, playback }: Services) {
 
 	router.delete('/me/:id', (req, res) => {
 		const outcome = friendships.remove(accountId(req), req.params.id);
+		if (outcome === 'ok') peers.refreshFriends(accountId(req), req.params.id);
 		return reply(res, outcome, 'Friend removed successfully');
 	});
 
