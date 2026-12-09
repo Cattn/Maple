@@ -34,6 +34,7 @@
 		isBatchOver,
 		isOver,
 		isReceived,
+		MAX_NAME,
 		openPlaylist,
 		playlistToSend,
 		renameSelf,
@@ -44,8 +45,6 @@
 		type IncomingBatch,
 		type SendTarget
 	} from '$lib/devices';
-
-	const MAX_NAME = 40;
 
 	/**
 	 * One track another device is sending to this one. This device's own sends are toasts (see
@@ -517,7 +516,6 @@
 			{:else if batch.status === 'receiving'}
 				{@const arriving = batch.settled < batch.count}
 				{@const file = batchInCurrent}
-				<!-- Overall: every file in the batch. -->
 				<div class="flex flex-col gap-2" role="group" aria-label="Overall progress">
 					<div class="text-on-surface-variant flex justify-between gap-3 text-xs">
 						<span class="min-w-0 truncate"
@@ -532,7 +530,6 @@
 					</div>
 					<LinearProgress percent={batch.size > 0 ? (batchInBytes / batch.size) * 100 : 0} />
 				</div>
-				<!-- The track arriving now. -->
 				<div class="flex flex-col gap-2" role="group" aria-label="Current track">
 					<div class="text-on-surface-variant flex justify-between gap-3 text-xs">
 						{#if file}
@@ -874,8 +871,6 @@
 			{@const id = current.id}
 
 			{#if current.done && current.duplicate}
-				<!-- The library already has this track: throw this one away, add it as a second copy,
-				     or swap it in for the old one. -->
 				{@const busy = current.cancelling}
 				<Button variant="text" disabled={busy} onclick={() => cancelIncoming(id)}
 					>{busy ? 'Discarding…' : 'Discard'}</Button
@@ -895,7 +890,6 @@
 					>{current.cancelling ? 'Canceling…' : 'Cancel'}</Button
 				>
 
-				<!-- A received track is added to the library once it arrives. -->
 				{#if current.done}
 					<Button variant="filled" disabled={current.cancelling} onclick={() => confirmIncoming(id)}
 						>Save</Button

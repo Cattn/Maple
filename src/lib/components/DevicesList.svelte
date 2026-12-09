@@ -8,6 +8,7 @@
 		incomingBatches,
 		isBatchOver,
 		MAX_BATCH_TRACKS,
+		MAX_NAME,
 		outgoingBatch,
 		planSync,
 		refreshDevices,
@@ -16,8 +17,6 @@
 		selfId
 	} from '$lib/devices';
 	import SelectTracks from './SelectTracks.svelte';
-
-	const MAX_NAME = 40; // max name allowed
 
 	let selecting = $state(false);
 	let renaming = $state(false);
@@ -31,9 +30,11 @@
 	type ReadyPlan = Extract<Plan, { ok: true }>;
 
 	const plans = new SvelteMap<string, Plan>();
-	
+
+	// Not reactive on purpose: the effect below writes to it, and a SvelteMap would make the
+	// effect run again after each write.
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity
-	const comparedAt = new Map<string, { counts: string }>(); 
+	const comparedAt = new Map<string, { counts: string }>();
 
 	// don't compare if a batch is active
 	let batchActive = $derived(

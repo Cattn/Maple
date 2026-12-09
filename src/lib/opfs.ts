@@ -339,7 +339,6 @@ export class OPFS {
 		}
 	}
 
-	/** Remove an audio file Maple stores, if it's there. */
 	public static async removeFile(id: string, ext: string) {
 		await file(`/tracks/${id}.${ext}`)
 			.remove()
@@ -619,7 +618,6 @@ export class OPFS {
 		return deleted;
 	}
 
-	/** Remove albums and artists that no longer have any tracks. */
 	public static async pruneEmptyCollections() {
 		for (const album of [...(await this.get().albums())]) {
 			if (!album.tracks?.length) await this.album().delete(album);
