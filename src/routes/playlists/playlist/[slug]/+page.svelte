@@ -6,6 +6,7 @@
 	import { refreshLibrary, tracks } from '$lib/global.svelte';
 	import { title, shuffleEnabled } from '$lib/store';
 	import { startPlayback } from '$lib/player';
+	import { sendPlaylist } from '$lib/devices';
 	import { confirmDialog } from '$lib/confirm.svelte';
 	import { Button } from 'm3-svelte';
 	import ListTrack from '$lib/components/ListTrack.svelte';
@@ -256,6 +257,14 @@
 			{/if}
 			<Button square variant="tonal" onclick={playPlaylist}>Play</Button>
 			<Button square variant="tonal" onclick={shufflePlaylist}>Shuffle</Button>
+			<Button
+				square
+				variant="tonal"
+				disabled={!displayedTracks.length}
+				onclick={() => playlist && sendPlaylist(playlist)}
+			>
+				Send
+			</Button>
 		</div>
 	</div>
 

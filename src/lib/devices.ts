@@ -170,6 +170,29 @@ export async function openSendPopup(toSend: ToSend) {
 	tracksToSend.set(toSend);
 }
 
+export async function sendAlbum(album: Album) {
+	const current = (await OPFS.get().album(album.id)) ?? album;
+	const ids = new Set(current.tracks ?? []);
+	// Album order (disc, then track number), so the tracks arrive that way.
+	const songs = (await OPFS.get().tracks())
+		.filter((song) => ids.has(song.id))
+		.sort(
+			(a, b) =>
+				(a.disk || 1) - (b.disk || 1) ||
+				(a.trackNumber || 0) - (b.trackNumber || 0) ||
+				a.title.localeCompare(b.title)
+		);
+	if (songs.length) await openSendPopup({ songs, album: current });
+}
+
+export async function sendPlaylist(playlist: Playlist) {
+	const current = (await OPFS.get().playlist(playlist.id)) ?? playlist;
+	const byId = new Map((await OPFS.get().tracks()).map((song) => [song.id, song]));
+	// The playlist's own order, so the other device's playlist matches.
+	const songs = [...new Set(current.tracks ?? [])].flatMap((id) => byId.get(id) ?? []);
+	if (songs.length) await openSendPopup({ songs, playlist: current });
+}
+
 export async function albumToSend({ id, name, artist, year, genre, image }: Album) {
 	const metadata = { ...(isUuid(id) && { id }), name, artist, year, ...(genre ? { genre } : {}) };
 	return withArtwork<AlbumMeta>(metadata, image);

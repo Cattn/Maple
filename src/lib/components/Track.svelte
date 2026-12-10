@@ -3,7 +3,7 @@
 	import UserSettings from '$lib/preferences/usersettings';
 	import { onMount } from 'svelte';
 	import type { Song, Playlist, Album, Artist } from '$lib/types';
-	import { playlists, tracks } from '$lib/global.svelte';
+	import { playlists } from '$lib/global.svelte';
 	import { OPFS } from '$lib/opfs';
 	import Artwork from './Artwork.svelte';
 	import { generatedArtwork, isGeneratedArtwork } from '$lib/artwork';
@@ -13,7 +13,7 @@
 	import { startPlayback } from '$lib/player';
 	import { recentlyPlayedManager, type QueueSource } from '$lib/store';
 	import { confirmDialog } from '$lib/confirm.svelte';
-	import { openSendPopup } from '$lib/devices';
+	import { openSendPopup, sendAlbum, sendPlaylist } from '$lib/devices';
 
 	const CONTEXT_MENU_EVENT = 'track-context-menu-open';
 
@@ -320,19 +320,7 @@
 			clearTimeout(hideSubmenuTimeout);
 			hideSubmenuTimeout = null;
 		}
-		if (!album) return;
-		// The album's tracks, in album order (disc, then track number), so they arrive that way.
-		const current = (await OPFS.get().album(album.id)) ?? album;
-		const ids = new Set(current.tracks ?? []);
-		const songs = tracks()
-			.filter((song) => ids.has(song.id))
-			.sort(
-				(a, b) =>
-					(a.disk || 1) - (b.disk || 1) ||
-					(a.trackNumber || 0) - (b.trackNumber || 0) ||
-					a.title.localeCompare(b.title)
-			);
-		if (songs.length) await openSendPopup({ songs, album: current });
+		if (album) await sendAlbum(album);
 	}
 
 	async function handleSendPlaylistToDevice() {
@@ -342,12 +330,7 @@
 			clearTimeout(hideSubmenuTimeout);
 			hideSubmenuTimeout = null;
 		}
-		if (!playlist) return;
-		// The playlist's tracks in its own order, so the other device's playlist matches.
-		const current = (await OPFS.get().playlist(playlist.id)) ?? playlist;
-		const byId = new Map(tracks().map((song) => [song.id, song]));
-		const songs = [...new Set(current.tracks ?? [])].flatMap((id) => byId.get(id) ?? []);
-		if (songs.length) await openSendPopup({ songs, playlist: current });
+		if (playlist) await sendPlaylist(playlist);
 	}
 
 	function handlePlaylistHover() {
