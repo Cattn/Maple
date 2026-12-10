@@ -139,6 +139,9 @@ export class PeerManager {
 			this.io.to(room).emit('peer:devices', devices);
 		};
 
+		// Sent before registering, so a device that has transfers turned off still sees who's online.
+		client.emit('peer:friends', this.onlineFriends(user.id));
+
         client.on('peer:register', (registration) => {
 			const sessionExpiresAt = activeSession(this.db, user);
 			// if the session has expired, disconnect the client
@@ -181,11 +184,9 @@ export class PeerManager {
 				entry.device = { id, name, deviceType, trackCount };
 			}
 
-			const firstRegistration = registeredDeviceId === undefined;
 			entry.socketIds.add(client.id);
 			registeredDeviceId = id;
 			publish();
-			if (firstRegistration) client.emit('peer:friends', this.onlineFriends(user.id));
 			if (cameOnline) this.publishPresence(user.id);
 		});
 

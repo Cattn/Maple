@@ -29,7 +29,7 @@ import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
 import { IFS } from './ifs';
 import { OPFS } from './opfs';
-import { onlineFriends } from './store';
+import { onlineFriends, p2pEnabled } from './store';
 import { INTERNAL_LOCATION } from './preferences/usersettings';
 import { entriesOf, markTracksGone, recordTransfer } from './transferHistory';
 import type { FinishedTransfer, HistoryItem, TransferOutcome as Outcome } from './transferHistory';
@@ -310,7 +310,7 @@ function updateOutgoingBatch(id: string, change: Partial<OutgoingBatch>) {
 }
 
 function record(entry: Omit<FinishedTransfer, 'endedAt'>) {
-	if (recorded.has(entry.id)) return;
+	if (recorded.has(entry.id) || !get(p2pEnabled)) return;
 	recorded.add(entry.id);
 	recordTransfer({ ...entry, endedAt: Date.now() });
 }
@@ -411,7 +411,17 @@ function registration(id: string, name = localStorage.getItem(NAME_KEY)?.trim() 
 
 function register() {
 	const id = get(selfId);
-	if (socket?.connected && id) socket.emit('peer:register', registration(id));
+	if (socket?.connected && id && get(p2pEnabled)) socket.emit('peer:register', registration(id));
+}
+
+if (browser) {
+	const unsubscribe = p2pEnabled.subscribe((enabled) => {
+		if (!socket?.connected) return;
+		// The server has no way to unregister a device, but it drops one whose socket disconnects.
+		if (enabled) register();
+		else socket.disconnect().connect();
+	});
+	import.meta.hot?.dispose(unsubscribe);
 }
 
 // ask the server for the latest device list
@@ -435,7 +445,7 @@ export function renameSelf(name: string) {
 	const id = get(selfId);
 	if (!trimmed || trimmed.length > MAX_NAME || !id) return;
 	localStorage.setItem(NAME_KEY, trimmed);
-	socket?.emit('peer:register', registration(id, trimmed));
+	register();
 }
 
 export function watchDevices(client: MapleSocket) {
@@ -443,9 +453,12 @@ export function watchDevices(client: MapleSocket) {
 	const myId = getBrowserDeviceId();
 	myId.then((id) => selfId.set(id));
 	client.on('connect', async () => {
-		client.emit('peer:register', registration(await myId));
+		const id = await myId;
+		if (get(p2pEnabled)) client.emit('peer:register', registration(id));
 	});
-	client.on('peer:devices', (list) => {
+	client.on('peer:devices', (all) => {
+		// Other devices are still sent to the account while this one is hidden.
+		const list = get(p2pEnabled) ? all : [];
 		const gone = get(devices).filter((d) => !list.some((device) => device.id === d.id));
 		devices.set(list);
 		dropDevices((id) => gone.some((d) => d.id === id));

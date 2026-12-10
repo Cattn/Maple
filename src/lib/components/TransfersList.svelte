@@ -1,5 +1,8 @@
 <script lang="ts">
 	import { Button } from 'm3-svelte';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { p2pEnabled } from '$lib/store';
 	import SelectTracks from './SelectTracks.svelte';
 	import BatchTracks, { type BatchTrackRow, type BatchTrackStatus } from './BatchTracks.svelte';
 	import {
@@ -96,6 +99,29 @@
 
 {#if selecting}
 	<SelectTracks onclose={() => (selecting = false)} />
+{:else if !$p2pEnabled}
+	<div class="mt-19 flex flex-col items-center justify-center py-16 text-center">
+		<div
+			class="bg-surface-container text-on-surface-variant mb-4 flex h-14 w-14 items-center justify-center rounded-full"
+			aria-hidden="true"
+		>
+			<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24">
+				<path fill="currentColor" d="M3 20v-6l8-2l-8-2V4l19 8z" />
+			</svg>
+		</div>
+		<p class="text-on-surface text-lg font-bold">Transfers are off</p>
+		<p class="text-on-surface-variant mt-1 max-w-xs text-sm">
+			Turn on peer-to-peer transfers to send tracks to your other devices and friends.
+		</p>
+		<div class="mt-5">
+			<Button
+				variant="filled"
+				onclick={() => goto(resolve('/settings'), { state: { settingsSection: 'app' } })}
+			>
+				Open settings
+			</Button>
+		</div>
+	</div>
 {:else if $transferHistory.length === 0}
 	<div class="flex flex-col items-center justify-center py-16 text-center">
 		<div

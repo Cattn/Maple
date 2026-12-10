@@ -15,6 +15,8 @@ export const onlineFriends = writable<ReadonlySet<string>>(new Set());
 export const isLoggedIn = writable(false);
 /** The "socket" preference. socketManager connects or disconnects whenever it changes. */
 export const socketEnabled = writable(UserSettings.preferences.socket);
+/** The "p2p" preference. While it's off this device doesn't register, so it can't send or receive. */
+export const p2pEnabled = writable(UserSettings.preferences.p2p);
 export type AppInstallPromptEvent = Event & {
 	prompt(): Promise<void>;
 	userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;

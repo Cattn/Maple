@@ -9,7 +9,7 @@
 	import { IFS } from '$lib/ifs';
 	import UserSettings, { INTERNAL_LOCATION } from '$lib/preferences/usersettings';
 	import { openTrackFile } from '$lib/library';
-	import { friends, isLoggedIn, onlineFriends } from '$lib/store';
+	import { friends, isLoggedIn, onlineFriends, p2pEnabled, socketEnabled } from '$lib/store';
 	import { SERVER } from '$lib/api/server';
 	import type { Friend } from '$lib/types';
 	import DeviceMessage from './DeviceMessage.svelte';
@@ -92,6 +92,11 @@
 	let songs = $derived($tracksToSend?.songs ?? []);
 	let pickedAlbum = $derived($tracksToSend?.album);
 	let pickedPlaylist = $derived($tracksToSend?.playlist);
+	let turnedOff = $derived(
+		[!$p2pEnabled && 'peer-to-peer transfers', !$socketEnabled && 'live updates']
+			.filter(Boolean)
+			.join(' and ')
+	);
 
 	let open = $derived(!!current || picking || !!batchIn);
 
@@ -363,6 +368,11 @@
 	function signIn() {
 		tracksToSend.set(null);
 		goto(resolve('/login'));
+	}
+
+	function openSettings() {
+		tracksToSend.set(null);
+		goto(resolve('/settings'), { state: { settingsSection: 'app' } });
 	}
 
 	function startRename() {
@@ -692,6 +702,10 @@
 
 			{#if !$isLoggedIn}
 				<p class="text-on-surface-variant text-sm">Sign in to send tracks to your other devices.</p>
+			{:else if turnedOff}
+				<p class="text-on-surface-variant text-sm">
+					Turn on {turnedOff} in Settings to send tracks to your other devices.
+				</p>
 			{:else}
 				<div class="flex flex-col gap-2" role="group" aria-label="Your devices">
 					<div
@@ -900,7 +914,11 @@
 			<Button variant="text" onclick={close}>Close</Button>
 		{:else if picking}
 			<Button variant="text" onclick={close}>Cancel</Button>
-			{#if $isLoggedIn}
+			{#if !$isLoggedIn}
+				<Button variant="filled" onclick={signIn}>Sign in</Button>
+			{:else if turnedOff}
+				<Button variant="filled" onclick={openSettings}>Open settings</Button>
+			{:else}
 				<Button
 					variant="filled"
 					onclick={sendPicked}
@@ -908,8 +926,6 @@
 				>
 					{sending ? 'Sending…' : targetName ? `Send to ${targetName}` : 'Send'}
 				</Button>
-			{:else}
-				<Button variant="filled" onclick={signIn}>Sign in</Button>
 			{/if}
 		{/if}
 	{/snippet}

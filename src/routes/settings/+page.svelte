@@ -2,6 +2,7 @@
 	import { Button, Dialog, Switch } from 'm3-svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { version, dev } from '$app/environment';
 	import { onDestroy, onMount } from 'svelte';
 	import { get } from 'svelte/store';
@@ -15,7 +16,8 @@
 		appInstalled,
 		appUpdateReady,
 		title,
-		socketEnabled
+		socketEnabled,
+		p2pEnabled
 	} from '$lib/store';
 	import {
 		themeSettings,
@@ -27,6 +29,7 @@
 	import { loadSession } from '$lib/api/auth';
 	import UserSettings, { INTERNAL_LOCATION } from '$lib/preferences/usersettings';
 	import { Settings } from '$lib/preferences/fetch';
+	import { clearTransferHistory } from '$lib/transferHistory';
 	import AccountSecurity from '$lib/components/AccountSecurity.svelte';
 	import ThemeColorPicker from '$lib/components/ThemeColorPicker.svelte';
 	import SelectMenu from '$lib/components/SelectMenu.svelte';
@@ -37,8 +40,11 @@
 
 	type SectionId = 'account' | 'appearance' | 'library' | 'connections' | 'app';
 
-	let activeSection = $state<SectionId>(get(isLoggedIn) ? 'account' : 'appearance');
-	let hasManuallyNavigated = false;
+	const linkedSection = page.state.settingsSection;
+	let activeSection = $state<SectionId>(
+		linkedSection ?? (get(isLoggedIn) ? 'account' : 'appearance')
+	);
+	let hasManuallyNavigated = linkedSection !== undefined;
 	let mobileTabsEl: HTMLElement | undefined = $state();
 	let tabsCanScrollLeft = $state(false);
 	let tabsCanScrollRight = $state(false);
@@ -334,12 +340,14 @@
 	let connectionsChanges = $derived(
 		($isLoggedIn
 			? Number(listeningPublic !== initialListeningPublic) +
-				Number(socketCommunicationEnabled !== initialSocketCommunicationEnabled) +
 				Number(discordRpcEnabled !== initialDiscordRpcEnabled)
 			: 0) + Number(webhookEnabled !== initialWebhookEnabled || webhookUrl !== initialWebhookUrl)
 	);
 	let appChanges = $derived(
-		Number(p2pTransfersEnabled !== initialP2pTransfersEnabled) +
+		($isLoggedIn
+			? Number(socketCommunicationEnabled !== initialSocketCommunicationEnabled)
+			: 0) +
+			Number(p2pTransfersEnabled !== initialP2pTransfersEnabled) +
 			Number(loggingEnabled !== initialLoggingEnabled) +
 			Number(developerModeEnabled !== initialDeveloperModeEnabled)
 	);
@@ -465,6 +473,8 @@
 			if (p2pTransfersEnabled !== initialP2pTransfersEnabled) {
 				preferencesSettings.set('p2p', p2pTransfersEnabled);
 				UserSettings.preferences.p2p = p2pTransfersEnabled;
+				p2pEnabled.set(p2pTransfersEnabled);
+				if (!p2pTransfersEnabled) clearTransferHistory();
 				initialP2pTransfersEnabled = p2pTransfersEnabled;
 			}
 
@@ -1289,7 +1299,7 @@
 						>
 							<div class="border-outline-variant/40 border-b px-5 py-3.5">
 								<h3 class="text-on-surface-variant text-xs font-semibold tracking-wider uppercase">
-									Social &amp; live sync
+									Social
 								</h3>
 							</div>
 
@@ -1314,30 +1324,6 @@
 											id="public-listening"
 											bind:checked={listeningPublic}
 											aria-describedby="public-listening-help"
-										/>
-									</label>
-								</div>
-
-								<div class="flex items-center justify-between gap-4 px-5 py-4">
-									<div class="min-w-0 flex-1">
-										<label
-											for="socket-communication"
-											class="text-on-surface block cursor-pointer text-sm font-semibold"
-										>
-											Live server connection
-										</label>
-										<p
-											id="socket-communication-help"
-											class="text-on-surface-variant mt-0.5 text-xs leading-relaxed"
-										>
-											Get live updates for friends and playback activity.
-										</p>
-									</div>
-									<label class="shrink-0 cursor-pointer">
-										<Switch
-											id="socket-communication"
-											bind:checked={socketCommunicationEnabled}
-											aria-describedby="socket-communication-help"
 										/>
 									</label>
 								</div>
@@ -1528,28 +1514,59 @@
 							</h3>
 						</div>
 
-						<div class="flex items-center justify-between gap-4 px-5 py-4">
-							<div class="min-w-0 flex-1">
-								<label
-									for="p2p-transfers"
-									class="text-on-surface block cursor-pointer text-sm font-semibold"
-								>
-									Peer-to-peer transfers
+						<div class="divide-outline-variant/40 divide-y">
+							{#if $isLoggedIn}
+								<div class="flex items-center justify-between gap-4 px-5 py-4">
+									<div class="min-w-0 flex-1">
+										<label
+											for="socket-communication"
+											class="text-on-surface block cursor-pointer text-sm font-semibold"
+										>
+											Live updates
+										</label>
+										<p
+											id="socket-communication-help"
+											class="text-on-surface-variant mt-0.5 text-xs leading-relaxed"
+										>
+											Stay connected to Maple for friends’ activity and transfers between devices.
+										</p>
+									</div>
+									<label class="shrink-0 cursor-pointer">
+										<Switch
+											id="socket-communication"
+											bind:checked={socketCommunicationEnabled}
+											aria-describedby="socket-communication-help"
+										/>
+									</label>
+								</div>
+							{/if}
+
+							<div class="flex items-center justify-between gap-4 px-5 py-4">
+								<div class="min-w-0 flex-1">
+									<label
+										for="p2p-transfers"
+										class="text-on-surface block cursor-pointer text-sm font-semibold"
+									>
+										Peer-to-peer transfers
+									</label>
+									<p
+										id="p2p-transfers-help"
+										class="text-on-surface-variant mt-0.5 text-xs leading-relaxed"
+									>
+										Send and receive tracks with your other devices and friends. Turning this off
+										hides this device from them and clears its transfer history.{$isLoggedIn && !socketCommunicationEnabled
+											? ' Needs live updates.'
+											: ''}
+									</p>
+								</div>
+								<label class="shrink-0 cursor-pointer">
+									<Switch
+										id="p2p-transfers"
+										bind:checked={p2pTransfersEnabled}
+										aria-describedby="p2p-transfers-help"
+									/>
 								</label>
-								<p
-									id="p2p-transfers-help"
-									class="text-on-surface-variant mt-0.5 text-xs leading-relaxed"
-								>
-									Transfer your library to other devices via peer-to-peer connections.
-								</p>
 							</div>
-							<label class="shrink-0 cursor-pointer">
-								<Switch
-									id="p2p-transfers"
-									bind:checked={p2pTransfersEnabled}
-									aria-describedby="p2p-transfers-help"
-								/>
-							</label>
 						</div>
 					</div>
 
