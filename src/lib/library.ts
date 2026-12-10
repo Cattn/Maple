@@ -130,8 +130,8 @@ async function parseMetadataFast(file: File) {
 /**
  * What to do with a transferred track the library already has. keep-both: add it alongside the
  * one already there. replace: add it, then delete the old one (it takes the old one's place in
- * playlists). Replacing a track from a linked folder only removes it from the library: its file
- * stays in the folder.
+ * playlists). Replacing a track from a linked folder also deletes its file from the folder. If
+ * Maple may not write to that folder, the track is not replaced and nothing is added.
  */
 export type DuplicateChoice = 'keep-both' | 'replace';
 
@@ -140,7 +140,7 @@ export type DuplicateChoice = 'keep-both' | 'replace';
  * linked folder): one with the same ID, or else one with the same title and artist, preferring a
  * copy Maple stores itself.
  */
-function findDuplicate(tracks: Song[], metadata: Pick<Song, 'id' | 'title' | 'artist'>) {
+function findDuplicate(tracks: Song[], metadata: Pick<Song, 'title' | 'artist'> & { id?: string }) {
 	const matches = tracks.filter((t) => t.title === metadata.title && t.artist === metadata.artist);
 	return (
 		tracks.find((t) => t.id === metadata.id) ??
@@ -156,6 +156,19 @@ export async function findDuplicateTrack(
 	return findDuplicate(await OPFS.get().tracks(), metadata);
 }
 
+/** The linked folders that hold the copies `tracks` would replace. */
+export async function linkedFoldersToReplace(
+	tracks: Pick<Song, 'title' | 'artist'>[]
+): Promise<string[]> {
+	const library = await OPFS.get().tracks();
+	const folders = new Set<string>();
+	for (const track of tracks) {
+		const source = findDuplicate(library, track)?.source;
+		if (source?.kind === 'linked-folder') folders.add(source.folderId);
+	}
+	return [...folders];
+}
+
 /**
  * Add a track another device sent. If the library already has it (see findDuplicateTrack),
  * `onDuplicate` says what to do; without it nothing is added and 'already-exists' is returned.
@@ -163,11 +176,14 @@ export async function findDuplicateTrack(
  * the file into. When the track was sent as part of an album, `album` is that album's metadata
  * and `artwork` its cover: the track is filed under it, and a new album gets that cover rather
  * than the one embedded in the file. Resolves with what happened and the ID the track has in
- * this library: the one it was added under, or for 'already-exists' the copy already there.
+ * this library: the one it was added under, or for 'already-exists' and 'not-replaced' the copy
+ * already there. `oldFileKept` is set when a replaced copy's file couldn't be deleted from its
+ * linked folder.
  */
 export interface TransferredTrackResult {
-	result: 'imported' | 'kept-both' | 'replaced' | 'already-exists';
+	result: 'imported' | 'kept-both' | 'replaced' | 'already-exists' | 'not-replaced';
 	id: string;
+	oldFileKept?: boolean;
 }
 
 export async function importTransferredTrack(
@@ -241,6 +257,10 @@ async function saveTransferredTrack(
 		if (album && (await adoptReceivedAlbum(album, artwork))) await refreshLibrary();
 		return { result: 'already-exists', id: duplicate.id };
 	}
+	const old = onDuplicate === 'replace' ? duplicate : undefined;
+	if (old?.source?.kind === 'linked-folder' && !(await IFS.canWrite(old.source.folderId))) {
+		return { result: 'not-replaced', id: old.id };
+	}
 
 	const picture = artwork ? undefined : (await parseMetadataFast(audio))?.common.picture?.[0];
 	const cover = artwork ?? (picture
@@ -251,8 +271,22 @@ async function saveTransferredTrack(
 	// track keeps the sender's ID unless a track here already has it (e.g. keeping both copies).
 	const inPlace = !!duplicate && onDuplicate === 'replace' && duplicate.id === metadata.id;
 	const id = inPlace || !tracks.some((t) => t.id === metadata.id) ? metadata.id : uuidv4();
+	// The old file goes first when the new one goes into the same folder, so the new one can take
+	// its name instead of getting a numbered one.
+	const setAside =
+		old?.source?.kind === 'linked-folder' && old.source.folderId === location
+			? await IFS.setAside(old.source)
+			: undefined;
+	const restoreOld = () =>
+		setAside?.restore().catch((error) => console.error("Couldn't restore the old file:", error));
 	// Written into the linked folder first, so the track can point at where it landed.
-	const saved = location === INTERNAL_LOCATION ? undefined : await IFS.saveFile(location, audio);
+	let saved: Awaited<ReturnType<typeof IFS.saveFile>> | undefined;
+	try {
+		saved = location === INTERNAL_LOCATION ? undefined : await IFS.saveFile(location, audio);
+	} catch (error) {
+		await restoreOld();
+		throw error;
+	}
 	const track: Song = {
 		...metadata,
 		...(album ? { album: album.name } : {}),
@@ -294,11 +328,13 @@ async function saveTransferredTrack(
 		if (!inPlace) {
 			await OPFS.discardImportedTrack(track).catch(() => {});
 			await saved?.remove().catch(() => {});
+			await restoreOld();
 		} else if (!swapped) {
 			// The old copy is still in place. Remove the new file, unless it was written over the
 			// old one (same ID and file type in Maple's storage): that can't be undone.
 			await saved?.remove().catch(() => {});
 			if (!saved && track.ext !== duplicate.ext) await OPFS.removeFile(track.id, track.ext);
+			await restoreOld();
 			await refreshLibrary();
 		} else {
 			// The new copy is in place but may be missing from its album or artist.
@@ -323,7 +359,21 @@ async function saveTransferredTrack(
 	}
 	await refreshLibrary();
 	if (!duplicate) return { result: 'imported', id: track.id };
-	return { result: onDuplicate === 'replace' ? 'replaced' : 'kept-both', id: track.id };
+	if (onDuplicate !== 'replace') return { result: 'kept-both', id: track.id };
+	// A set-aside file is already gone, and the new file may now have its path.
+	const oldFileKept = !setAside && !(await removeReplacedFile(duplicate));
+	return { result: 'replaced', id: track.id, oldFileKept };
+}
+
+async function removeReplacedFile(old: Song): Promise<boolean> {
+	if (old.source?.kind !== 'linked-folder') return true;
+	try {
+		await IFS.removeFile(old.source);
+		return true;
+	} catch (error) {
+		console.error("Couldn't delete the replaced track's file:", error);
+		return false;
+	}
 }
 
 /**

@@ -176,6 +176,54 @@ export class IFS {
 		};
 	}
 
+	public static async canWrite(folderId: string): Promise<boolean> {
+		const folder = (await this.getFolder(folderId)) as FileSystemDirectoryHandle & {
+			queryPermission?: (options: { mode: 'readwrite' }) => Promise<PermissionState>;
+		};
+		return !folder.queryPermission || (await folder.queryPermission({ mode: 'readwrite' })) === 'granted';
+	}
+
+	public static async removeFile(source: LinkedSource): Promise<void> {
+		const folder = await this.getFolder(source.folderId);
+		if (!(await this.canWrite(source.folderId))) {
+			throw new Error(`Maple may not delete files in “${folder.name}”.`);
+		}
+		const fileName = source.path.at(-1);
+		if (!fileName) throw new Error('The linked track is missing its file name.');
+		try {
+			const directory = await this.directoryAt(folder, source.path.slice(0, -1));
+			await directory.removeEntry(fileName);
+		} catch (error) {
+			if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error;
+		}
+	}
+
+	public static async setAside(source: LinkedSource): Promise<{ restore: () => Promise<void> }> {
+		const fileName = source.path.at(-1);
+		if (!fileName) throw new Error('The linked track is missing its file name.');
+		const folder = await this.getFolder(source.folderId);
+		const directory = await this.directoryAt(folder, source.path.slice(0, -1));
+		const handle = await directory.getFileHandle(fileName);
+		const file = await handle.getFile();
+		// Copied now because a File from a handle reads lazily, and fails once its entry is deleted.
+		const bytes = new Blob([await file.arrayBuffer()], { type: file.type });
+		await directory.removeEntry(fileName);
+		return {
+			restore: async () => {
+				const restored = await directory.getFileHandle(fileName, { create: true });
+				const writable = await restored.createWritable();
+				await writable.write(bytes);
+				await writable.close();
+			}
+		};
+	}
+
+	private static async directoryAt(folder: FileSystemDirectoryHandle, path: string[]) {
+		let directory = folder;
+		for (const name of path) directory = await directory.getDirectoryHandle(name);
+		return directory;
+	}
+
 	private static async freeName(folder: FileSystemDirectoryHandle, name: string): Promise<string> {
 		const dot = name.lastIndexOf('.');
 		const stem = dot > 0 ? name.slice(0, dot) : name;

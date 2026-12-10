@@ -92,7 +92,7 @@ export interface IncomingTransfer {
 	cancelling?: boolean;
 	batchId?: string;
 	error?: string;
-	duplicate?: { title: string; artist: string; linked: boolean };
+	duplicate?: { title: string; artist: string; linkedFolderId?: string };
 	/** Where a single track goes once it has arrived, picked when it was accepted. */
 	saveTo?: { location: string; folderName?: string };
 }
@@ -683,8 +683,13 @@ async function startReceiving(offer: TransferOffer) {
 		if (stale()) return;
 		try {
 			const existing = await (await import('./library')).findDuplicateTrack(start.track);
-			const linked = existing?.source?.kind === 'linked-folder';
-			const duplicate = existing && { title: existing.title, artist: existing.artist, linked };
+			const source = existing?.source;
+			const linkedFolderId = source?.kind === 'linked-folder' ? source.folderId : undefined;
+			const duplicate = existing && {
+				title: existing.title,
+				artist: existing.artist,
+				linkedFolderId
+			};
 			if (duplicate) incoming.update(id, { duplicate });
 		} catch {
 			// Not knowing just means the popup doesn't ask; importing still won't overwrite it.
@@ -747,6 +752,12 @@ export async function confirmIncoming(
 	const { location = transfer.saveTo?.location ?? INTERNAL_LOCATION, onDuplicate } = options;
 	const folder = await folderAccess(location);
 	if (!folder || (location !== INTERNAL_LOCATION && !incoming.find(id))) return; // closed meanwhile
+
+	const oldFolder = onDuplicate === 'replace' ? transfer.duplicate?.linkedFolderId : undefined;
+	if (oldFolder) {
+		if (!(await folderAccess(oldFolder))) return cancelIncoming(id);
+		if (!incoming.find(id)) return; // closed meanwhile
+	}
 	await saveReceived(transfer, location, folder.name, transfer.duplicate ? onDuplicate : undefined);
 }
 
@@ -771,27 +782,34 @@ async function saveReceived(
 		const file = new File([audio], track.fileName, { type: audio.type });
 		const cover = artwork && new Blob([artwork.bytes], { type: artwork.type });
 		const imported = await importTransferredTrack(file, track, onDuplicate, location, cover, album);
-		const { result, id: trackId } = imported;
+		const { result, id: trackId, oldFileKept } = imported;
 		const where = folderName ? `Saved in “${folderName}”.` : undefined;
+		const kept = oldFileKept ? 'The old file is still in its linked folder.' : undefined;
 		if (result === 'already-exists') {
 			recordIncoming(transfer, quiet ? 'discarded' : 'imported', 'Already in your library.', track);
 			notify(() => toast.info(`${title} is already in your library.`));
+		} else if (result === 'not-replaced') {
+			const why = 'Maple may not delete the old file from its linked folder.';
+			recordIncoming(transfer, 'discarded', `Not replaced: ${why}`, track);
+			notify(() => toast.error(`Couldn't replace ${title}`, { description: why }));
 		} else {
 			const [text, message] = {
 				imported: [undefined, `Added ${title} to your library.`],
 				replaced: ['Replaced the copy in your library.', `Replaced ${title} in your library.`],
 				'kept-both': ['Added as a second copy.', `Added another copy of ${title} to your library.`]
 			}[result] as [string | undefined, string];
-			const detail = [text, where].filter(Boolean).join(' ') || undefined;
+			const detail = [text, where, kept].filter(Boolean).join(' ') || undefined;
 			recordIncoming(transfer, 'imported', detail, track);
-			notify(() => toast.success(message, { description: where }));
+			const description = [where, kept].filter(Boolean).join(' ') || undefined;
+			notify(() => toast.success(message, { description }));
 		}
 		// One track sent from a playlist as a single offer: the playlist is made from it straight
 		// away. This client sends such a track as a batch, but an older client sends a single offer.
 		if (!transfer.batchId && playlist && trackId) {
 			void addReceivedPlaylist(playlist, [trackId], playlistArtwork);
 		}
-		return { outcome: result === 'already-exists' ? 'skipped' : 'imported', trackId };
+		const skipped = result === 'already-exists' || result === 'not-replaced';
+		return { outcome: skipped ? 'skipped' : 'imported', trackId };
 	} catch (error) {
 		const reason = errorText(error, 'Something went wrong.');
 		recordIncoming(transfer, 'failed', `Couldn't add it to your library: ${reason}`, track);
@@ -1067,10 +1085,21 @@ export async function acceptBatch(
 	const folder = await folderAccess(location);
 	const back = (b: IncomingBatch) => (b.status === 'answering' ? 'pending' : b.status);
 	if (!folder) return batchesIn.update(id, (b) => ({ status: back(b) }));
+	if (onDuplicate === 'replace' && batch.tracks) await requestReplaceAccess(batch.tracks);
 	const now = batchesIn.find(id);
 	if (now?.status !== 'answering' || !now.transferId) return; // ended meanwhile
 	batchesIn.update(id, { status: 'receiving', location, folderName: folder.name, onDuplicate });
 	await answerOffer(now.transferId, true);
+}
+async function requestReplaceAccess(tracks: TransferBatchTrack[]) {
+	try {
+		const { linkedFoldersToReplace } = await import('./library');
+		for (const folderId of await linkedFoldersToReplace(tracks)) {
+			await IFS.requestWriteAccess(folderId).catch(() => {});
+		}
+	} catch (error) {
+		console.error("Couldn't ask for access to the linked folders:", error);
+	}
 }
 export async function declineBatch(id: string) {
 	const batch = batchesIn.find(id);

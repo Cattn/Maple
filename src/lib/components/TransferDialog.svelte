@@ -65,7 +65,7 @@
 		/** Waiting for the server to confirm a cancel. */
 		cancelling: boolean;
 		/** The library already has this track (see IncomingTransfer). */
-		duplicate?: { title: string; artist: string; linked: boolean };
+		duplicate?: { title: string; artist: string; linkedFolderId?: string };
 		error?: string;
 	}
 
@@ -635,8 +635,8 @@
 						You already have <span class="text-on-surface font-semibold"
 							>{shown.duplicate.title}</span
 						>{shown.duplicate.artist ? ` by ${shown.duplicate.artist}` : ''}. Keep both, or replace
-						the one you have? Replacing keeps its place in your playlists{shown.duplicate.linked
-							? ', and removes the old one from your library but not from its linked folder'
+						the one you have? Replacing keeps its place in your playlists{shown.duplicate.linkedFolderId
+							? ', and deletes the old file from its linked folder'
 							: ''}.
 					</p>
 				{/if}
