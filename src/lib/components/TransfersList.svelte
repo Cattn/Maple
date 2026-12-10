@@ -4,12 +4,14 @@
 	import BatchTracks, { type BatchTrackRow, type BatchTrackStatus } from './BatchTracks.svelte';
 	import {
 		alreadyThere,
+		canResend,
 		clearTransferHistory,
 		historySections,
 		transferHistory,
-		type FinishedTransfer
+		type FinishedTransfer,
+		type HistoryItem
 	} from '$lib/transferHistory';
-	import { countTracks } from '$lib/devices';
+	import { countTracks, resendTransfer } from '$lib/devices';
 
 	/**
 	 * The Transfers tab on the Social page: the latest transfers that ended on this device, kept
@@ -74,6 +76,24 @@
 	</Button>
 {/snippet}
 
+{#snippet resendButton(item: HistoryItem)}
+	{@const label = item.kind === 'batch' ? 'Send these tracks again' : 'Send this track again'}
+	<button
+		type="button"
+		title={label}
+		aria-label={label}
+		onclick={() => resendTransfer(item)}
+		class="text-on-surface-variant hover:bg-on-surface/10 hover:text-on-surface flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border-none bg-transparent transition-colors"
+	>
+		<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+			<path
+				fill="currentColor"
+				d="M12 20q-3.35 0-5.675-2.325T4 12t2.325-5.675T12 4q1.725 0 3.3.712T18 6.75V4h2v7h-7V9h4.2q-.8-1.4-2.187-2.2T12 6Q9.5 6 7.75 7.75T6 12t1.75 4.25T12 18q1.925 0 3.475-1.1T17.65 14h2.1q-.7 2.65-2.85 4.325T12 20"
+			/>
+		</svg>
+	</button>
+{/snippet}
+
 {#if selecting}
 	<SelectTracks onclose={() => (selecting = false)} />
 {:else if $transferHistory.length === 0}
@@ -113,6 +133,10 @@
 				</div>
 				<div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
 					{#each section.items as item (item.id)}
+						{#snippet resend()}
+							{@render resendButton(item)}
+						{/snippet}
+						{@const action = canResend(item) ? resend : undefined}
 						{#if item.kind === 'batch'}
 							{@const latest = item.entries[item.entries.length - 1]}
 							{@const count = countTracks(item.entries.length)}
@@ -126,6 +150,7 @@
 									details={batchDetails}
 									tracks={rows(item.entries)}
 									icon={latest.batchKind ?? 'tracks'}
+									{action}
 								/>
 							</div>
 						{:else}
@@ -139,6 +164,7 @@
 									title={entry.title || 'Untitled'}
 									details={trackDetails}
 									icon="track"
+									{action}
 								/>
 							</div>
 						{/if}

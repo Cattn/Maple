@@ -15,10 +15,20 @@ export type TransferOutcome =
 	| 'failed';
 type FinishedBase = { id: string; direction: 'in' | 'out'; title: string; artist?: string };
 type FinishedInfo = { size: number; peer: string; outcome: TransferOutcome; detail?: string };
+type FinishedResend = { trackId?: string; targetId?: string; tracksGone?: boolean };
 // A batch's files share `batch` (its ID); `batchName` is the album's or playlist's name, if it's
-// one, and `batchKind` says which.
-type FinishedBatch = { batch?: string; batchName?: string; batchKind?: 'album' | 'playlist' };
-export type FinishedTransfer = FinishedBase & FinishedInfo & FinishedBatch & { endedAt: number };
+// one, and `batchKind` says which. One entry of a sent batch holds `batchTrackIds`, every track it
+// was to send, since the tracks after one that ended the batch are never recorded.
+type FinishedBatch = {
+	batch?: string;
+	batchName?: string;
+	batchKind?: 'album' | 'playlist';
+	batchTrackIds?: string[];
+};
+export type FinishedTransfer = FinishedBase &
+	FinishedInfo &
+	FinishedResend &
+	FinishedBatch & { endedAt: number };
 
 /**
  * One card: a track sent on its own, or a batch (several tracks, an album or a playlist) with
@@ -77,6 +87,11 @@ function itemsOf(history: FinishedTransfer[]) {
 	return list;
 }
 
+export const entriesOf = (item: HistoryItem) =>
+	item.kind === 'batch' ? item.entries : [item.entry];
+
+export const canResend = (item: HistoryItem) => !entriesOf(item).some((e) => e.tracksGone);
+
 export function historySections(history: FinishedTransfer[]): HistorySection[] {
 	const items = itemsOf(history);
 	return SECTIONS.map(({ title, outcomes }) => ({
@@ -134,6 +149,16 @@ if (browser) {
 export function recordTransfer(entry: FinishedTransfer) {
 	transferHistory.update((list) => {
 		const updated = prune([entry, ...list]);
+		save(updated);
+		return updated;
+	});
+}
+
+export function markTracksGone(itemId: string) {
+	transferHistory.update((list) => {
+		const updated = list.map((entry) =>
+			(entry.batch ?? entry.id) === itemId ? { ...entry, tracksGone: true } : entry
+		);
 		save(updated);
 		return updated;
 	});

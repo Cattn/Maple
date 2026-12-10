@@ -31,8 +31,8 @@ import { IFS } from './ifs';
 import { OPFS } from './opfs';
 import { onlineFriends } from './store';
 import { INTERNAL_LOCATION } from './preferences/usersettings';
-import { recordTransfer } from './transferHistory';
-import type { FinishedTransfer, TransferOutcome as Outcome } from './transferHistory';
+import { entriesOf, markTracksGone, recordTransfer } from './transferHistory';
+import type { FinishedTransfer, HistoryItem, TransferOutcome as Outcome } from './transferHistory';
 
 // Transfers between this account's devices. Each file is its own transfer: offered through the
 // server, then sent over a PeerJS connection. A batch sends several files one after another and
@@ -193,6 +193,46 @@ export async function sendPlaylist(playlist: Playlist) {
 	if (songs.length) await openSendPopup({ songs, playlist: current });
 }
 
+export async function resendTransfer(item: HistoryItem) {
+	const library = await OPFS.get().tracks();
+	const byId = new Map(library.map((song) => [song.id, song]));
+	const byName = new Map(library.map((song) => [trackKey(song), song]));
+	const entries = entriesOf(item);
+	const listed = entries.find((e) => e.batchTrackIds)?.batchTrackIds;
+	// Entries recorded before track IDs were kept are matched by title and artist instead.
+	const found = listed
+		? listed.map((id) => byId.get(id))
+		: entries.map(
+				(e) =>
+					(e.trackId && byId.get(e.trackId)) ||
+					byName.get(trackKey({ title: e.title, artist: e.artist ?? '' }))
+			);
+	const songs = [...new Set(found.filter((song) => song !== undefined))];
+	if (!songs.length) {
+		const these = found.length === 1 ? 'This track is' : 'These tracks are';
+		toast.error(`${these} no longer in your library.`);
+		return markTracksGone(item.id);
+	}
+	const missing = found.filter((song) => song === undefined).length;
+	const { direction, targetId, batchName, batchKind } = entries[entries.length - 1];
+	const holds = (c: { name: string; tracks?: string[] }) =>
+		c.name === batchName && songs.every((song) => c.tracks?.includes(song.id));
+	const playlist =
+		batchKind === 'playlist' ? (await OPFS.get().playlists()).find(holds) : undefined;
+	if (batchKind === 'playlist' && (missing || !playlist)) {
+		toast.error(`Some tracks are no longer in “${batchName}”, so it can't be sent again.`);
+		return markTracksGone(item.id);
+	}
+	if (missing) {
+		toast.info(
+			`${countTracks(missing)} ${missing === 1 ? 'is' : 'are'} no longer in your library.`
+		);
+	}
+	const album = batchKind === 'album' ? (await OPFS.get().albums()).find(holds) : undefined;
+	const to = direction === 'out' ? targetId : undefined;
+	await openSendPopup({ songs, album, playlist, targetId: to });
+}
+
 export async function albumToSend({ id, name, artist, year, genre, image }: Album) {
 	const metadata = { ...(isUuid(id) && { id }), name, artist, year, ...(genre ? { genre } : {}) };
 	return withArtwork<AlbumMeta>(metadata, image);
@@ -244,6 +284,7 @@ let trackCount: number | undefined;
 let registerTimer: ReturnType<typeof setTimeout> | undefined;
 const peers = new Map<string, Promise<Peer>>();
 const recorded = new Set<string>(); // so a transfer that ends two ways at once is listed once
+const listedBatches = new Set<string>();
 
 const receivedFiles = new Map<string, StartMessage & { audio: Blob }>();
 const nextFileTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -278,15 +319,35 @@ function batchOf(album?: string, playlist?: string): Partial<FinishedTransfer> {
 	if (playlist !== undefined) return { batchName: playlist, batchKind: 'playlist' };
 	return {};
 }
+function batchTrackIds(batchId: string): Partial<FinishedTransfer> {
+	const batch = get(outgoingBatch);
+	if (batch?.id !== batchId || listedBatches.has(batchId)) return {};
+	listedBatches.add(batchId);
+	return { batchTrackIds: batch.items.map((item) => item.song.id) };
+}
 function recordOutgoing(o: OutgoingOffer, outcome: Outcome, detail?: string) {
 	const base = { id: o.transferId, title: o.label, artist: o.song.artist || undefined };
 	const info = { size: o.file.size, peer: o.target.name, outcome, detail, batch: o.batchId };
-	const of = o.batchId ? batchOf(o.album?.metadata.name, o.playlist?.metadata.name) : {};
-	record({ ...base, ...info, ...of, direction: 'out' });
+	const resend = { trackId: o.song.id, targetId: o.target.id };
+	const of = o.batchId
+		? { ...batchOf(o.album?.metadata.name, o.playlist?.metadata.name), ...batchTrackIds(o.batchId) }
+		: {};
+	record({ ...base, ...info, ...resend, ...of, direction: 'out' });
 }
-function recordIncoming(t: IncomingTransfer, outcome: Outcome, detail?: string, track?: Meta) {
+function recordIncoming(
+	t: IncomingTransfer,
+	outcome: Outcome,
+	detail?: string,
+	track?: Meta,
+	trackId?: string
+) {
 	const { id, file, sender } = t.offer;
-	const base = { id, title: track?.title || file.name, artist: track?.artist || undefined };
+	const base = {
+		id,
+		title: track?.title || file.name,
+		artist: track?.artist || undefined,
+		trackId
+	};
 	const info = { size: file.size, peer: sender.name, outcome, detail, batch: t.batchId };
 	const batch = t.batchId ? batchesIn.find(t.batchId) : undefined;
 	record({ ...base, ...info, ...batchOf(batch?.album, batch?.playlist), direction: 'in' });
@@ -806,14 +867,16 @@ async function saveReceived(
 		const cover = artwork && new Blob([artwork.bytes], { type: artwork.type });
 		const imported = await importTransferredTrack(file, track, onDuplicate, location, cover, album);
 		const { result, id: trackId, oldFileKept } = imported;
+		const recordAs = (outcome: Outcome, detail?: string) =>
+			recordIncoming(transfer, outcome, detail, track, trackId);
 		const where = folderName ? `Saved in “${folderName}”.` : undefined;
 		const kept = oldFileKept ? 'The old file is still in its linked folder.' : undefined;
 		if (result === 'already-exists') {
-			recordIncoming(transfer, quiet ? 'discarded' : 'imported', 'Already in your library.', track);
+			recordAs(quiet ? 'discarded' : 'imported', 'Already in your library.');
 			notify(() => toast.info(`${title} is already in your library.`));
 		} else if (result === 'not-replaced') {
 			const why = 'Maple may not delete the old file from its linked folder.';
-			recordIncoming(transfer, 'discarded', `Not replaced: ${why}`, track);
+			recordAs('discarded', `Not replaced: ${why}`);
 			notify(() => toast.error(`Couldn't replace ${title}`, { description: why }));
 		} else {
 			const [text, message] = {
@@ -822,7 +885,7 @@ async function saveReceived(
 				'kept-both': ['Added as a second copy.', `Added another copy of ${title} to your library.`]
 			}[result] as [string | undefined, string];
 			const detail = [text, where, kept].filter(Boolean).join(' ') || undefined;
-			recordIncoming(transfer, 'imported', detail, track);
+			recordAs('imported', detail);
 			const description = [where, kept].filter(Boolean).join(' ') || undefined;
 			notify(() => toast.success(message, { description }));
 		}

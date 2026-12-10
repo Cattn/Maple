@@ -37,7 +37,8 @@
 		details,
 		tracks,
 		artwork,
-		icon = 'tracks'
+		icon = 'tracks',
+		action
 	}: {
 		title: string;
 		details: Snippet;
@@ -50,6 +51,7 @@
 		 * sidebar's Albums, Playlists and Library icons, so update them if the sidebar changes.
 		 */
 		icon?: 'tracks' | 'album' | 'playlist' | 'track';
+		action?: Snippet;
 	} = $props();
 
 	let open = $state(false);
@@ -86,50 +88,57 @@
 </script>
 
 <div class="bg-surface-container-highest overflow-hidden rounded-2xl">
-	<button
-		type="button"
-		disabled={!tracks?.length}
-		aria-expanded={open}
-		aria-controls={listId}
-		onclick={() => (open = !open)}
-		class="hover:bg-on-surface/5 flex w-full cursor-pointer items-center gap-3 p-3 text-left transition-colors disabled:cursor-default disabled:hover:bg-transparent"
-	>
-		{#if artwork}
-			<img src={artwork} alt="" class="h-11 w-11 shrink-0 rounded-xl object-cover" />
-		{:else}
-			<div
-				class="bg-primary-container text-on-primary-container flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
-				aria-hidden="true"
-			>
-				<svg width="20" height="20" viewBox="0 0 24 24">
-					<path fill="currentColor" d={ICON_PATH[icon]} />
-				</svg>
-			</div>
-		{/if}
-		<div class="min-w-0 flex-1">
-			<p class="text-on-surface text-sm font-semibold [overflow-wrap:anywhere]">{title}</p>
-			<p class="text-on-surface-variant text-xs [overflow-wrap:anywhere]">{@render details()}</p>
-		</div>
-		{#if tracks?.length}
-			<span class="text-on-surface-variant flex shrink-0 items-center gap-0.5 text-xs font-medium">
-				<!-- Both words take up space, so the label (and the room left for the title) is as wide
-				     open as closed: the title wraps only when it doesn't fit, never because of the toggle. -->
-				<span class="grid text-right">
-					<span class={['col-start-1 row-start-1', open && 'invisible']}>Show</span>
-					<span class={['col-start-1 row-start-1', !open && 'invisible']}>Hide</span>
-				</span>
-				<svg
-					class={['transition-transform', open && 'rotate-180']}
-					width="18"
-					height="18"
-					viewBox="0 0 24 24"
+	<div class="flex items-center">
+		<button
+			type="button"
+			disabled={!tracks?.length}
+			aria-expanded={open}
+			aria-controls={listId}
+			onclick={() => (open = !open)}
+			class="hover:bg-on-surface/5 flex min-w-0 flex-1 cursor-pointer items-center gap-3 self-stretch p-3 text-left transition-colors disabled:cursor-default disabled:hover:bg-transparent"
+		>
+			{#if artwork}
+				<img src={artwork} alt="" class="h-11 w-11 shrink-0 rounded-xl object-cover" />
+			{:else}
+				<div
+					class="bg-primary-container text-on-primary-container flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
 					aria-hidden="true"
 				>
-					<path fill="currentColor" d="m12 15.4l-6-6L7.4 8l4.6 4.6L16.6 8L18 9.4z" />
-				</svg>
-			</span>
+					<svg width="20" height="20" viewBox="0 0 24 24">
+						<path fill="currentColor" d={ICON_PATH[icon]} />
+					</svg>
+				</div>
+			{/if}
+			<div class="min-w-0 flex-1">
+				<p class="text-on-surface text-sm font-semibold [overflow-wrap:anywhere]">{title}</p>
+				<p class="text-on-surface-variant text-xs [overflow-wrap:anywhere]">{@render details()}</p>
+			</div>
+			{#if tracks?.length}
+				<span
+					class="text-on-surface-variant flex shrink-0 items-center gap-0.5 text-xs font-medium"
+				>
+					<!-- Both words take up space, so the label (and the room left for the title) is as wide
+				     open as closed: the title wraps only when it doesn't fit, never because of the toggle. -->
+					<span class="grid text-right">
+						<span class={['col-start-1 row-start-1', open && 'invisible']}>Show</span>
+						<span class={['col-start-1 row-start-1', !open && 'invisible']}>Hide</span>
+					</span>
+					<svg
+						class={['transition-transform', open && 'rotate-180']}
+						width="18"
+						height="18"
+						viewBox="0 0 24 24"
+						aria-hidden="true"
+					>
+						<path fill="currentColor" d="m12 15.4l-6-6L7.4 8l4.6 4.6L16.6 8L18 9.4z" />
+					</svg>
+				</span>
+			{/if}
+		</button>
+		{#if action}
+			<div class="shrink-0 pr-2">{@render action()}</div>
 		{/if}
-	</button>
+	</div>
 
 	{#if open && tracks?.length}
 		<ol
