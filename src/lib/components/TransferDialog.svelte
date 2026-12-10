@@ -127,6 +127,11 @@
 		}
 	}
 
+	function describeArtists(tracks: { artist?: string }[]) {
+		const artists = new Set(tracks.map((t) => t.artist || 'Unknown artist'));
+		return artists.size === 1 ? [...artists][0] : `${artists.size} artists`;
+	}
+
 	function incomingSummary(batch: IncomingBatch) {
 		return [
 			batch.imported &&
@@ -463,6 +468,10 @@
 		{@const answering = batch.status === 'pending' || batch.status === 'answering'}
 		{@const summary = incomingSummary(batch)}
 		{@const one = batch.count === 1}
+		{@const artist =
+			batch.album !== undefined && batch.albumArtist !== undefined
+				? batch.albumArtist || 'Unknown artist'
+				: batch.tracks && describeArtists(batch.tracks)}
 		<div class="flex flex-col gap-4">
 			{#if answering}
 				<p>
@@ -478,9 +487,13 @@
 			{/if}
 
 			{#snippet batchInDetails()}
-				{batch.album || batch.playlist ? `${countTracks(batch.count)} · ` : ''}{formatSize(
-					batch.size
-				)}{#if !answering}<DeviceMessage
+				{[
+					artist,
+					(batch.album || batch.playlist) && countTracks(batch.count),
+					formatSize(batch.size)
+				]
+					.filter(Boolean)
+					.join(' · ')}{#if !answering}<DeviceMessage
 						before=" from "
 						device={batch.sender.name}
 					/>{/if}
@@ -675,7 +688,7 @@
 				/>
 			{:else if pickedPlaylist}
 				{#snippet playlistDetails()}
-					Playlist · {songs.length}
+					{describeArtists(songs)} · {songs.length}
 					{songs.length === 1 ? 'track' : 'tracks'}{songFiles ? ` · ${formatSize(pickedSize)}` : ''}
 				{/snippet}
 				<BatchTracks
@@ -686,9 +699,8 @@
 					icon="playlist"
 				/>
 			{:else if multi}
-				{@const artists = new Set(songs.map((s) => s.artist || 'Unknown artist'))}
 				{#snippet tracksDetails()}
-					{artists.size === 1 ? [...artists][0] : `${artists.size} artists`}{songFiles
+					{describeArtists(songs)}{songFiles
 						? ` · ${formatSize(pickedSize)}`
 						: ''}
 				{/snippet}

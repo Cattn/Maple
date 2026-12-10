@@ -24,6 +24,7 @@ const transferBatchSchema = z.object({
 	remainingBytes: byteCount,
 	tracks: z.array(batchTrackSchema).max(MAX_BATCH_FILES).optional(),
 	album: z.string().trim().min(1).max(255).optional(),
+	albumArtist: z.string().trim().max(255).optional(),
 	playlist: z.string().trim().min(1).max(255).optional()
 })
 

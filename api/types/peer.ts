@@ -20,6 +20,7 @@ export interface TransferBatch {
     remainingBytes: number
     tracks?: (TransferBatchTrack & { file: TransferFile })[];
     album?: string
+    albumArtist?: string
     playlist?: string
 }
 

@@ -145,6 +145,7 @@ export interface IncomingBatch {
 	error?: string;
 	// The album's or playlist's name, when the batch is its tracks, and the playlist made from it.
 	album?: string;
+	albumArtist?: string;
 	playlist?: string;
 	playlistId?: string;
 }
@@ -1033,8 +1034,10 @@ async function offerBatchItem(batchId: string): Promise<TransferReply> {
 	});
 	const details: TransferBatch = { id: batchId, index, count: items.length, remainingBytes };
 	if (index === 0) details.tracks = items.map(list);
-	if (album) details.album = album.metadata.name;
-	else if (playlist) details.playlist = playlist.metadata.name;
+	if (album) {
+		details.album = album.metadata.name;
+		details.albumArtist = cut(album.metadata.artist || '');
+	} else if (playlist) details.playlist = playlist.metadata.name;
 	const lighter = playlist && batch.sent > 0 ? { metadata: playlist.metadata } : playlist;
 	const reply = await sendOffer(batch.target, items[index], details, { album, playlist: lighter });
 	if (!reply.ok) return reply;
@@ -1155,7 +1158,12 @@ function receiveBatchOffer(offer: TransferOffer, info: TransferBatch) {
 		const place = { known: [], start: info.index, position: 0, transferId: offer.id, results: [] };
 		const save = { location: INTERNAL_LOCATION, onDuplicate: 'skip' as const };
 		const list = { count: info.count - info.index, tracks: info.tracks?.slice(info.index) };
-		const named = { album: info.album, playlist: info.playlist, status: 'pending' as const };
+		const named = {
+			album: info.album,
+			albumArtist: info.albumArtist,
+			playlist: info.playlist,
+			status: 'pending' as const
+		};
 		const base = { id: info.id, sender: offer.sender, size: info.remainingBytes };
 		batchesIn.add({ ...base, ...list, ...named, ...place, ...save, ...counts });
 		return incoming.add(transfer);
