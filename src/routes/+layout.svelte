@@ -189,7 +189,7 @@
 	>
 		<div
 			class={[
-				'h-full overflow-x-hidden overflow-y-auto overscroll-y-contain',
+				'@container h-full overflow-x-hidden overflow-y-auto overscroll-y-contain',
 				showSidePanel && 'inset-scrollbar'
 			]}
 		>
