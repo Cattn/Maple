@@ -9,17 +9,11 @@
 		loopMode,
 		shuffleEnabled
 	} from '$lib/store';
-	import {
-		next,
-		previous,
-		togglePlay,
-		seekTo,
-		setVolumeLevel,
-		toggleShuffle,
-		toggleLoop
-	} from '$lib/player';
+	import { next, previous, togglePlay, seekTo, toggleShuffle, toggleLoop } from '$lib/player';
 	import Artwork from './Artwork.svelte';
 	import WaveSeek from './WaveSeek.svelte';
+	import VolumeControl from './VolumeControl.svelte';
+	import FullscreenPlayer from './FullscreenPlayer.svelte';
 	import { PLAYER_ICONS as ICONS, formatTime, press } from '$lib/playerUi';
 
 	let { lyricsOpen = $bindable(), queueOpen = $bindable() }:
@@ -28,27 +22,20 @@
 	const progress = $derived($curTime ?? 0);
 	const duration = $derived($currentDuration ?? 0);
 	const paused = $derived(!$audioPlayer.playing);
-	const volume = $derived($audioPlayer.volume ?? 100);
-	const volumeIcon = $derived(
-		volume <= 0 ? ICONS.volumeOff : volume < 50 ? ICONS.volumeDown : ICONS.volumeUp
-	);
 
-	let lastVolume = 100;
+	let fullscreenOpen = $state(false);
+	let fullscreenButton = $state<HTMLButtonElement>();
+
+	function closeFullscreen() {
+		fullscreenOpen = false;
+		fullscreenButton?.focus();
+	}
 
 	function showFullTextIfTruncated(event: MouseEvent) {
 		const el = event.currentTarget as HTMLElement;
 		const text = el.textContent?.trim() ?? '';
 		if (el.scrollWidth > el.clientWidth) el.title = text;
 		else el.removeAttribute('title');
-	}
-
-	function toggleMute() {
-		if (volume > 0) {
-			lastVolume = volume;
-			setVolumeLevel(0);
-		} else {
-			setVolumeLevel(lastVolume > 0 ? lastVolume : 50);
-		}
 	}
 </script>
 
@@ -166,35 +153,24 @@
 				<LyricsIcon />
 			</button>
 		{/if}
-		<div class="volume">
-			<button
-				type="button"
-				use:press
-				class="toggle focus-none"
-				aria-label={volume > 0 ? 'Mute' : 'Unmute'}
-				title={volume > 0 ? 'Mute' : 'Unmute'}
-				onclick={toggleMute}
-			>
-				{@render icon(volumeIcon)}
-			</button>
-			<div class="volume-track" style:--p={volume / 100}>
-				<input
-					type="range"
-					class="focus-none"
-					aria-label="Volume"
-					min={0}
-					max={100}
-					step={1}
-					value={volume}
-					oninput={(e) => setVolumeLevel(Number(e.currentTarget.value))}
-				/>
-				<span class="v-active" aria-hidden="true"></span>
-				<span class="v-rest" aria-hidden="true"></span>
-				<span class="v-thumb" aria-hidden="true"></span>
-			</div>
-		</div>
+		<VolumeControl responsive />
+		<button
+			bind:this={fullscreenButton}
+			type="button"
+			use:press
+			class="toggle focus-none"
+			aria-label="Full screen"
+			title="Full screen"
+			onclick={() => (fullscreenOpen = true)}
+		>
+			{@render icon(ICONS.fullscreen)}
+		</button>
 	</div>
 </section>
+
+{#if fullscreenOpen}
+	<FullscreenPlayer onClose={closeFullscreen} />
+{/if}
 
 <style>
 	.player {
@@ -494,58 +470,6 @@
 		text-align: right;
 	}
 
-	.volume-track {
-		position: relative;
-	}
-
-	input[type='range'] {
-		position: absolute;
-		inset: 0;
-		z-index: 2;
-		width: 100%;
-		height: 100%;
-		margin: 0;
-		opacity: 0;
-		appearance: none;
-		cursor: pointer;
-		-webkit-tap-highlight-color: transparent;
-	}
-
-	input[type='range']::-webkit-slider-thumb {
-		width: 4px;
-		height: 1.25rem;
-		appearance: none;
-	}
-
-	input[type='range']::-moz-range-thumb {
-		width: 4px;
-		height: 1.25rem;
-		border: none;
-	}
-
-	.v-thumb {
-		position: absolute;
-		top: 50%;
-		width: 4px;
-		border-radius: 2px;
-		background: rgb(var(--m3-scheme-primary));
-		pointer-events: none;
-		transition:
-			height var(--m3-util-easing-fast-spatial),
-			margin var(--m3-util-easing-fast-spatial),
-			width var(--m3-util-easing-fast);
-	}
-
-	.volume-track:active .v-thumb {
-		width: 2px;
-		margin-left: -1px;
-	}
-
-	input:focus-visible ~ .v-thumb {
-		outline: 3px solid rgb(var(--m3-scheme-primary));
-		outline-offset: 3px;
-	}
-
 	.actions {
 		display: flex;
 		min-width: 0;
@@ -554,66 +478,9 @@
 		gap: 0.5rem;
 	}
 
-	.volume {
-		display: flex;
-		align-items: center;
-		gap: 0.375rem;
-	}
-
-	.volume-track {
-		--x: calc(var(--p) * (100% - 4px));
-		display: none;
-		width: 6.5rem;
-		height: 2.5rem;
-	}
-
-	.v-active,
-	.v-rest {
-		position: absolute;
-		top: 50%;
-		height: 0.75rem;
-		margin-top: -0.375rem;
-		pointer-events: none;
-	}
-
-	.v-active {
-		left: 0;
-		width: max(0px, calc(var(--x) - 6px));
-		border-radius: 0.375rem 2px 2px 0.375rem;
-		background: rgb(var(--m3-scheme-primary));
-	}
-
-	.v-rest {
-		right: 0;
-		left: min(100%, calc(var(--x) + 10px));
-		border-radius: 2px 0.375rem 0.375rem 2px;
-		background: rgb(var(--m3-scheme-secondary-container));
-	}
-
-	.v-thumb {
-		left: var(--x);
-		height: 1.75rem;
-		margin-top: -0.875rem;
-	}
-
-	.volume-track:hover .v-thumb {
-		height: 2rem;
-		margin-top: -1rem;
-	}
-
 	@media (min-width: 64rem) {
 		.text {
 			display: flex;
-		}
-
-		.volume-track {
-			display: block;
-		}
-	}
-
-	@media (min-width: 80rem) {
-		.volume-track {
-			width: 8rem;
 		}
 	}
 </style>
