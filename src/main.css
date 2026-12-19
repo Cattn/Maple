@@ -44,3 +44,14 @@
 	--color-surface-dim: rgb(var(--m3-scheme-surface-dim));
 	--color-surface-tint: rgb(var(--m3-scheme-surface-tint));
 }
+
+:root {
+	--grid-columns: 6;
+}
+
+@utility grid-cols-library {
+	grid-template-columns: repeat(
+		auto-fill,
+		minmax(max(11rem, calc(100% / var(--grid-columns) - 1.5rem)), 1fr)
+	);
+}

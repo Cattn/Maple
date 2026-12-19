@@ -22,6 +22,7 @@
 		persistThemeSettings,
 		DEFAULT_SOURCE_COLOR
 	} from '$lib/theme/theme';
+	import { gridColumns, setGridColumns, persistGridColumns, GRID_COLUMN_OPTIONS } from '$lib/theme/grid';
 	import { UserManager } from '$lib/api/UserManager';
 	import { loadSession } from '$lib/api/auth';
 	import UserSettings from '$lib/preferences/usersettings';
@@ -148,6 +149,9 @@
 	let themeDarkMode = $state<boolean>(initialTheme.isDarkMode);
 	let initialThemeDarkMode = $state<boolean>(initialTheme.isDarkMode);
 
+	let gridColumnCount = $state<number>(get(gridColumns));
+	let initialGridColumnCount = $state<number>(get(gridColumns));
+
 	// Library state
 	let trackCount = $derived(tracks().length);
 	let albumCount = $derived(albums().length);
@@ -266,6 +270,11 @@
 		setThemeSettings({ sourceColor: nextColor, isDarkMode: nextDark });
 	}
 
+	function previewGridColumns(columns: number) {
+		gridColumnCount = columns;
+		setGridColumns(columns);
+	}
+
 	function handleFileSelect(e: Event) {
 		const target = e.currentTarget as HTMLInputElement;
 		const file = target.files?.[0];
@@ -309,7 +318,8 @@
 	);
 	let appearanceChanges = $derived(
 		Number(themeSourceColor.toLowerCase() !== initialThemeSourceColor.toLowerCase()) +
-			Number(themeDarkMode !== initialThemeDarkMode)
+			Number(themeDarkMode !== initialThemeDarkMode) +
+			Number(gridColumnCount !== initialGridColumnCount)
 	);
 	let libraryChanges = $derived(
 		Number(jellyfinModeEnabled !== initialJellyfinModeEnabled) +
@@ -366,6 +376,7 @@
 		loggingEnabled = initialLoggingEnabled;
 		developerModeEnabled = initialDeveloperModeEnabled;
 		previewTheme(initialThemeSourceColor, initialThemeDarkMode);
+		previewGridColumns(initialGridColumnCount);
 	}
 
 	async function saveChanges() {
@@ -475,6 +486,11 @@
 				initialThemeDarkMode = themeDarkMode;
 			}
 
+			if (gridColumnCount !== initialGridColumnCount) {
+				persistGridColumns(gridColumnCount);
+				initialGridColumnCount = gridColumnCount;
+			}
+
 			toast.success('Settings saved.');
 		} finally {
 			saving = false;
@@ -515,6 +531,9 @@
 		themeDarkMode = storedTheme.isDarkMode;
 		initialThemeDarkMode = themeDarkMode;
 
+		gridColumnCount = get(gridColumns);
+		initialGridColumnCount = gridColumnCount;
+
 		if (tracks().length === 0) {
 			await refreshLibrary();
 		}
@@ -526,6 +545,9 @@
 			themeDarkMode !== initialThemeDarkMode
 		) {
 			setThemeSettings({ sourceColor: initialThemeSourceColor, isDarkMode: initialThemeDarkMode });
+		}
+		if (gridColumnCount !== initialGridColumnCount) {
+			setGridColumns(initialGridColumnCount);
 		}
 	});
 </script>
@@ -989,6 +1011,53 @@
 								value={themeSourceColor}
 								onchange={(hex) => previewTheme(hex, themeDarkMode)}
 							/>
+						</div>
+					</div>
+
+					<div
+						class="bg-surface-container-low border-outline-variant/50 hidden overflow-hidden rounded-3xl border md:block"
+					>
+						<div class="border-outline-variant/40 border-b px-5 py-3.5">
+							<h3 class="text-on-surface-variant text-xs font-semibold tracking-wider uppercase">
+								Layout
+							</h3>
+						</div>
+
+						<div
+							class="flex flex-col gap-4 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
+						>
+							<div class="min-w-0">
+								<p class="text-on-surface text-sm font-semibold">Grid size</p>
+								<p class="text-on-surface-variant mt-0.5 text-xs leading-relaxed">
+									Maximum cards per row in your library. Smaller windows show fewer.
+								</p>
+							</div>
+
+							<div
+								role="radiogroup"
+								aria-label="Grid size"
+								class="bg-surface-container-highest grid w-full gap-1 rounded-full p-1 sm:w-auto sm:min-w-64"
+								style:grid-template-columns={`repeat(${GRID_COLUMN_OPTIONS.length}, minmax(0, 1fr))`}
+							>
+								{#each GRID_COLUMN_OPTIONS as option (option)}
+									{@const selected = gridColumnCount === option}
+									<button
+										type="button"
+										role="radio"
+										aria-checked={selected}
+										aria-label={`${option} per row`}
+										onclick={() => previewGridColumns(option)}
+										class={[
+											'flex cursor-pointer items-center justify-center rounded-full border-none px-3 py-2 text-xs font-semibold tabular-nums transition-all',
+											selected
+												? 'bg-primary text-on-primary shadow-sm'
+												: 'text-on-surface-variant hover:text-on-surface bg-transparent'
+										]}
+									>
+										{option}
+									</button>
+								{/each}
+							</div>
 						</div>
 					</div>
 				</section>
