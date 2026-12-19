@@ -41,7 +41,7 @@
 />
 
 <div
-	class="mr-5 mb-10 ml-2 grid grid-cols-2 gap-x-2 gap-y-2 sm:gap-x-3 md:mx-8 md:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] md:gap-x-4 @4xl:gap-x-6 @4xl:mx-16"
+	class="mr-5 mb-10 ml-2 grid grid-cols-2 gap-x-2 gap-y-2 sm:gap-x-3 md:mx-8 md:grid-cols-library md:gap-x-4 @4xl:gap-x-6 @4xl:mx-16"
 >
 	<div class="mt-4 ml-4 flex w-full min-w-0 flex-col md:mt-5 md:ml-0">
 		<!-- svelte-ignore a11y_no_static_element_interactions -->

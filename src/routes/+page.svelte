@@ -62,7 +62,7 @@
 <div class="mt-5 flex w-full flex-col">
 	<h1 class="ml-4 text-2xl font-bold md:ml-10">Recently Played</h1>
 	<div
-		class="mr-8 ml-2 grid grid-cols-2 gap-x-2 gap-y-2 sm:gap-x-3 md:mx-8 md:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] md:gap-x-4 @4xl:gap-x-6 @4xl:mx-16"
+		class="mr-8 ml-2 grid grid-cols-2 gap-x-2 gap-y-2 sm:gap-x-3 md:mx-8 md:grid-cols-library md:gap-x-4 @4xl:gap-x-6 @4xl:mx-16"
 	>
 		{#each recent as track}
 			<Track {track} queue={recent} queueSource={{ type: 'recent', label: 'Recently Played' }} />
