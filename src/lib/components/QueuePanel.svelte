@@ -8,7 +8,11 @@
 	import Artwork from './Artwork.svelte';
 	import TrackMenu from './TrackMenu.svelte';
 
-	let { onClose, mobile = false }: { onClose: () => void; mobile?: boolean } = $props();
+	let {
+		onClose,
+		mobile = false,
+		immersive = false
+	}: { onClose: () => void; mobile?: boolean; immersive?: boolean } = $props();
 
 	const ICONS = {
 		chevronDown: 'M12 15.4l-6-6L7.4 8l4.6 4.6L16.6 8L18 9.4z',
@@ -51,9 +55,13 @@
 		return rest ? `${hours} hr ${rest} min` : `${hours} hr`;
 	}
 
-	function openMenu(event: MouseEvent, id: string) {
+	function openMenu(event: MouseEvent, id: string, toggle = false) {
 		event.preventDefault();
 		event.stopPropagation();
+		if (toggle && menu?.id === id) {
+			menu = null;
+			return;
+		}
 		const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
 		const width = 192;
 		const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
@@ -164,35 +172,41 @@
 	<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" {d} /></svg>
 {/snippet}
 
-<section class={['panel', mobile && 'mobile']} aria-label="Queue">
-	<header class="head" data-sheet-drag={mobile || undefined}>
-		{#if mobile}
-			<span class="sheet-handle" aria-hidden="true"></span>
-		{/if}
-		<div class="head-text">
-			<h2 class="heading">Queue</h2>
-			<p class="source">
-				{#if source.name}
-					{source.eyebrow} <strong>{source.name}</strong>
-				{:else if items.length}
-					{items.length}
-					{items.length === 1 ? 'track' : 'tracks'}
-				{:else}
-					Nothing playing
-				{/if}
-			</p>
-		</div>
-		<button
-			type="button"
-			use:press
-			class="close focus-none"
-			aria-label="Close queue"
-			title="Close queue"
-			onclick={onClose}
-		>
-			{@render icon(mobile ? ICONS.chevronDown : ICONS.close)}
-		</button>
-	</header>
+<section class={['panel', mobile && 'mobile', immersive && 'immersive']} aria-label="Queue">
+	{#if immersive}
+		<header class="immersive-head">
+			<h2 class="immersive-title">Queue</h2>
+		</header>
+	{:else}
+		<header class="head" data-sheet-drag={mobile || undefined}>
+			{#if mobile}
+				<span class="sheet-handle" aria-hidden="true"></span>
+			{/if}
+			<div class="head-text">
+				<h2 class="heading">Queue</h2>
+				<p class="source">
+					{#if source.name}
+						{source.eyebrow} <strong>{source.name}</strong>
+					{:else if items.length}
+						{items.length}
+						{items.length === 1 ? 'track' : 'tracks'}
+					{:else}
+						Nothing playing
+					{/if}
+				</p>
+			</div>
+			<button
+				type="button"
+				use:press
+				class="close focus-none"
+				aria-label="Close queue"
+				title="Close queue"
+				onclick={onClose}
+			>
+				{@render icon(mobile ? ICONS.chevronDown : ICONS.close)}
+			</button>
+		</header>
+	{/if}
 
 	{#if items.length === 0}
 		<div class="empty">
@@ -203,7 +217,7 @@
 			</p>
 		</div>
 	{:else}
-		{#if current}
+		{#if current && !immersive}
 			<div class="now">
 				<div class="now-art">
 					<Artwork
@@ -227,15 +241,17 @@
 			</div>
 		{/if}
 
-		<div class="next-head">
-			<h3 class="next-label">{current ? 'Up next' : 'In queue'}</h3>
-			{#if upcoming.length}
-				<span class="next-meta">
-					{upcoming.length}
-					{upcoming.length === 1 ? 'track' : 'tracks'} · {formatTotal(upcomingSeconds)}
-				</span>
-			{/if}
-		</div>
+		{#if !immersive}
+			<div class="next-head">
+				<h3 class="next-label">{current ? 'Up next' : 'In queue'}</h3>
+				{#if upcoming.length}
+					<span class="next-meta">
+						{upcoming.length}
+						{upcoming.length === 1 ? 'track' : 'tracks'} · {formatTotal(upcomingSeconds)}
+					</span>
+				{/if}
+			</div>
+		{/if}
 
 		<div class="scroll" bind:this={scroller}>
 			{#if upcoming.length === 0}
@@ -298,7 +314,7 @@
 											use:press
 											class="action focus-none"
 											aria-label="More options for {item.title}"
-											onclick={(e) => openMenu(e, item.id)}
+											onclick={(e) => openMenu(e, item.id, true)}
 										>
 											{@render icon(ICONS.more)}
 										</button>
@@ -337,7 +353,7 @@
 												class="action focus-none"
 												aria-label="More options for {item.title}"
 												title="More options"
-												onclick={(e) => openMenu(e, item.id)}
+												onclick={(e) => openMenu(e, item.id, true)}
 											>
 												{@render icon(ICONS.more)}
 											</button>
@@ -894,5 +910,119 @@
 
 	.mobile li.dragging .item {
 		background: rgb(var(--m3-scheme-surface-container-highest));
+	}
+	.panel.immersive {
+		border-radius: 0;
+		background: none;
+	}
+
+	.immersive-head {
+		flex: none;
+		padding: 0 0.75rem 0.25rem;
+	}
+
+	.immersive-title {
+		margin: 0;
+		padding-inline: 0.15em;
+		margin-inline: -0.15em;
+		color: rgb(var(--m3-scheme-on-surface));
+		font-size: 1.5rem;
+		line-height: 1.75rem;
+		font-weight: 1000;
+		letter-spacing: 0.005em;
+		font-variation-settings:
+			'slnt' 0,
+			'wdth' 140,
+			'GRAD' 82,
+			'XOPQ' 100,
+			'XTRA' 468,
+			'YOPQ' 79,
+			'YTAS' 750,
+			'YTDE' -203,
+			'YTFI' 738,
+			'YTLC' 514,
+			'YTUC' 712;
+	}
+
+	.immersive .scroll {
+		margin: 0;
+		padding: 0.75rem 0 3rem;
+		scrollbar-width: none;
+		mask-image: linear-gradient(
+			to bottom,
+			transparent,
+			black 1rem,
+			black calc(100% - 4rem),
+			transparent
+		);
+	}
+
+	.immersive .scroll::-webkit-scrollbar {
+		display: none;
+	}
+
+	.immersive .list {
+		gap: 0.25rem;
+	}
+
+	.immersive .item {
+		grid-template-columns: 3.75rem minmax(0, 1fr) auto;
+		gap: 1rem;
+		padding: 0.625rem 0.75rem;
+		border-radius: 1.25rem;
+	}
+
+	.immersive .item.menu-open,
+	.immersive .item:focus-visible {
+		background: rgb(var(--m3-scheme-on-surface) / 0.1);
+	}
+
+	.immersive .thumb {
+		width: 3.75rem;
+		height: 3.75rem;
+	}
+
+	.immersive .thumb :global(.thumb-img),
+	.immersive .thumb-play {
+		border-radius: 0.875rem;
+	}
+
+	.immersive .thumb :global(.thumb-img) {
+		box-shadow: 0 0.375rem 1rem -0.375rem rgb(0 0 0 / 0.5);
+	}
+
+	.immersive .name {
+		font-size: 1.0625rem;
+		line-height: 1.375rem;
+		font-weight: 700;
+	}
+
+	.immersive .sub {
+		font-size: 0.875rem;
+		line-height: 1.25rem;
+	}
+
+	.immersive .dur {
+		font-size: 0.8125rem;
+		font-weight: 500;
+	}
+
+	.immersive .action {
+		width: 2.5rem;
+		height: 2.5rem;
+		border-radius: 1.25rem;
+		color: rgb(var(--m3-scheme-on-surface));
+	}
+
+	.immersive .nothing {
+		padding: 0.5rem 0.75rem;
+		font-size: 0.9375rem;
+		text-align: left;
+	}
+
+	@media (hover: hover) {
+		.immersive .item:hover {
+			background: rgb(var(--m3-scheme-on-surface) / 0.08);
+		}
 	}
 </style>

@@ -132,7 +132,7 @@
 	bind:this={content}
 	bind:offsetHeight={menuHeight}
 	use:portalToBody
-	class="fixed opacity-100"
+	class="track-menu fixed opacity-100"
 	style="z-index: 3000;"
 	style:top={`${top}px`}
 	style:visibility={flips && !menuHeight ? 'hidden' : undefined}

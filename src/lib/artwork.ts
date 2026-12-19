@@ -1,5 +1,6 @@
 import { writable } from 'svelte/store';
 import { IMAGE_CHANGED_EVENT, OPFS } from '$lib/opfs';
+import { QuantizerCelebi, Score } from '@ktibow/material-color-utilities-nightly';
 
 type Fingerprint = { size: number; hash: string };
 
@@ -124,4 +125,46 @@ export function forgetArtwork(path: string) {
 	verdicts.delete(path);
 	known.delete(path);
 	artworkVersion.update((version) => version + 1);
+}
+
+const sourceColors = new Map<string, Promise<number | null>>();
+
+function loadImage(url: string) {
+	return new Promise<HTMLImageElement>((resolve, reject) => {
+		const image = new Image();
+		if (/^https?:/.test(url)) image.crossOrigin = 'anonymous';
+		image.decoding = 'async';
+		image.onload = () => resolve(image);
+		image.onerror = () => reject(new Error('Artwork failed to load'));
+		image.src = url;
+	});
+}
+
+async function extractSourceColor(url: string) {
+	const image = await loadImage(url);
+	const size = 96;
+	const canvas = document.createElement('canvas');
+	canvas.width = size;
+	canvas.height = size;
+	const context = canvas.getContext('2d', { willReadFrequently: true });
+	if (!context) return null;
+	context.drawImage(image, 0, 0, size, size);
+	const bytes = context.getImageData(0, 0, size, size).data;
+	const pixels: number[] = [];
+	for (let i = 0; i < bytes.length; i += 4) {
+		if (bytes[i + 3] < 255) continue;
+		pixels.push(((255 << 24) | (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2]) >>> 0);
+	}
+	if (!pixels.length) return null;
+	const [color] = Score.score(QuantizerCelebi.quantize(pixels, 128));
+	return color ?? null;
+}
+
+export function artworkSourceColor(url: string): Promise<number | null> {
+	let color = sourceColors.get(url);
+	if (!color) {
+		color = extractSourceColor(url).catch(() => null);
+		sourceColors.set(url, color);
+	}
+	return color;
 }

@@ -33,3 +33,14 @@ export function embeddedLyrics(tags?: ILyricsTag[]): LyricLine[] | undefined {
 export function hasLyrics(song: Pick<Song, 'lyrics'>): boolean {
 	return song.lyrics?.some((line) => line.text.trim().length > 0) ?? false;
 }
+
+export function isSynced(lines: LyricLine[]): boolean {
+	return lines.some((line) => line.time !== undefined);
+}
+
+export function activeLineIndex(lines: LyricLine[], time: number): number {
+	return lines.reduce(
+		(last, line, i) => (line.time !== undefined && line.time <= time ? i : last),
+		-1
+	);
+}
