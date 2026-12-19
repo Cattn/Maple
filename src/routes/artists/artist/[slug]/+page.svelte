@@ -107,7 +107,7 @@
 			onChange={handleAlbumFiltersChange}
 		/>
 		<div
-			class="grid grid-cols-2 gap-x-2 gap-y-2 sm:gap-x-3 md:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] md:gap-x-4 @4xl:gap-x-6"
+			class="grid grid-cols-2 gap-x-2 gap-y-2 sm:gap-x-3 md:grid-cols-library md:gap-x-4 @4xl:gap-x-6"
 		>
 			{#each sortedAlbums as album (album.id)}
 				<div class="min-w-0" animate:visibleFlip={{ duration: 300, easing: cubicOut }}>

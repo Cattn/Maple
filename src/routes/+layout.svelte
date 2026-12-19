@@ -11,6 +11,7 @@
 	import { onMount } from 'svelte';
 	import { Snackbar } from 'm3-svelte';
 	import { initTheme } from '$lib/theme/theme';
+	import { initGridColumns } from '$lib/theme/grid';
 	import { afterNavigate, goto } from '$app/navigation';
 	import { base, resolve } from '$app/paths';
 	import { page } from '$app/stores';
@@ -128,6 +129,7 @@
 			}).catch((error) => console.error('Unable to register the app service worker:', error));
 		}
 		initTheme();
+		initGridColumns();
 		loadPreferencesStore.load();
 
 		const hasOnboarded = localStorage.getItem('hasOnboarded');

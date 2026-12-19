@@ -16,8 +16,7 @@
 		{ name: 'Ocean Teal', hex: '#2b7a82' },
 		{ name: 'Cobalt Blue', hex: '#3d63a8' },
 		{ name: 'Indigo Iris', hex: '#6152a8' },
-		{ name: 'Plum Violet', hex: '#8e4a85' },
-		{ name: 'Graphite Slate', hex: '#5e6670' }
+		{ name: 'Plum Violet', hex: '#8e4a85' }
 	];
 
 	let {

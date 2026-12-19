@@ -26,6 +26,12 @@
 					root.style.colorScheme = 'light';
 				}
 			} catch {}
+			try {
+				const columns = JSON.parse(localStorage.getItem('layout.gridColumns'));
+				if (Number.isInteger(columns) && columns >= 4 && columns <= 8) {
+					document.documentElement.style.setProperty('--grid-columns', String(columns));
+				}
+			} catch {}
 		</script>
 		%sveltekit.head%
 	</head>
