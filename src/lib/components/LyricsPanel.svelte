@@ -2,6 +2,7 @@
 	import { activeSong, audioPlayer, curTime } from '$lib/store';
 	import { seekTo } from '$lib/player';
 	import { press } from '$lib/playerUi';
+	import { activeLineIndex, isSynced } from '$lib/lyrics';
 
 	let { onClose, mobile = false }: { onClose: () => void; mobile?: boolean } = $props();
 
@@ -14,15 +15,8 @@
 	};
 
 	const lines = $derived($activeSong.lyrics ?? []);
-	const synced = $derived(lines.some((line) => line.time !== undefined));
-	const active = $derived(
-		synced
-			? lines.reduce(
-					(last, line, i) => (line.time !== undefined && line.time <= $curTime ? i : last),
-					-1
-				)
-			: -1
-	);
+	const synced = $derived(isSynced(lines));
+	const active = $derived(synced ? activeLineIndex(lines, $curTime) : -1);
 	const paused = $derived(!$audioPlayer.playing);
 
 	let scroller = $state<HTMLDivElement>();

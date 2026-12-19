@@ -86,17 +86,16 @@ const schemeVars: Record<string, string> = {
 
 const toRgb = (argb: number) => `${redFromArgb(argb)} ${greenFromArgb(argb)} ${blueFromArgb(argb)}`;
 
-const applyTheme = (settings: ThemeSettings) => {
-	if (!browser) return;
-	const theme = themeFromSourceColor(argbFromHex(settings.sourceColor));
-	const scheme = settings.isDarkMode ? theme.schemes.dark : theme.schemes.light;
+export const schemeColors = (sourceColor: number, isDarkMode: boolean) => {
+	const theme = themeFromSourceColor(sourceColor);
+	const scheme = isDarkMode ? theme.schemes.dark : theme.schemes.light;
 	const schemeValues = scheme as unknown as Record<string, number>;
 	const neutralPalette = theme.palettes?.neutral;
 	const palettes = theme.palettes;
-	const target = document.documentElement;
+	const colors: Record<string, string> = {};
 	const setCssVar = (cssVar: string, value?: number) => {
 		if (value !== undefined) {
-			target.style.setProperty(`--m3-scheme-${cssVar}`, toRgb(value));
+			colors[`--m3-scheme-${cssVar}`] = toRgb(value);
 		}
 	};
 
@@ -136,7 +135,7 @@ const applyTheme = (settings: ThemeSettings) => {
 		});
 	});
 
-	const surfaceFallbacks = settings.isDarkMode
+	const surfaceFallbacks = isDarkMode
 		? {
 				'surface-dim': 6,
 				'surface-bright': 24,
@@ -164,6 +163,17 @@ const applyTheme = (settings: ThemeSettings) => {
 			}
 		});
 	}
+
+	return colors;
+};
+
+const applyTheme = (settings: ThemeSettings) => {
+	if (!browser) return;
+	const target = document.documentElement;
+	const colors = schemeColors(argbFromHex(settings.sourceColor), settings.isDarkMode);
+	Object.entries(colors).forEach(([cssVar, value]) => {
+		target.style.setProperty(cssVar, value);
+	});
 
 	target.classList.toggle('dark', settings.isDarkMode);
 	target.style.colorScheme = settings.isDarkMode ? 'dark' : 'light';
