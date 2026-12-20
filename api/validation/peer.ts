@@ -1,0 +1,78 @@
+import * as z from 'zod';
+// checks if the sent data meets our requirements
+
+export const MAX_BATCH_FILES = 500;
+
+const byteCount = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+
+const transferFileSchema = z.object({
+	name: z.string().trim().min(1).max(255),
+	size: byteCount,
+	type: z.string().max(255)
+});
+
+const batchTrackSchema = z.object({
+	title: z.string().max(200),
+	artist: z.string().max(200),
+	file: transferFileSchema
+});
+
+const transferBatchSchema = z.object({
+	id: z.uuid(),
+	index: z.number().int().nonnegative(),
+	count: z.number().int().min(1).max(MAX_BATCH_FILES),
+	remainingBytes: byteCount,
+	tracks: z.array(batchTrackSchema).max(MAX_BATCH_FILES).optional(),
+	album: z.string().trim().min(1).max(255).optional(),
+	albumArtist: z.string().trim().max(255).optional(),
+	playlist: z.string().trim().min(1).max(255).optional()
+})
+
+export const manifestRequestSchema = z.object({
+	targetDeviceId: z.string().min(1).max(128)
+});
+
+export const manifestSchema = z
+	.array(
+		z.object({
+			id: z.string().min(1).max(128),
+			title: z.string(),
+			artist: z.string()
+		})
+	)
+
+export const transferRequestSchema = z.object({
+	targetDeviceId: z.string().min(1).max(128).optional(),
+	friendId: z.string().min(1).max(128).optional(),
+	file: transferFileSchema,
+	batch: transferBatchSchema.optional()
+});
+
+export const deviceRegistrationSchema = z.object({
+	id: z.uuid(),
+	name: z.string().trim().min(1).max(40),
+	deviceType: z.enum(['desktop', 'mobile']),
+	trackCount: z.number().int().nonnegative().optional(),
+});
+
+export const transferDecisionSchema = z.object({
+	transferId: z.uuid(),
+	accepted: z.boolean()
+});
+
+export const transferCancelSchema = z.object({
+	transferId: z.uuid()
+});
+
+export const transferReadySchema = z.object({
+	transferId: z.uuid(),
+	peerId: z
+		.string()
+		.max(128)
+		.regex(/^[a-zA-Z0-9]+(?:[ _-][a-zA-Z0-9]+)*$/)
+});
+
+export const transferFinishSchema = z.object({
+	transferId: z.uuid(),
+	outcome: z.enum(['completed', 'failed'])
+});

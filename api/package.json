@@ -7,7 +7,6 @@
 	"scripts": {
 		"build": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && node -e \"fs.cpSync('storage/schema.sql','dist/storage/schema.sql')\"",
 		"start": "node dist/maple.js",
-		"peer": "node dist/scripts/peer-server.js",
 		"dev": "tsx watch maple.ts --dev",
 		"preview": "tsx scripts/preview.ts",
 		"typecheck": "tsc -p tsconfig.json",
@@ -46,6 +45,7 @@
 		"multer": "^2.5.0",
 		"peer": "^1.0.2",
 		"socket.io": "^4.8.1",
+		"ws": "^8.23.4",
 		"zod": "4.6.7"
 	},
 	"engines": {
@@ -58,6 +58,7 @@
 		"@types/express": "^4.17.25",
 		"@types/multer": "^2.3.0",
 		"@types/node": "^22.20.5",
+		"@types/ws": "^8.18.2",
 		"mysql2": "^3.24.6",
 		"socket.io-client": "^4.8.4",
 		"tsx": "^4.23.15",

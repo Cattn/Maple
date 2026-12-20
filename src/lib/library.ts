@@ -5,11 +5,21 @@ import { readBufferedMetadata } from '$lib/bufferedMetadata';
 import { IFS, type LinkedFolder } from '$lib/ifs';
 import { OPFS } from '$lib/opfs';
 import { toast } from 'svelte-sonner';
-import { v4 as uuidv4 } from 'uuid';
+import { v4 as uuidv4, validate as isUuid } from 'uuid';
 import { writable } from 'svelte/store';
-import type { Song, Album, Artist, SongSource } from '$lib/types';
-import UserSettings from '$lib/preferences/usersettings';
+import type {
+	Song,
+	Album,
+	Artist,
+	Playlist,
+	SongSource,
+	TransferredAlbumMetadata,
+	TransferredPlaylistMetadata,
+	TransferredTrackMetadata
+} from '$lib/types';
+import UserSettings, { INTERNAL_LOCATION } from '$lib/preferences/usersettings';
 import { refreshLibrary } from '$lib/global.svelte';
+import { recentlyPlayedManager } from '$lib/store';
 import { statsManager } from '$lib/stats';
 import { generatedArtwork } from '$lib/artwork';
 
@@ -117,10 +127,294 @@ async function parseMetadataFast(file: File) {
 	return null;
 }
 
+/**
+ * What to do with a transferred track the library already has. keep-both: add it alongside the
+ * one already there. replace: add it, then delete the old one (it takes the old one's place in
+ * playlists). Replacing a track from a linked folder also deletes its file from the folder. If
+ * Maple may not write to that folder, the track is not replaced and nothing is added.
+ */
+export type DuplicateChoice = 'keep-both' | 'replace';
+
+/**
+ * The library track a transferred one would duplicate, wherever it lives (stored by Maple or in a
+ * linked folder): one with the same ID, or else one with the same title and artist, preferring a
+ * copy Maple stores itself.
+ */
+function findDuplicate(tracks: Song[], metadata: Pick<Song, 'title' | 'artist'> & { id?: string }) {
+	const matches = tracks.filter((t) => t.title === metadata.title && t.artist === metadata.artist);
+	return (
+		tracks.find((t) => t.id === metadata.id) ??
+		matches.find((t) => t.source?.kind !== 'linked-folder') ??
+		matches[0]
+	);
+}
+
+/** The track already in the library that `metadata` would duplicate, if any. */
+export async function findDuplicateTrack(
+	metadata: Pick<Song, 'id' | 'title' | 'artist'>
+): Promise<Song | undefined> {
+	return findDuplicate(await OPFS.get().tracks(), metadata);
+}
+
+/** The linked folders that hold the copies `tracks` would replace. */
+export async function linkedFoldersToReplace(
+	tracks: Pick<Song, 'title' | 'artist'>[]
+): Promise<string[]> {
+	const library = await OPFS.get().tracks();
+	const folders = new Set<string>();
+	for (const track of tracks) {
+		const source = findDuplicate(library, track)?.source;
+		if (source?.kind === 'linked-folder') folders.add(source.folderId);
+	}
+	return [...folders];
+}
+
+/**
+ * Add a track another device sent. If the library already has it (see findDuplicateTrack),
+ * `onDuplicate` says what to do; without it nothing is added and 'already-exists' is returned.
+ * `location` is INTERNAL_LOCATION (Maple's own storage) or the ID of a linked folder to write
+ * the file into. When the track was sent as part of an album, `album` is that album's metadata
+ * and `artwork` its cover: the track is filed under it, and a new album gets that cover rather
+ * than the one embedded in the file. Resolves with what happened and the ID the track has in
+ * this library: the one it was added under, or for 'already-exists' and 'not-replaced' the copy
+ * already there. `oldFileKept` is set when a replaced copy's file couldn't be deleted from its
+ * linked folder.
+ */
+export interface TransferredTrackResult {
+	result: 'imported' | 'kept-both' | 'replaced' | 'already-exists' | 'not-replaced';
+	id: string;
+	oldFileKept?: boolean;
+}
+
+export async function importTransferredTrack(
+	audio: File,
+	metadata: TransferredTrackMetadata,
+	onDuplicate?: DuplicateChoice,
+	location: string = INTERNAL_LOCATION,
+	artwork?: Blob,
+	album?: TransferredAlbumMetadata,
+	adoptAlbum = false
+): Promise<TransferredTrackResult> {
+	if (!isUuid(metadata.id) || !/^[a-z0-9]{1,10}$/i.test(metadata.ext)) {
+		throw new Error('Invalid track ID or file extension.');
+	}
+
+	return OPFS.withImportLock(() =>
+		saveTransferredTrack(audio, metadata, onDuplicate, location, artwork, album, adoptAlbum)
+	);
+}
+
+/**
+ * A received album replaces the details of the album in this library with the same name and
+ * artist: its ID, year, genre and (if it came with one) cover. The tracks already in that album
+ * stay in it, so there's one album, as the sender has it. The ID is kept as it was if another
+ * album here already has the sender's. Resolves with whether there was one to update. A failure
+ * is only logged: the track itself was handled either way.
+ */
+async function adoptReceivedAlbum(
+	album: TransferredAlbumMetadata,
+	artwork: Blob | undefined
+): Promise<boolean> {
+	try {
+		const albums = await OPFS.get().albums();
+		const existing = albums.find(
+			(entry) => entry.name === album.name && entry.artist === album.artist
+		);
+		if (!existing) return false;
+		const id =
+			album.id && !albums.some((entry) => entry.id === album.id && entry !== existing)
+				? album.id
+				: existing.id;
+		await OPFS.album().edit(
+			{
+				...existing,
+				id,
+				year: album.year,
+				genre: album.genre,
+				...(artwork ? { image: artwork } : {})
+			},
+			existing.id
+		);
+		return true;
+	} catch (error) {
+		console.error("Couldn't update the album with the received details:", error);
+		return false;
+	}
+}
+
+async function saveTransferredTrack(
+	audio: File,
+	metadata: TransferredTrackMetadata,
+	onDuplicate: DuplicateChoice | undefined,
+	location: string,
+	artwork?: Blob,
+	album?: TransferredAlbumMetadata,
+	adoptAlbum = false
+): Promise<TransferredTrackResult> {
+	const tracks = await OPFS.get().tracks();
+	const duplicate = findDuplicate(tracks, metadata);
+
+	if (duplicate && !onDuplicate) {
+		// The track stays as it is, but the album still takes the sender's details.
+		if (album && adoptAlbum && (await adoptReceivedAlbum(album, artwork))) await refreshLibrary();
+		return { result: 'already-exists', id: duplicate.id };
+	}
+	const old = onDuplicate === 'replace' ? duplicate : undefined;
+	if (old?.source?.kind === 'linked-folder' && !(await IFS.canWrite(old.source.folderId))) {
+		return { result: 'not-replaced', id: old.id };
+	}
+
+	const picture = artwork ? undefined : (await parseMetadataFast(audio))?.common.picture?.[0];
+	const cover = artwork ?? (picture
+		? new Blob([picture.data.slice()], { type: picture.format })
+		: generatedArtwork(album?.name ?? metadata.album));
+
+	// Replacing the very same track (same ID) swaps it in place, so it keeps its ID. Otherwise the
+	// track keeps the sender's ID unless a track here already has it (e.g. keeping both copies).
+	const inPlace = !!duplicate && onDuplicate === 'replace' && duplicate.id === metadata.id;
+	const id = inPlace || !tracks.some((t) => t.id === metadata.id) ? metadata.id : uuidv4();
+	// The old file goes first when the new one goes into the same folder, so the new one can take
+	// its name instead of getting a numbered one.
+	const setAside =
+		old?.source?.kind === 'linked-folder' && old.source.folderId === location
+			? await IFS.setAside(old.source)
+			: undefined;
+	const restoreOld = () =>
+		setAside?.restore().catch((error) => console.error("Couldn't restore the old file:", error));
+	// Written into the linked folder first, so the track can point at where it landed.
+	let saved: Awaited<ReturnType<typeof IFS.saveFile>> | undefined;
+	try {
+		saved = location === INTERNAL_LOCATION ? undefined : await IFS.saveFile(location, audio);
+	} catch (error) {
+		await restoreOld();
+		throw error;
+	}
+	const track: Song = {
+		...metadata,
+		...(album ? { album: album.name } : {}),
+		id,
+		image: cover,
+		source: saved?.source ?? { kind: 'opfs' }
+	};
+
+	let swapped = false;
+	try {
+		if (!saved) {
+			await OPFS.addFile(track.id, new File([audio], `track.${track.ext}`, { type: audio.type }));
+		}
+
+		if (inPlace) {
+			await OPFS.replaceTrackInPlace(track, duplicate);
+			swapped = true;
+		} else if (!(await OPFS.addTrack(track, !!duplicate))) {
+			throw new Error('A track with this title and artist already exists.');
+		}
+
+		// A new album takes the sender's ID, unless another album here already has it. (An album
+		// already here with this name and artist is used instead; adoptReceivedAlbum gives it the ID.)
+		const albumId =
+			album?.id && !(await OPFS.get().album(album.id)) ? album.id : uuidv4();
+		await OPFS.addAlbum({
+			id: albumId,
+			name: track.album,
+			artist: album?.artist ?? track.artist,
+			year: album?.year ?? track.year,
+			genre: album ? album.genre : track.genre,
+			image: cover
+		}, track.id);
+
+		await OPFS.addArtist({ id: uuidv4(), name: track.artist }, track.id, track.album);
+		// Albums and artists the replaced copy was the last track of.
+		if (inPlace) await OPFS.pruneEmptyCollections();
+	} catch (error) {
+		if (!inPlace) {
+			await OPFS.discardImportedTrack(track).catch(() => {});
+			await saved?.remove().catch(() => {});
+			await restoreOld();
+		} else if (!swapped) {
+			// The old copy is still in place. Remove the new file, unless it was written over the
+			// old one (same ID and file type in Maple's storage): that can't be undone.
+			await saved?.remove().catch(() => {});
+			if (!saved && track.ext !== duplicate.ext) await OPFS.removeFile(track.id, track.ext);
+			await restoreOld();
+			await refreshLibrary();
+		} else {
+			// The new copy is in place but may be missing from its album or artist.
+			await refreshLibrary();
+			const reason = error instanceof Error ? error.message : String(error);
+			throw new Error(`It replaced the old copy, but couldn't be filed under its album (${reason}).`);
+		}
+		throw error;
+	}
+	if (album && adoptAlbum) await adoptReceivedAlbum(album, artwork);
+
+	statsManager.recordLibraryAdd(track.id);
+	if (duplicate && onDuplicate === 'replace' && !inPlace) {
+		try {
+			await OPFS.replaceTrack(duplicate, track.id);
+			recentlyPlayedManager.remove(duplicate.id);
+		} catch (error) {
+			await refreshLibrary();
+			const reason = error instanceof Error ? error.message : String(error);
+			throw new Error(`It was added, but the old copy couldn't be removed (${reason}).`);
+		}
+	}
+	await refreshLibrary();
+	if (!duplicate) return { result: 'imported', id: track.id };
+	if (onDuplicate !== 'replace') return { result: 'kept-both', id: track.id };
+	// A set-aside file is already gone, and the new file may now have its path.
+	const oldFileKept = !setAside && !(await removeReplacedFile(duplicate));
+	return { result: 'replaced', id: track.id, oldFileKept };
+}
+
+async function removeReplacedFile(old: Song): Promise<boolean> {
+	if (old.source?.kind !== 'linked-folder') return true;
+	try {
+		await IFS.removeFile(old.source);
+		return true;
+	} catch (error) {
+		console.error("Couldn't delete the replaced track's file:", error);
+		return false;
+	}
+}
+
+/**
+ * Add a playlist another device sent ("Send to Device" on a playlist), once its tracks are in
+ * the library: `trackIds` are their IDs here, in the playlist's order. It keeps the sender's
+ * name, description and dates (any date it lacks, or one in the future, is now). Without a
+ * cover it gets the placeholder, as a new playlist does. Resolves with the new playlist's ID.
+ */
+export async function importTransferredPlaylist(
+	metadata: TransferredPlaylistMetadata,
+	trackIds: string[],
+	artwork?: Blob
+): Promise<string> {
+	const id = uuidv4();
+	await OPFS.withImportLock(async () => {
+		// Only tracks still in the library: one could have been replaced or removed meanwhile.
+		const present = new Set((await OPFS.get().tracks()).map((t) => t.id));
+		const now = Date.now();
+		const createdAt = Math.min(metadata.createdAt ?? now, now);
+		const modifiedAt = Math.max(createdAt, Math.min(metadata.modifiedAt ?? createdAt, now));
+		const name = metadata.name.trim() || 'Untitled playlist';
+		const playlist: Playlist = {
+			id,
+			name,
+			description: metadata.description,
+			tracks: [...new Set(trackIds)].filter((t) => present.has(t)),
+			image: artwork ?? generatedArtwork(name),
+			createdAt,
+			modifiedAt
+		};
+		await OPFS.addPlaylist(playlist);
+	});
+	await refreshLibrary();
+	return id;
+}
+
 type LibraryFile =
 	| { file: File; source: SongSource }
 	| { handle: FileSystemFileHandle; source: SongSource };
-let pendingImport = Promise.resolve();
 type FolderAction = { kind: 'refresh' | 'relink'; id: string };
 
 export function openTrackFile(song: Song): Promise<File | undefined> {
@@ -157,8 +451,17 @@ export async function relinkFolder(folder: LinkedFolder): Promise<void> {
 }
 
 function queueImport(selection: File[] | FileSystemDirectoryHandle, action?: FolderAction) {
-	pendingImport = pendingImport.then(() => importSelection(selection, action));
-	return pendingImport;
+	return OPFS.withImportLock(() => importSelection(selection, action)).catch(reportImportError);
+}
+
+function reportImportError(error: unknown) {
+	console.error('Error in createLibrary:', error);
+	if (error instanceof Error && error.name === 'AbortError') return;
+	toast.error(
+		error instanceof Error
+			? `Could not finish adding music: ${error.message}`
+			: 'Could not finish adding music.'
+	);
 }
 
 async function importSelection(
@@ -342,13 +645,7 @@ async function importSelection(
 			toast.error('No tracks could be processed. Please try again.');
 		}
 	} catch (error) {
-		console.error('Error in createLibrary:', error);
-		if (error instanceof Error && error.name === 'AbortError') return;
-		toast.error(
-			error instanceof Error
-				? `Could not finish adding music: ${error.message}`
-				: 'Could not finish adding music.'
-		);
+		reportImportError(error);
 	}
 }
 

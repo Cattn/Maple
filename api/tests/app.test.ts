@@ -1,9 +1,11 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { io as connect } from 'socket.io-client';
+import { WebSocket } from 'ws';
 import { createMaple } from '../app.js';
 import { loadConfig } from '../config.js';
 import { createFile } from '../storage/create-file.js';
@@ -75,7 +77,41 @@ test('accepts websocket-only Socket.IO connections', async () => {
 	await next(socket, 'connect');
 	assert.equal(socket.io.engine.transport.name, 'websocket');
 	socket.close();
-	assert.equal((await fetch(`${base}/peerjs`)).status, 404);
+});
+
+test('serves PeerJS signaling on the API server', async () => {
+	const info = await fetch(`${base}/peerjs`);
+	assert.equal(info.status, 200);
+	assert.equal(((await info.json()) as { name?: string }).name, 'PeerJS Server');
+
+	const idResponse = await fetch(`${base}/peerjs/peerjs/id`, { headers: { origin } });
+	assert.equal(idResponse.status, 200);
+	assert.equal(idResponse.headers.get('access-control-allow-origin'), origin);
+	const id = await idResponse.text();
+	assert.match(id, /^[0-9a-f-]{36}$/);
+
+	const wsBase = base.replace(/^http/, 'ws');
+	const peer = new WebSocket(`${wsBase}/peerjs/peerjs?key=peerjs&id=${id}&token=t`, { origin });
+	const [message] = await once(peer, 'message');
+	assert.deepEqual(JSON.parse(String(message)), { type: 'OPEN' });
+	peer.close();
+
+	const socket = connect(base, {
+		reconnection: false,
+		transports: ['websocket'],
+		extraHeaders: { cookie: client.cookie, origin }
+	});
+	await next(socket, 'connect');
+	socket.close();
+});
+
+test('rejects PeerJS websockets from untrusted origins', async () => {
+	const wsBase = base.replace(/^http/, 'ws');
+	const peer = new WebSocket(`${wsBase}/peerjs/peerjs?key=peerjs&id=x&token=t`, {
+		origin: 'https://evil.example'
+	});
+	const [error] = await once(peer, 'error');
+	assert.match(String(error), /Unexpected server response: 403/);
 });
 
 test('wires playback, Discord sharing, artwork and logout disconnects', async () => {

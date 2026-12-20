@@ -1,0 +1,130 @@
+export type DeviceType = 'desktop' | 'mobile';
+
+export interface OwnDevice {
+    id: string;
+    name: string;
+    deviceType: DeviceType;
+    trackCount?: number;
+}
+
+export interface TransferFile {
+    name: string
+    size: number
+    type: string
+}
+
+export interface TransferBatch {
+    id: string
+    index: number
+    count: number
+    remainingBytes: number
+    tracks?: (TransferBatchTrack & { file: TransferFile })[];
+    album?: string
+    albumArtist?: string
+    playlist?: string
+}
+
+export interface TransferBatchTrack {
+    title: string
+    artist: string
+}
+
+export interface TransferRequest {
+    targetDeviceId?: string
+    friendId?: string
+    file: TransferFile
+    batch?: TransferBatch
+}
+
+export interface TransferOffer {
+    id: string
+    sender: OwnDevice
+    targetDeviceId?: string
+    friendId?: string
+    file: TransferFile
+    batch?: TransferBatch
+}
+
+export interface TransferDecision {
+    transferId: string
+    accepted: boolean
+}
+
+export interface TransferFinish {
+    transferId: string
+    outcome: 'completed' | 'failed'
+}
+
+export interface TransferReady {
+    transferId: string
+    peerId: string
+}
+
+export interface TransferCancel {
+	transferId: string;
+}
+
+export interface TransferEnded {
+	transferId: string;
+	reason: 'cancelled' | 'disconnected' | 'unauthorized' | 'expired' | 'completed' | 'failed';
+}
+
+export interface DeviceRegistration {
+	id: string;
+	name: string;
+	deviceType: DeviceType;
+    trackCount?: number;
+}
+
+export interface ManifestTrack {
+    id: string;
+    title: string;
+    artist: string;
+}
+
+export interface ManifestRequest {
+    targetDeviceId: string;
+}
+
+export type ManifestReply = | { ok: true; tracks: ManifestTrack[] } | { ok: false; error: string};
+
+export type TransferReply = | { ok: true; transferId: string } | { ok: false; error: string};
+
+export interface PeerClientEvents {
+	'peer:register': (device: DeviceRegistration) => void;
+    'peer:offer': (
+        request: TransferRequest,
+        reply: (result: TransferReply) => void
+    ) => void
+    'peer:respond': (
+        decision: TransferDecision,
+        reply: (result: TransferReply) => void
+    ) => void
+    'peer:cancel': (
+        request: TransferCancel,
+        reply: (result: TransferReply) => void
+    ) => void;
+    'peer:ready': (
+        request: TransferReady,
+        reply: (result: TransferReply) => void
+    ) => void
+    'peer:finish': (
+        request: TransferFinish,
+        reply: (result: TransferReply) => void
+    ) => void
+    'peer:manifest': (
+        request: ManifestRequest,
+        reply: (result: ManifestReply) => void
+    ) => void
+}
+
+export interface PeerServerEvents {
+	'peer:devices': (devices: OwnDevice[]) => void;
+    'peer:incoming': (offer: TransferOffer) => void;
+    'peer:decision': (decision: TransferDecision) => void;
+    'peer:ended': (event: TransferEnded) => void;
+    'peer:connect': (event: TransferReady) => void;
+    'peer:answered': (event: TransferCancel) => void;
+    'peer:friends': (ids: string[]) => void;
+    'peer:manifest': (reply: (tracks: ManifestTrack[] | null) => void) => void;
+}

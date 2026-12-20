@@ -10,6 +10,7 @@
 	import { onMount } from 'svelte';
 	import { title, shuffleEnabled } from '$lib/store';
 	import { startPlayback } from '$lib/player';
+	import { sendAlbum } from '$lib/devices';
 
 	let { data }: { data: { albumId: string } } = $props();
 
@@ -214,6 +215,9 @@
 		<div class="mt-4 flex justify-center gap-3 md:justify-start">
 			<Button variant="filled" onclick={() => playAlbum()}>Play</Button>
 			<Button variant="tonal" onclick={() => playAlbum(true)}>Shuffle</Button>
+			<Button variant="tonal" disabled={!tracks.length} onclick={() => album && sendAlbum(album)}>
+				Send
+			</Button>
 		</div>
 	</div>
 

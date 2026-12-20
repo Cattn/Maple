@@ -5,12 +5,18 @@ import type { Friend, FriendRequests, MapleSocket, Song, User } from '$lib/types
 import { normalizeStats, stats, statsManager } from './stats';
 export { stats, statsManager };
 import { OPFS } from '$lib/opfs';
+import UserSettings from './preferences/usersettings';
 
 export type QueueSource = 'none' | 'album' | 'playlist' | 'artist' | 'tracks' | 'recent' | 'custom';
 
 export const pendingRequests = writable<FriendRequests>({ incoming: [], outgoing: [] });
 export const friends = writable<Friend[]>([]);
+export const onlineFriends = writable<ReadonlySet<string>>(new Set());
 export const isLoggedIn = writable(false);
+/** The "socket" preference. socketManager connects or disconnects whenever it changes. */
+export const socketEnabled = writable(UserSettings.preferences.socket);
+/** The "p2p" preference. While it's off this device doesn't register, so it can't send or receive. */
+export const p2pEnabled = writable(UserSettings.preferences.p2p);
 export type AppInstallPromptEvent = Event & {
 	prompt(): Promise<void>;
 	userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
@@ -43,6 +49,7 @@ export function clearAccount() {
 	isLoggedIn.set(false);
 	SavedUser.set(null);
 	friends.set([]);
+	onlineFriends.set(new Set());
 	pendingRequests.set({ incoming: [], outgoing: [] });
 }
 export const activeSong = writable({} as Song);
