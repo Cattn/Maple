@@ -13,6 +13,7 @@
 	import { startPlayback } from '$lib/player';
 	import { recentlyPlayedManager, type QueueSource } from '$lib/store';
 	import { confirmDialog } from '$lib/confirm.svelte';
+	import { openSendPopup, sendAlbum, sendPlaylist } from '$lib/devices';
 
 	const CONTEXT_MENU_EVENT = 'track-context-menu-open';
 
@@ -301,6 +302,37 @@
 		}
 	}
 
+	function handleSendTrackToDevice() {
+		showMenu = false;
+		showPlaylistSubmenu = false;
+		if (hideSubmenuTimeout) {
+			clearTimeout(hideSubmenuTimeout);
+			hideSubmenuTimeout = null;
+		}
+		// TransferDialog (in the root layout) shows the device picker.
+		if (track) void openSendPopup({ songs: [track] });
+	}
+
+	async function handleSendAlbumToDevice() {
+		showMenu = false;
+		showPlaylistSubmenu = false;
+		if (hideSubmenuTimeout) {
+			clearTimeout(hideSubmenuTimeout);
+			hideSubmenuTimeout = null;
+		}
+		if (album) await sendAlbum(album);
+	}
+
+	async function handleSendPlaylistToDevice() {
+		showMenu = false;
+		showPlaylistSubmenu = false;
+		if (hideSubmenuTimeout) {
+			clearTimeout(hideSubmenuTimeout);
+			hideSubmenuTimeout = null;
+		}
+		if (playlist) await sendPlaylist(playlist);
+	}
+
 	function handlePlaylistHover() {
 		if (hideSubmenuTimeout) {
 			clearTimeout(hideSubmenuTimeout);
@@ -360,7 +392,8 @@
 					<span class="text-sm font-medium">Delete</span>
 				</button>
 			{/snippet}
-			{#if type !== 'track'}
+			<!-- Tracks, albums and playlists list Delete last, after what can be done with them. -->
+			{#if type !== 'track' && type !== 'album' && type !== 'playlist'}
 				{@render deleteItem()}
 			{/if}
 
@@ -383,6 +416,16 @@
 					</svg>
 					<span class="text-sm font-medium">Duplicate</span>
 				</button>
+				<button
+					onclick={handleSendPlaylistToDevice}
+					class="text-on-surface hover:bg-surface-container-high flex w-full items-center px-4 py-3 text-left transition-colors duration-150"
+				>
+					<svg class="mr-3 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+						<path fill="currentColor" d="M3 20V4l19 8zm2-3l11.85-5L5 7v3.5l6 1.5l-6 1.5zm0 0V7z" />
+					</svg>
+					<span class="text-sm font-medium">Send</span>
+				</button>
+				{@render deleteItem()}
 			{/if}
 
 			{#if type === 'track' || type === 'album'}
@@ -448,7 +491,28 @@
 					{/if}
 				</div>
 			{/if}
+			{#if type === 'album'}
+				<button
+					onclick={handleSendAlbumToDevice}
+					class="text-on-surface hover:bg-surface-container-high flex w-full items-center px-4 py-3 text-left transition-colors duration-150"
+				>
+					<svg class="mr-3 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+						<path fill="currentColor" d="M3 20V4l19 8zm2-3l11.85-5L5 7v3.5l6 1.5l-6 1.5zm0 0V7z" />
+					</svg>
+					<span class="text-sm font-medium">Send</span>
+				</button>
+				{@render deleteItem()}
+			{/if}
 			{#if type === 'track'}
+				<button
+					onclick={handleSendTrackToDevice}
+					class="text-on-surface hover:bg-surface-container-high flex w-full items-center px-4 py-3 text-left transition-colors duration-150"
+				>
+					<svg class="mr-3 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+						<path fill="currentColor" d="M3 20V4l19 8zm2-3l11.85-5L5 7v3.5l6 1.5l-6 1.5zm0 0V7z" />
+					</svg>
+					<span class="text-sm font-medium">Send</span>
+				</button>
 				{#if track && UserSettings.preferences.addExternalLyrics}
 					<ExternalLyrics {track} onDone={() => (showMenu = false)} />
 				{/if}

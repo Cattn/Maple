@@ -20,6 +20,8 @@ import { createPublicGetRouter } from './publicGet/get.js';
 import { createFriendsRouter } from './user/friends.js';
 import { FriendshipManager } from './user/friendships.js';
 import { ProfileManager } from './user/profiles.js';
+import { PeerManager } from './iomanager/peers.js';
+import { mountPeerServer } from './iomanager/peerServer.js';
 
 export function createMaple(
 	config: Config,
@@ -40,7 +42,8 @@ export function createMaple(
 	const profiles = new ProfileManager(db);
 	const friendships = new FriendshipManager(db, io);
 	const playback = new PlaybackManager(io, profiles, friendships, links);
-	const services = { db, io, auth, links, profiles, friendships, playback };
+	const peers = new PeerManager(io, db, friendships, profiles);
+	const services = { db, io, auth, links, profiles, friendships, playback, peers };
 	app.set('trust proxy', config.trustedProxies);
 	app.use((req, res, next) => {
 		res.set('Cache-Control', 'private, no-store');
@@ -77,6 +80,7 @@ export function createMaple(
 	app.use('/public/get', createPublicGetRouter(services));
 	app.use('/public/artwork', createArtworkRouter(services));
 	app.use('/user/friends', createFriendsRouter(services));
+	mountPeerServer(app, server, config.corsOrigins);
 
 	setupSocket(services, config.corsOrigins);
 

@@ -7,7 +7,9 @@ declare global {
 			user: import('$lib/types').User | null;
 		}
 		// interface PageData {}
-		// interface PageState {}
+		interface PageState {
+			settingsSection?: 'app';
+		}
 		// interface Platform {}
 	}
 }
