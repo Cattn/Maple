@@ -31,6 +31,7 @@
 	import UserSettings, { INTERNAL_LOCATION } from '$lib/preferences/usersettings';
 	import { Settings } from '$lib/preferences/fetch';
 	import { clearTransferHistory } from '$lib/transferHistory';
+	import { prepareProfilePhoto } from '$lib/profilePhoto';
 	import AccountSecurity from '$lib/components/AccountSecurity.svelte';
 	import ThemeColorPicker from '$lib/components/ThemeColorPicker.svelte';
 	import SelectMenu from '$lib/components/SelectMenu.svelte';
@@ -296,31 +297,6 @@
 		setGridColumns(columns);
 	}
 
-	async function cropProfilePhoto(file: File, size = 256) {
-		const bitmap = await createImageBitmap(file);
-		const side = Math.min(bitmap.width, bitmap.height);
-		const canvas = document.createElement('canvas');
-		canvas.width = canvas.height = Math.min(size, side);
-		canvas
-			.getContext('2d')!
-			.drawImage(
-				bitmap,
-				(bitmap.width - side) / 2,
-				(bitmap.height - side) / 2,
-				side,
-				side,
-				0,
-				0,
-				canvas.width,
-				canvas.height
-			);
-		bitmap.close();
-		const type = file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
-		const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.9));
-		if (!blob) throw new Error('Could not process image');
-		return new File([blob], type === 'image/jpeg' ? 'pfp.jpg' : 'pfp.png', { type });
-	}
-
 	async function handleFileSelect(e: Event) {
 		const target = e.currentTarget as HTMLInputElement;
 		const selected = target.files?.[0];
@@ -328,7 +304,7 @@
 		if (!selected) return;
 		let file: File;
 		try {
-			file = await cropProfilePhoto(selected);
+			file = await prepareProfilePhoto(selected);
 		} catch {
 			toast.error('Could not read that image.');
 			return;
