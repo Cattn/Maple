@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-    Maple is a music library and organization tool. It allows you to upload your music library and watch it be organized into albums, artists, playlists, and more! You are given robust controls to play and organize your music. In the future, it will include optional social and stat-tracking features.
+    Maple is a music library and organization tool. It allows you to upload your music library and watch it be organized into albums, artists, playlists, and more! You are given robust controls to play and organize your music. With accounts, you can add friends, transfer your music, and more!
 </p>
 
 <img width="1919" height="1079" alt="image" src="https://github.com/user-attachments/assets/28058b62-e3cb-4a4e-9008-e85e3b1194d8" />
@@ -26,6 +26,7 @@
 - Transfer music across your devices
 - Sync libraries
 - Lyrics support
+- Transfer music to friends
 - & So much more!
 
 ## How do Accounts work?
