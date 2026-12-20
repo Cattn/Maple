@@ -1,14 +1,12 @@
 import fs from 'node:fs';
-import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import bcrypt from 'bcrypt';
-import express from 'express';
-import { ExpressPeerServer } from 'peer';
 import { createMaple } from '../app.js';
+import { PEER_PATH } from '../iomanager/peerServer.js';
 import type { SendEmail } from '../auth/email.js';
 import { password } from '../auth/password.js';
 import { loadConfig } from '../config.js';
@@ -18,8 +16,6 @@ import { openDatabase, type Database } from '../storage/sqlite.js';
 const prefix = 'maple-preview-';
 const defaultHost = '127.0.0.1';
 const port = 3000;
-const peerPort = 9000;
-const peerPath = '/peerjs';
 const guest = { username: 'guest', password: 'guest', email: 'guest@example.test' };
 const legacy = { username: 'legacy', password: 'LegacyPreview1' };
 
@@ -83,7 +79,7 @@ async function main() {
 		: net.isIPv6(host)
 			? `[${host}]`
 			: host;
-	await Promise.all([assertPortFree(port, host), assertPortFree(peerPort, host)]);
+	await assertPortFree(port, host);
 	const directory = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 	let db: Database | undefined;
 	const cleanup = () => {
@@ -123,18 +119,11 @@ async function main() {
 			);
 		});
 		const { server, io } = createMaple(config, db, printEmail);
-		const peerApp = express();
-		const peerServer = http.createServer(peerApp);
-		const peer = ExpressPeerServer(peerServer, { path: peerPath });
-		peer.on('error', (error) => console.error(`[PREVIEW] PeerJS error: ${error.message}`));
-		peerApp.use(peer);
 
 		let stopping = false;
 		const stop = (code: number) => {
 			if (stopping) return;
 			stopping = true;
-			peerServer.close();
-			peerServer.closeAllConnections();
 			io.close(() => {
 				cleanup();
 				console.log('[PREVIEW] Stopped and deleted the preview database.');
@@ -146,22 +135,18 @@ async function main() {
 		for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
 			process.once(signal, () => stop(0));
 		}
-		const handleServerError = (error: Error) => {
+		server.once('error', (error) => {
 			console.error(`[PREVIEW] Server error: ${describe(error)}`);
 			stop(1);
-		};
-		server.once('error', handleServerError);
-		peerServer.once('error', handleServerError);
-		peerServer.listen(peerPort, host, () => {
-			server.listen(port, host, () => {
-				console.log(`[PREVIEW] Listening on ${host}, ports ${port} and ${peerPort}`);
-				console.log(`[PREVIEW] Disposable API running at ${config.apiURL} for ${config.frontendURL}`);
-				console.log(`[PREVIEW] PeerJS running at http://${urlHost}:${peerPort}${peerPath}`);
-				console.log(`[PREVIEW] Temporary database: ${databasePath}`);
-				console.log(`[PREVIEW] Test account: ${guest.username} / ${guest.password}`);
-				console.log(`[PREVIEW] Legacy account: ${legacy.username} / ${legacy.password}`);
-				console.log('[PREVIEW] Emails are printed here, not sent. Press Ctrl+C to stop.');
-			});
+		});
+		server.listen(port, host, () => {
+			console.log(`[PREVIEW] Listening on ${host}, port ${port}`);
+			console.log(`[PREVIEW] Disposable API running at ${config.apiURL} for ${config.frontendURL}`);
+			console.log(`[PREVIEW] PeerJS running at ${config.apiURL}${PEER_PATH}`);
+			console.log(`[PREVIEW] Temporary database: ${databasePath}`);
+			console.log(`[PREVIEW] Test account: ${guest.username} / ${guest.password}`);
+			console.log(`[PREVIEW] Legacy account: ${legacy.username} / ${legacy.password}`);
+			console.log('[PREVIEW] Emails are printed here, not sent. Press Ctrl+C to stop.');
 		});
 	} catch (error) {
 		cleanup();

@@ -65,6 +65,7 @@ const NO_RESPONSE = 'The other device stopped responding.';
 const CORRUPTED = 'The file arrived damaged.';
 const CANCELLED_BY_YOU = 'You canceled this transfer.';
 const STOPPED_SENDING = 'The other device stopped sending.';
+const NOT_LISTED = "This track wasn't in the list you accepted.";
 const OFFLINE = { ok: false, error: 'Not connected.' } as const;
 const NO_REPLY = { ok: false, error: 'The server did not respond.' } as const;
 const DEVICE_ID_KEY = 'maple-transfer-device-id';
@@ -758,6 +759,16 @@ async function startReceiving(offer: TransferOffer) {
 			const batchId = incoming.find(id)?.batchId;
 			if (batchId && offer.batch) {
 				const at = offer.batch.index;
+				const batch = batchesIn.find(batchId);
+				const listed = batch?.tracks && (batch.tracks[at - batch.start] ?? null);
+				const expected = listedAs(track);
+				if (
+					listed !== undefined &&
+					(listed?.title !== expected.title || listed?.artist !== expected.artist)
+				) {
+					if (stale()) return;
+					return failIncoming(id, NOT_LISTED);
+				}
 				const known = { title: track.title, artist: track.artist };
 				batchesIn.update(batchId, (b) => ({ known: setAt(b.known, at - b.start, known) }));
 			}
@@ -879,7 +890,16 @@ async function saveReceived(
 		const { importTransferredTrack } = await import('./library');
 		const file = new File([audio], track.fileName, { type: audio.type });
 		const cover = artwork && new Blob([artwork.bytes], { type: artwork.type });
-		const imported = await importTransferredTrack(file, track, onDuplicate, location, cover, album);
+		const fromOwnDevice = !transfer.offer.friendId;
+		const imported = await importTransferredTrack(
+			file,
+			track,
+			onDuplicate,
+			location,
+			cover,
+			album,
+			fromOwnDevice
+		);
 		const { result, id: trackId, oldFileKept } = imported;
 		const recordAs = (outcome: Outcome, detail?: string) =>
 			recordIncoming(transfer, outcome, detail, track, trackId);
@@ -1019,6 +1039,13 @@ async function sendBatch(target: SendTarget, items: Item[], unreadable = 0, from
 	toast.dismiss(id);
 	return reply;
 }
+const cutListed = (text: string) => text.slice(0, 200);
+function listedAs(song: Pick<Meta, 'title' | 'artist' | 'fileName'>): TransferBatchTrack {
+	return {
+		title: cutListed(song.title || song.fileName || ''),
+		artist: cutListed(song.artist || '')
+	};
+}
 async function offerBatchItem(batchId: string): Promise<TransferReply> {
 	const batch = get(outgoingBatch);
 	if (batch?.id !== batchId || isBatchOver(batch)) {
@@ -1026,17 +1053,12 @@ async function offerBatchItem(batchId: string): Promise<TransferReply> {
 	}
 	const { items, index, album, playlist } = batch;
 	const remainingBytes = items.slice(index).reduce((sum, i) => sum + i.file.size, 0);
-	const cut = (text: string) => text.slice(0, 200);
-	const list = ({ song, file }: Item) => ({
-		title: cut(song.title || song.fileName || ''),
-		artist: cut(song.artist || ''),
-		file
-	});
+	const list = ({ song, file }: Item) => ({ ...listedAs(song), file });
 	const details: TransferBatch = { id: batchId, index, count: items.length, remainingBytes };
 	if (index === 0) details.tracks = items.map(list);
 	if (album) {
 		details.album = album.metadata.name;
-		details.albumArtist = cut(album.metadata.artist || '');
+		details.albumArtist = cutListed(album.metadata.artist || '');
 	} else if (playlist) details.playlist = playlist.metadata.name;
 	const lighter = playlist && batch.sent > 0 ? { metadata: playlist.metadata } : playlist;
 	const reply = await sendOffer(batch.target, items[index], details, { album, playlist: lighter });

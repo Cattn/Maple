@@ -21,6 +21,7 @@ import { createFriendsRouter } from './user/friends.js';
 import { FriendshipManager } from './user/friendships.js';
 import { ProfileManager } from './user/profiles.js';
 import { PeerManager } from './iomanager/peers.js';
+import { mountPeerServer } from './iomanager/peerServer.js';
 
 export function createMaple(
 	config: Config,
@@ -79,6 +80,7 @@ export function createMaple(
 	app.use('/public/get', createPublicGetRouter(services));
 	app.use('/public/artwork', createArtworkRouter(services));
 	app.use('/user/friends', createFriendsRouter(services));
+	mountPeerServer(app, server, config.corsOrigins);
 
 	setupSocket(services, config.corsOrigins);
 
