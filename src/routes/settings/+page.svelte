@@ -31,6 +31,7 @@
 	import UserSettings, { INTERNAL_LOCATION } from '$lib/preferences/usersettings';
 	import { Settings } from '$lib/preferences/fetch';
 	import { clearTransferHistory } from '$lib/transferHistory';
+	import { prepareProfilePhoto } from '$lib/profilePhoto';
 	import AccountSecurity from '$lib/components/AccountSecurity.svelte';
 	import ThemeColorPicker from '$lib/components/ThemeColorPicker.svelte';
 	import SelectMenu from '$lib/components/SelectMenu.svelte';
@@ -296,11 +297,18 @@
 		setGridColumns(columns);
 	}
 
-	function handleFileSelect(e: Event) {
+	async function handleFileSelect(e: Event) {
 		const target = e.currentTarget as HTMLInputElement;
-		const file = target.files?.[0];
+		const selected = target.files?.[0];
 		target.value = '';
-		if (!file) return;
+		if (!selected) return;
+		let file: File;
+		try {
+			file = await prepareProfilePhoto(selected);
+		} catch {
+			toast.error('Could not read that image.');
+			return;
+		}
 		if (file.size > 3 * 1024 * 1024) {
 			toast.error('Profile photo must be 3 MB or smaller.');
 			return;
