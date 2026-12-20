@@ -192,14 +192,15 @@ export async function importTransferredTrack(
 	onDuplicate?: DuplicateChoice,
 	location: string = INTERNAL_LOCATION,
 	artwork?: Blob,
-	album?: TransferredAlbumMetadata
+	album?: TransferredAlbumMetadata,
+	adoptAlbum = false
 ): Promise<TransferredTrackResult> {
 	if (!isUuid(metadata.id) || !/^[a-z0-9]{1,10}$/i.test(metadata.ext)) {
 		throw new Error('Invalid track ID or file extension.');
 	}
 
 	return OPFS.withImportLock(() =>
-		saveTransferredTrack(audio, metadata, onDuplicate, location, artwork, album)
+		saveTransferredTrack(audio, metadata, onDuplicate, location, artwork, album, adoptAlbum)
 	);
 }
 
@@ -247,14 +248,15 @@ async function saveTransferredTrack(
 	onDuplicate: DuplicateChoice | undefined,
 	location: string,
 	artwork?: Blob,
-	album?: TransferredAlbumMetadata
+	album?: TransferredAlbumMetadata,
+	adoptAlbum = false
 ): Promise<TransferredTrackResult> {
 	const tracks = await OPFS.get().tracks();
 	const duplicate = findDuplicate(tracks, metadata);
 
 	if (duplicate && !onDuplicate) {
 		// The track stays as it is, but the album still takes the sender's details.
-		if (album && (await adoptReceivedAlbum(album, artwork))) await refreshLibrary();
+		if (album && adoptAlbum && (await adoptReceivedAlbum(album, artwork))) await refreshLibrary();
 		return { result: 'already-exists', id: duplicate.id };
 	}
 	const old = onDuplicate === 'replace' ? duplicate : undefined;
@@ -344,7 +346,7 @@ async function saveTransferredTrack(
 		}
 		throw error;
 	}
-	if (album) await adoptReceivedAlbum(album, artwork);
+	if (album && adoptAlbum) await adoptReceivedAlbum(album, artwork);
 
 	statsManager.recordLibraryAdd(track.id);
 	if (duplicate && onDuplicate === 'replace' && !inPlace) {
