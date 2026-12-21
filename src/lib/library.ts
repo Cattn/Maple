@@ -4,7 +4,7 @@ import { readOpusMetadata } from '$lib/opus';
 import { readBufferedMetadata } from '$lib/bufferedMetadata';
 import { IFS, type LinkedFolder } from '$lib/ifs';
 import { OPFS } from '$lib/opfs';
-import { toast } from 'svelte-sonner';
+import { toast } from '$lib/toast';
 import { v4 as uuidv4, validate as isUuid } from 'uuid';
 import { writable } from 'svelte/store';
 import type {

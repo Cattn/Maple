@@ -18,7 +18,7 @@
 	import { page } from '$app/stores';
 	import '$lib/socketManager';
 	import { dev } from '$app/environment';
-	import { Toaster } from 'svelte-sonner';
+	import Snackbars from '$lib/components/Snackbars.svelte';
 	import { createLibrary } from '$lib/library';
 	import LibraryImportSheet from '$lib/components/LibraryImportSheet.svelte';
 	import PasskeyPrompt from '$lib/components/PasskeyPrompt.svelte';
@@ -175,7 +175,7 @@
 
 <TransferDialog />
 
-<Toaster position="bottom-right" offset={toastOffset} mobileOffset={mobileToastOffset} />
+<Snackbars bottom={toastOffset.bottom} right={'right' in toastOffset ? toastOffset.right : undefined} />
 
 <svelte:window onkeydown={handleKeydown} />
 

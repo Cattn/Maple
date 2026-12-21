@@ -3,7 +3,7 @@
 	import { onMount, type Component } from 'svelte';
 	import { cubicOut, quintInOut } from 'svelte/easing';
 	import { fade } from 'svelte/transition';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '$lib/toast';
 	import { OPFS } from '$lib/opfs';
 	import type { WrappedData } from '$lib/wrapped';
 	import { FINISH_EVENT, type SlideProps } from './types';
