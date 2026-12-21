@@ -51,8 +51,10 @@ export const transferRequestSchema = z.object({
 export const deviceRegistrationSchema = z.object({
 	id: z.uuid(),
 	name: z.string().trim().min(1).max(40),
-	deviceType: z.enum(['desktop', 'mobile']),
+	deviceType: z.enum(['desktop', 'mobile', 'game']),
 	trackCount: z.number().int().nonnegative().optional(),
+	capabilities: z.object({ receive: z.boolean(), control: z.boolean() }).optional(),
+	protocol: z.number().int().positive().optional()
 });
 
 export const transferDecisionSchema = z.object({
