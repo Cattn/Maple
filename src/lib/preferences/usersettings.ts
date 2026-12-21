@@ -18,6 +18,7 @@ let discordSettings = new Settings('discord');
 discord = discordSettings.get('enabled') !== null ? discordSettings.get('enabled') : discord;
 
 let p2p = true;
+let connect = false;
 let devMode = false;
 let showLogging = false;
 let socket = true;
@@ -25,6 +26,7 @@ let jellyfinMode = false;
 
 let preferences = new Settings('preferences');
 p2p = preferences.get('p2p') !== null ? preferences.get('p2p') : p2p;
+connect = preferences.get('connect') !== null ? preferences.get('connect') : connect;
 devMode = preferences.get('devMode') !== null ? preferences.get('devMode') : devMode;
 showLogging =
 	preferences.get('showLogging') !== null ? preferences.get('showLogging') : showLogging;
@@ -47,6 +49,7 @@ const UserSettings = {
 	},
 	preferences: {
 		p2p,
+		connect,
 		devMode,
 		showLogging,
 		socket,

@@ -157,6 +157,9 @@ export class PeerManager {
 			}
 
 			const { id, name, deviceType, trackCount } = parsed.data;
+			const capabilities = parsed.data.capabilities ?? { receive: true, control: false };
+			const protocol = parsed.data.protocol ?? 0;
+			const device: OwnDevice = { id, name, deviceType, trackCount, capabilities, protocol };
 
 			if (registeredDeviceId !== undefined && registeredDeviceId !== id) {
 				return;
@@ -174,14 +177,14 @@ export class PeerManager {
 			// if this device isn't registered, then register it
 			if (!entry) {
 				entry = {
-					device: { id, name, deviceType, trackCount },
+					device,
 					socketIds: new Set()
 				};
 
 				accountDevices.set(id, entry);
 				// if the device is registered, then update the info
 			} else if (registeredDeviceId === id) {
-				entry.device = { id, name, deviceType, trackCount };
+				entry.device = device;
 			}
 
 			entry.socketIds.add(client.id);
@@ -219,7 +222,7 @@ export class PeerManager {
 			const targetSocket =
 				targetSocketId === undefined ? undefined : this.io.sockets.sockets.get(targetSocketId);
 
-			if (!target || !targetSocket) {
+			if (!target || !targetSocket || !target.device.capabilities.receive) {
 				reply({ ok: false, error: 'The target device is unavailable.' });
 				return;
 			}
@@ -288,11 +291,16 @@ export class PeerManager {
 				return;
 			}
 
+			if (!sender.device.capabilities.receive) {
+				reply({ ok: false, error: 'Turn on peer-to-peer transfers first.' });
+				return;
+			}
+
 			const targetAccountId = friendId ?? user.id;
 			const targetDevices = this.accounts.get(targetAccountId);
 			const target = friendId ? undefined : targetDevices?.get(targetDeviceId ?? '');
 
-			if (!targetDevices || (!friendId && !target)) {
+			if (!targetDevices || (!friendId && !target?.device.capabilities.receive)) {
 				reply({ ok: false, error: friendId ? 'Your friend is offline.' : 'The target device is unavailable.' });
 				return;
 			}
@@ -312,7 +320,9 @@ export class PeerManager {
 				}
 			}
 
-			const receivers = target ? [target] : [...targetDevices.values()];
+			const receivers = target
+				? [target]
+				: [...targetDevices.values()].filter((device) => device.device.capabilities.receive);
 			let targetSocketIds = receivers.map(newestSocket).filter((id) => id !== undefined);
 
 			if (batch?.index === 0) {
