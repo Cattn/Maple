@@ -1,10 +1,19 @@
-export type DeviceType = 'desktop' | 'mobile';
+export type DeviceType = 'desktop' | 'mobile' | 'game';
+
+export const DEVICE_PROTOCOL = 1;
+
+export interface DeviceCapabilities {
+	receive: boolean;
+	control: boolean;
+}
 
 export interface OwnDevice {
     id: string;
     name: string;
     deviceType: DeviceType;
     trackCount?: number;
+    capabilities: DeviceCapabilities;
+    protocol: number;
 }
 
 export interface TransferFile {
@@ -74,6 +83,8 @@ export interface DeviceRegistration {
 	name: string;
 	deviceType: DeviceType;
     trackCount?: number;
+    capabilities?: DeviceCapabilities;
+    protocol?: number;
 }
 
 export interface ManifestTrack {

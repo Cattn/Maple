@@ -216,7 +216,7 @@
 </div>
 
 {#if showSearchFab && !searchOpen}
-	<div class="fixed right-4 bottom-40 z-40 md:hidden">
+	<div class="mobile-fab fixed right-4 bottom-40 z-40 md:hidden">
 		<FAB color="primary" icon={iconSearch} click={openSearch} aria-label="Search" />
 	</div>
 {/if}

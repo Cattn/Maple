@@ -2,9 +2,10 @@ import type { Album, Artist, Playlist, Song } from '$lib/types';
 import type { StatsSnapshot } from '$lib/stats';
 import { SERVER } from '$lib/api/server';
 import { dir, file, write } from 'opfs-tools';
-import { toast } from 'svelte-sonner';
+import { toast } from '$lib/toast';
 
 export const IMAGE_CHANGED_EVENT = 'maple:image-changed';
+export const TRACKS_CHANGED_EVENT = 'maple:tracks-changed';
 export class OPFS {
 	private static albumsCache: Album[] | null = null;
 	private static artistsCache: Artist[] | null = null;
@@ -60,6 +61,7 @@ export class OPFS {
 		);
 		this.pendingTrackWrite = pending.catch(() => {});
 		await pending;
+		if (typeof window !== 'undefined') window.dispatchEvent(new Event(TRACKS_CHANGED_EVENT));
 	}
 
 	public static async withImportLock<T>(importTracks: () => Promise<T>): Promise<T> {

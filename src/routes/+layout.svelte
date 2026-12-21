@@ -18,7 +18,7 @@
 	import { page } from '$app/stores';
 	import '$lib/socketManager';
 	import { dev } from '$app/environment';
-	import { Toaster } from 'svelte-sonner';
+	import Snackbars from '$lib/components/Snackbars.svelte';
 	import { createLibrary } from '$lib/library';
 	import LibraryImportSheet from '$lib/components/LibraryImportSheet.svelte';
 	import PasskeyPrompt from '$lib/components/PasskeyPrompt.svelte';
@@ -26,13 +26,15 @@
 	import TransferDialog from '$lib/components/TransferDialog.svelte';
 	import LyricsPanel from '$lib/components/LyricsPanel.svelte';
 	import QueuePanel from '$lib/components/QueuePanel.svelte';
+	import ConnectPanel from '$lib/components/ConnectPanel.svelte';
 	import { hasLyrics } from '$lib/lyrics';
 
 	let { children, data } = $props();
 	let lyricsOpen = $state(false);
 	let queueOpen = $state(false);
+	let connectOpen = $state(false);
 	const showLyrics = $derived(lyricsOpen && hasLyrics($activeSong));
-	const showSidePanel = $derived(queueOpen || showLyrics);
+	const showSidePanel = $derived(queueOpen || showLyrics || connectOpen);
 	const immersiveMobile = $derived($page.url.pathname === '/wrapped');
 	const desktopLayout = new MediaQuery('min-width: 768px');
 	const mobileToastOffset = $derived({ bottom: immersiveMobile ? '1rem' : '10.25rem' });
@@ -173,7 +175,7 @@
 
 <TransferDialog />
 
-<Toaster position="bottom-right" offset={toastOffset} mobileOffset={mobileToastOffset} />
+<Snackbars bottom={toastOffset.bottom} right={'right' in toastOffset ? toastOffset.right : undefined} />
 
 <svelte:window onkeydown={handleKeydown} />
 
@@ -188,14 +190,14 @@
 		'fixed inset-0 md:bottom-28 md:left-23 md:grid',
 		immersiveMobile ? 'bottom-0' : 'bottom-[calc(10rem+env(safe-area-inset-bottom))]',
 		showSidePanel &&
-			'md:bg-surface md:grid-cols-[minmax(0,1fr)_minmax(15rem,32%)] md:grid-rows-1 md:gap-4 md:p-4'
+			'md:bg-surface md:grid-cols-[minmax(0,1fr)_minmax(15rem,32%)] md:grid-rows-1 md:gap-4 md:p-4 md:pb-0'
 	]}
 >
 	<div
 		class={[
 			'h-full min-h-0 min-w-0',
 			showSidePanel && 'md:overflow-clip md:rounded-3xl',
-			queueOpen && showLyrics && 'md:hidden'
+			(queueOpen || connectOpen) && showLyrics && 'md:hidden'
 		]}
 	>
 		<div
@@ -213,14 +215,16 @@
 		{#if showLyrics}
 			<LyricsPanel onClose={() => (lyricsOpen = false)} />
 		{/if}
-		{#if queueOpen}
+		{#if connectOpen}
+			<ConnectPanel onClose={() => (connectOpen = false)} />
+		{:else if queueOpen}
 			<QueuePanel onClose={() => (queueOpen = false)} />
 		{/if}
 	</div>
 </div>
 
 <div class="hidden md:block">
-	<BottomBar bind:lyricsOpen bind:queueOpen />
+	<BottomBar bind:lyricsOpen bind:queueOpen bind:connectOpen />
 </div>
 
 <div class={[immersiveMobile ? 'hidden' : 'block', 'md:hidden']}>

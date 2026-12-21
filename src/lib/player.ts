@@ -5,7 +5,7 @@ import { get } from 'svelte/store';
 import { OPFS } from '$lib/opfs';
 import { isGeneratedArtwork } from '$lib/artwork';
 import { openTrackFile } from '$lib/library';
-import { toast } from 'svelte-sonner';
+import { toast } from '$lib/toast';
 import type { Song } from '$lib/types';
 import {
 	activeSong,
@@ -28,6 +28,7 @@ import UserSettings from '$lib/preferences/usersettings';
 import { SERVER } from '$lib/api/server';
 import { claimPlayback, ownsPlayback } from '$lib/playback';
 import { refreshLibrary } from '$lib/global.svelte';
+import { connectTarget, remoteSnapshot, routeRemote } from '$lib/remote';
 
 let mediaSessionInitialized = false;
 let currentAudioUrl: string | null = null;
@@ -437,7 +438,7 @@ async function playAtIndex(index: number) {
 	void sendWebhook(song);
 }
 
-export async function startPlayback(
+async function localStartPlayback(
 	items: Song[],
 	start: Song | string,
 	source?: { type?: QueueSourceState['type']; id?: string; label?: string }
@@ -469,11 +470,11 @@ export async function startPlayback(
 	await playAtIndex(get(shuffleEnabled) ? 0 : startIndex);
 }
 
-export function playQueueIndex(index: number) {
+function localPlayQueueIndex(index: number) {
 	return playAtIndex(index);
 }
 
-export async function next() {
+async function localNext() {
 	const state = get(queueState);
 	if (!state.items.length) return;
 	const isLastTrack = state.currentIndex >= state.items.length - 1;
@@ -492,20 +493,20 @@ export async function next() {
 
 function songEnded() {
 	const audio = get(audioPlayer).audio;
-	if (get(loopMode) !== 'one' || !audio) return next();
+	if (get(loopMode) !== 'one' || !audio) return localNext();
 	statsManager.recordPlay(get(activeSong), get(queueState).source);
-	seekTo(0);
+	localSeekTo(0);
 	void playAudio(audio);
 }
 
-export async function previous() {
+async function localPrevious() {
 	const state = get(queueState);
 	if (!state.items.length) return;
 	statsManager.recordSkip();
 	await playAtIndex(state.currentIndex - 1);
 }
 
-export function togglePlay() {
+function localTogglePlay() {
 	const state = get(audioPlayer);
 	if (!(state.audio instanceof HTMLAudioElement)) return;
 	if (!state.audio.paused) {
@@ -518,11 +519,11 @@ export function togglePlay() {
 	updateMediaSessionPositionState(state.audio);
 }
 
-export function setVolumeLevel(volume: number) {
+function localSetVolumeLevel(volume: number) {
 	audioPlayer.update((value) => ({ ...value, volume, changeVolume: true }));
 }
 
-export function seekTo(time: number) {
+function localSeekTo(time: number) {
 	curTime.set(time);
 	setCurTime.set(time);
 	audioPlayer.update((value) => {
@@ -536,6 +537,12 @@ export function seekTo(time: number) {
 }
 
 export function seekBy(direction: 1 | -1) {
+	const remote = get(connectTarget) ? get(remoteSnapshot) : null;
+	if (remote) {
+		const step = remote.duration < 30 ? 5 : 15;
+		seekTo(Math.min(Math.max(remote.position + direction * step, 0), remote.duration));
+		return;
+	}
 	const state = get(audioPlayer);
 	if (!(state.audio instanceof HTMLAudioElement) || !Number.isFinite(state.audio.duration)) return;
 	const step = state.audio.duration < 30 ? 5 : 15;
@@ -555,7 +562,7 @@ export function setQueueSource(source: QueueSourceState) {
 	updateQueue(state.items, state.currentIndex, source);
 }
 
-export function toggleShuffle() {
+function localToggleShuffle() {
 	const current = get(shuffleEnabled);
 	shuffleEnabled.set(!current);
 	const state = get(queueState);
@@ -578,7 +585,67 @@ export function toggleShuffle() {
 	prepareNextAudio();
 }
 
-export function toggleLoop() {
+function localToggleLoop() {
 	loopMode.update((mode) => (mode === 'off' ? 'all' : mode === 'all' ? 'one' : 'off'));
 	prepareNextAudio();
+}
+
+const LOOP_ORDER = ['off', 'all', 'one'] as const;
+
+export function replaceQueue(items: Song[], index: number, source: QueueSourceState) {
+	originalQueue.set(items.slice());
+	updateQueue(items, index, source);
+	prepareNextAudio();
+}
+
+export const localPlayer = {
+	startPlayback: localStartPlayback,
+	playQueueIndex: localPlayQueueIndex,
+	next: localNext,
+	previous: localPrevious,
+	togglePlay: localTogglePlay,
+	setVolumeLevel: localSetVolumeLevel,
+	seekTo: localSeekTo,
+	toggleShuffle: localToggleShuffle,
+	toggleLoop: localToggleLoop
+};
+
+export async function startPlayback(...args: Parameters<typeof localStartPlayback>) {
+	if (get(connectTarget)) connectTarget.set(null);
+	return localStartPlayback(...args);
+}
+
+export function playQueueIndex(index: number) {
+	return localPlayQueueIndex(index);
+}
+
+export async function next() {
+	if (!routeRemote({ type: 'next' })) await localNext();
+}
+
+export async function previous() {
+	if (!routeRemote({ type: 'previous' })) await localPrevious();
+}
+
+export function togglePlay() {
+	if (!routeRemote({ type: 'toggle' })) localTogglePlay();
+}
+
+export function setVolumeLevel(volume: number) {
+	if (!routeRemote({ type: 'volume', volume })) localSetVolumeLevel(volume);
+}
+
+export function seekTo(time: number) {
+	if (!routeRemote({ type: 'seek', position: Math.max(0, time) })) localSeekTo(time);
+}
+
+export function toggleShuffle() {
+	const remote = get(remoteSnapshot);
+	if (!routeRemote({ type: 'shuffle', enabled: !remote?.shuffle })) localToggleShuffle();
+}
+
+export function toggleLoop() {
+	const remote = get(remoteSnapshot);
+	const mode = LOOP_ORDER[(LOOP_ORDER.indexOf(remote?.loop ?? 'off') + 1) % LOOP_ORDER.length];
+	if (!routeRemote({ type: 'loop', mode })) localToggleLoop();
 }

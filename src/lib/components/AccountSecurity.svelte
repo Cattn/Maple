@@ -4,7 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { slide } from 'svelte/transition';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '$lib/toast';
 	import type { Passkey } from '@better-auth/passkey';
 	import { authClient, errorMessage, signOut, verifiedURL, type AuthError } from '$lib/api/auth';
 	import { emailSchema, firstIssue, passwordSchema } from '$shared/validation/account';
