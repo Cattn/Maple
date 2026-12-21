@@ -30,6 +30,7 @@ export class IDB {
 		return {
 			get: async (key: string) => (await open()).get('keyval', key),
 			set: async (key: string, value: T) => (await open()).put('keyval', value, key),
+			delete: async (key: string) => (await open()).delete('keyval', key),
 			values: async () => (await open()).getAll('keyval'),
 			clear: async () => (await open()).clear('keyval')
 		};

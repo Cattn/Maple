@@ -40,7 +40,7 @@
 	import SelectMenu from '$lib/components/SelectMenu.svelte';
 	import { OPFS } from '$lib/opfs';
 	import { IFS, type LinkedFolder } from '$lib/ifs';
-	import { createLibrary, refreshLinkedFolder, relinkFolder } from '$lib/library';
+	import { createLibrary, refreshLinkedFolder, relinkFolder, unlinkFolder } from '$lib/library';
 	import { albums, playlists, refreshLibrary, tracks } from '$lib/global.svelte';
 
 	type SectionId = 'account' | 'appearance' | 'library' | 'connections' | 'app';
@@ -236,11 +236,38 @@
 		};
 	});
 
-	async function refreshSource(folder: LinkedFolder) {
-		if (refreshingFolder || clearingLibrary) return;
-		refreshingFolder = folder.id;
+	let unlinkTarget = $state<LinkedFolder | null>(null);
+	let unlinkOpen = $state(false);
+	let unlinking = $state(false);
+	const detached = $derived.by(() => {
+		const linked = new Set($linkedFolders.map(({ id }) => id));
+		const examples = new Map<string, string>();
+		for (const { source } of tracks()) {
+			if (source?.kind === 'linked-folder' && !linked.has(source.folderId)) {
+				examples.set(source.folderId, source.path.join('/'));
+			}
+		}
+		return [...examples];
+	});
+
+	async function unlinkSource(remove: boolean) {
+		if (!unlinkTarget || unlinking) return;
+		unlinkOpen = false;
+		unlinking = true;
 		try {
-			if (unavailableFolders.includes(folder.id)) await relinkFolder(folder);
+			await unlinkFolder(unlinkTarget.id, remove);
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : 'Could not unlink folder.');
+		} finally {
+			unlinking = false;
+		}
+	}
+
+	async function refreshSource(id: string, folder?: LinkedFolder) {
+		if (refreshingFolder || clearingLibrary) return;
+		refreshingFolder = id;
+		try {
+			if (!folder || unavailableFolders.includes(id)) await relinkFolder(id);
 			else await refreshLinkedFolder(folder);
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : 'Could not access the linked folder.');
@@ -1257,14 +1284,39 @@
 									<Button
 										variant="tonal"
 										aria-label={`${missing ? 'Relink' : 'Refresh'} ${folder.handle.name}`}
-										disabled={refreshingFolder !== null || clearingLibrary}
-										onclick={() => refreshSource(folder)}
+										disabled={refreshingFolder !== null || clearingLibrary || unlinking}
+										onclick={() => refreshSource(folder.id, folder)}
 									>
 										{#if missing}
 											{refreshingFolder === folder.id ? 'Relinking…' : 'Relink'}
 										{:else}
 											{refreshingFolder === folder.id ? 'Refreshing…' : 'Refresh'}
 										{/if}
+									</Button>
+									<button
+										class="text-on-surface-variant hover:bg-error/10 hover:text-error grid size-10 shrink-0 place-items-center rounded-full transition-colors"
+										aria-label={`Unlink ${folder.handle.name}`}
+										title="Unlink folder"
+										disabled={refreshingFolder !== null || clearingLibrary || unlinking}
+										onclick={() => {
+											unlinkTarget = folder;
+											unlinkOpen = true;
+										}}
+									>
+										<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24">
+											<path fill="currentColor" d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6zm3-9h2v8H9zm4 0h2v8h-2zM15.5 4l-1-1h-5l-1 1H5v2h14V4z" />
+										</svg>
+									</button>
+								</li>
+							{/each}
+							{#each detached as [id, path] (id)}
+								<li class="flex items-center justify-between gap-4 px-5 py-4">
+									<div class="min-w-0 flex-1">
+										<p class="text-on-surface text-sm font-semibold">Unlinked folder · {sourceCounts.get(id)} tracks</p>
+										<p class="text-on-surface-variant mt-0.5 text-xs wrap-anywhere">Choose the folder containing {path}</p>
+									</div>
+									<Button variant="tonal" disabled={refreshingFolder !== null || clearingLibrary || unlinking} onclick={() => refreshSource(id)}>
+										{refreshingFolder === id ? 'Relinking…' : 'Relink'}
 									</Button>
 								</li>
 							{/each}
@@ -1400,7 +1452,7 @@
 							<button
 								type="button"
 								onclick={() => (clearDialogOpen = true)}
-								disabled={clearingLibrary || refreshingFolder !== null}
+								disabled={clearingLibrary || unlinking || refreshingFolder !== null}
 								class="bg-error text-on-error hover:bg-error/90 shrink-0 cursor-pointer rounded-full border-none px-4 py-2.5 text-sm font-semibold transition disabled:opacity-50"
 							>
 								Clear library
@@ -1868,6 +1920,15 @@
 		</div>
 	</div>
 {/if}
+
+<Dialog bind:open={unlinkOpen} headline={`Unlink “${unlinkTarget?.handle.name}”?`}>
+	<p>Keep the tracks in Maple or remove them from your library and playlists? Kept tracks won’t play until you relink the folder. Files on disk stay untouched.</p>
+	{#snippet buttons()}
+		<Button variant="text" onclick={() => (unlinkOpen = false)}>Cancel</Button>
+		<Button variant="text" onclick={() => unlinkSource(true)}>Remove tracks</Button>
+		<Button variant="filled" onclick={() => unlinkSource(false)}>Keep tracks</Button>
+	{/snippet}
+</Dialog>
 
 <Dialog bind:open={clearDialogOpen} headline="Clear library?">
 	<p>This permanently deletes all music, playlists, and artwork stored on this device.</p>

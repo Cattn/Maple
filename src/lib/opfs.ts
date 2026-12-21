@@ -609,6 +609,31 @@ export class OPFS {
 		}
 	});
 
+	public static async removeFolderTracks(folderId: string) {
+		const tracks = await this.get().tracks();
+		const removed = new Set(
+			tracks.filter(({ source }) => source?.kind === 'linked-folder' && source.folderId === folderId)
+				.map(({ id }) => id)
+		);
+		if (!removed.size) return removed;
+		const keep = (id: string) => !removed.has(id);
+		const playlists = await this.get().playlists();
+		for (const playlist of playlists) {
+			if (!playlist.tracks?.some((id) => removed.has(id))) continue;
+			playlist.tracks = playlist.tracks.filter(keep);
+			playlist.modifiedAt = Date.now();
+		}
+		await this.writeCache('/playlists/playlists.json', playlists);
+		for (const collection of [...(await this.get().albums()), ...(await this.get().artists())]) {
+			if (collection.tracks) collection.tracks = collection.tracks.filter(keep);
+		}
+		this.tracksCache = tracks.filter(({ id }) => keep(id));
+		await this.flushImport();
+		await this.pruneEmptyCollections();
+		for (const id of removed) await file(`/images/${id}.image`).remove().catch(() => {});
+		return removed;
+	}
+
 	private static async deleteTracksById(ids: string[]) {
 		const deleted: string[] = [];
 		for (const id of new Set(ids)) {
