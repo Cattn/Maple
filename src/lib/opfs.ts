@@ -5,6 +5,7 @@ import { dir, file, write } from 'opfs-tools';
 import { toast } from '$lib/toast';
 
 export const IMAGE_CHANGED_EVENT = 'maple:image-changed';
+export const LIBRARY_CHANGED_EVENT = 'maple:library-changed';
 export const TRACKS_CHANGED_EVENT = 'maple:tracks-changed';
 export class OPFS {
 	private static albumsCache: Album[] | null = null;
@@ -38,6 +39,9 @@ export class OPFS {
 	private static async writeCache<T>(path: string, cache: T[]): Promise<void> {
 		if (this.deferJsonWrites) return;
 		await write(path, JSON.stringify(cache));
+		if (typeof window !== 'undefined') {
+			window.dispatchEvent(new CustomEvent(LIBRARY_CHANGED_EVENT, { detail: path }));
+		}
 	}
 
 	private static async readTracksCache(): Promise<Song[]> {

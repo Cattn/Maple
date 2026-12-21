@@ -8,10 +8,9 @@
 	import { startPlayback } from '$lib/player';
 	import { sendPlaylist } from '$lib/devices';
 	import { confirmDialog } from '$lib/confirm.svelte';
-	import { Button } from 'm3-svelte';
-	import { Switch } from 'm3-svelte';
+	import { Button, Switch } from 'm3-svelte';
 	import UserSettings from '$lib/preferences/usersettings';
-	import { writeRadioFiles } from '$lib/radio';
+	import { grantRadioAccess } from '$lib/radio';
 	import ListTrack from '$lib/components/ListTrack.svelte';
 	import Artwork from '$lib/components/Artwork.svelte';
 	import Filters from '$lib/components/Filters.svelte';
@@ -50,9 +49,10 @@
 
 	async function toggleRadio() {
 		if (!playlist) return;
+		const access = grantRadioAccess();
 		playlist = { ...playlist, radio: !playlist.radio };
 		await OPFS.playlist().edit(playlist);
-		if (UserSettings.preferences.inGameRadio) await writeRadioFiles(UserSettings.preferences.libraryRadio);
+		await access;
 	}
 
 	function handlePhotoChange(event: Event) {
@@ -256,7 +256,12 @@
 				<p class="text-on-surface-variant">{playlist?.description}</p>
 			{/if}
 			<p class="text-on-surface-variant">{resolvePlaylistTracks().length} tracks</p>
-			{#if UserSettings.preferences.inGameRadio && playlist}<label class="text-on-surface-variant flex items-center gap-2 text-sm"><Switch checked={playlist.radio === true} onchange={toggleRadio} /> Radio station</label>{/if}
+			{#if UserSettings.preferences.inGameRadio && playlist}
+				<label class="text-on-surface-variant mt-1 flex w-fit cursor-pointer items-center gap-3 text-sm">
+					<Switch checked={playlist.radio === true} onchange={toggleRadio} aria-label="Radio station" />
+					Radio station
+				</label>
+			{/if}
 		</div>
 
 		<div class="mt-4 flex gap-1">

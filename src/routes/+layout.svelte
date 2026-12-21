@@ -28,6 +28,7 @@
 	import QueuePanel from '$lib/components/QueuePanel.svelte';
 	import ConnectPanel from '$lib/components/ConnectPanel.svelte';
 	import { hasLyrics } from '$lib/lyrics';
+	import { startRadio } from '$lib/radio';
 
 	let { children, data } = $props();
 	let lyricsOpen = $state(false);
@@ -98,6 +99,8 @@
 			}
 		} catch {}
 	});
+
+	onMount(() => startRadio());
 
 	onMount(() => {
 		const refreshSession = () => {

@@ -41,7 +41,7 @@
 	import { OPFS } from '$lib/opfs';
 	import { IFS, type LinkedFolder } from '$lib/ifs';
 	import { createLibrary, refreshLinkedFolder, relinkFolder, unlinkFolder } from '$lib/library';
-	import { writeRadioFiles } from '$lib/radio';
+	import { grantRadioAccess, radioNeedsAccess, scheduleRadioWrite } from '$lib/radio';
 	import { albums, playlists, refreshLibrary, tracks } from '$lib/global.svelte';
 
 	type SectionId = 'account' | 'appearance' | 'library' | 'connections' | 'app';
@@ -125,12 +125,29 @@
 	let externalLyrics = $state<boolean>(UserSettings.preferences.addExternalLyrics);
 	let inGameRadio = $state<boolean>(UserSettings.preferences.inGameRadio);
 	let libraryRadio = $state<boolean>(UserSettings.preferences.libraryRadio);
+	let radioAccessMissing = $state(false);
+	async function checkRadioAccess() {
+		radioAccessMissing = inGameRadio && (await radioNeedsAccess());
+	}
+	async function allowRadioAccess() {
+		await grantRadioAccess();
+		await checkRadioAccess();
+		scheduleRadioWrite();
+	}
 	function setRadioPreference(key: 'inGameRadio' | 'libraryRadio', value: boolean) {
 		UserSettings.preferences[key] = value;
 		preferencesSettings.set(key, value);
-		if (key === 'inGameRadio' && value) void writeRadioFiles(libraryRadio);
-		if (key === 'libraryRadio' && inGameRadio) void writeRadioFiles(value);
+		if (key === 'inGameRadio' && value) {
+			void allowRadioAccess();
+		} else {
+			scheduleRadioWrite();
+			void checkRadioAccess();
+		}
 	}
+	$effect(() => {
+		void $linkedFolders;
+		void checkRadioAccess();
+	});
 	let initialExternalLyrics = $state<boolean>(UserSettings.preferences.addExternalLyrics);
 
 	const initialSocketValue =
@@ -1261,8 +1278,73 @@
 								Sources
 							</h3>
 						</div>
-		<div class="border-outline-variant/40 border-b px-5 py-4"><div class="flex items-center justify-between gap-4"><div><p class="text-on-surface text-sm font-semibold">In-game radio</p><p class="text-on-surface-variant text-xs">Write radio stations into linked music folders for the game mod.</p></div><Switch checked={inGameRadio} onchange={(event) => setRadioPreference('inGameRadio', event.currentTarget.checked)} /></div>{#if inGameRadio}<label class="text-on-surface-variant mt-3 flex items-center gap-2 text-xs"><input type="checkbox" checked={libraryRadio} onchange={(event) => setRadioPreference('libraryRadio', event.currentTarget.checked)} /> Include Library station</label>{/if}</div>
-		<ul class="divide-outline-variant/40 m-0 list-none divide-y p-0">
+						<div class="border-outline-variant/40 divide-outline-variant/40 divide-y border-b">
+							<div class="flex items-center justify-between gap-4 px-5 py-4">
+								<div class="min-w-0 flex-1">
+									<label
+										for="in-game-radio"
+										class="text-on-surface block cursor-pointer text-sm font-semibold"
+									>
+										In-game radio
+									</label>
+									<p
+										id="in-game-radio-help"
+										class="text-on-surface-variant mt-0.5 text-xs leading-relaxed"
+									>
+										Saves your radio stations into each linked folder for the Maple radio game mod.
+									</p>
+								</div>
+								<label class="shrink-0 cursor-pointer">
+									<Switch
+										id="in-game-radio"
+										checked={inGameRadio}
+										onchange={(event) => {
+											inGameRadio = event.currentTarget.checked;
+											setRadioPreference('inGameRadio', inGameRadio);
+										}}
+										aria-describedby="in-game-radio-help"
+									/>
+								</label>
+							</div>
+							{#if inGameRadio}
+								<div class="flex items-center justify-between gap-4 px-5 py-4">
+									<div class="min-w-0 flex-1">
+										<label
+											for="library-radio"
+											class="text-on-surface block cursor-pointer text-sm font-semibold"
+										>
+											Library station
+										</label>
+										<p
+											id="library-radio-help"
+											class="text-on-surface-variant mt-0.5 text-xs leading-relaxed"
+										>
+											A station that shuffles every song, first on the wheel.
+										</p>
+									</div>
+									<label class="shrink-0 cursor-pointer">
+										<Switch
+											id="library-radio"
+											checked={libraryRadio}
+											onchange={(event) => {
+												libraryRadio = event.currentTarget.checked;
+												setRadioPreference('libraryRadio', libraryRadio);
+											}}
+											aria-describedby="library-radio-help"
+										/>
+									</label>
+								</div>
+								{#if radioAccessMissing}
+									<div class="flex items-center justify-between gap-4 px-5 py-4">
+										<p class="text-on-surface-variant min-w-0 flex-1 text-xs leading-relaxed">
+											Maple needs permission to save the station list in your linked folders.
+										</p>
+										<Button variant="tonal" onclick={allowRadioAccess}>Allow</Button>
+									</div>
+								{/if}
+							{/if}
+						</div>
+						<ul class="divide-outline-variant/40 m-0 list-none divide-y p-0">
 							<li class="px-5 py-4">
 								<p class="text-on-surface text-sm font-semibold">Internal</p>
 								<p class="text-on-surface-variant mt-0.5 text-xs leading-relaxed">
