@@ -50,7 +50,6 @@ export function buildRadioFile(
 		? [{ id: 'library', name: 'Library', tracks: 'all' }]
 		: [];
 	for (const playlist of playlists) {
-		if (!playlist.radio) continue;
 		stations.push({
 			id: playlist.id,
 			name: playlist.name,

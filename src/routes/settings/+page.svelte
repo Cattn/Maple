@@ -268,12 +268,12 @@
 		return [...examples];
 	});
 
-	async function unlinkSource(remove: boolean) {
+	async function unlinkSource() {
 		if (!unlinkTarget || unlinking) return;
 		unlinkOpen = false;
 		unlinking = true;
 		try {
-			await unlinkFolder(unlinkTarget.id, remove);
+			await unlinkFolder(unlinkTarget.id);
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : 'Could not unlink folder.');
 		} finally {
@@ -1658,7 +1658,7 @@
 										id="in-game-radio-help"
 										class="text-on-surface-variant mt-0.5 text-xs leading-relaxed"
 									>
-										Saves your radio stations into each linked folder for the Maple radio game mod.
+										Your Library and playlists become stations in the Maple radio game mod (the first 8 show on the wheel).
 									</p>
 								</div>
 								<label class="shrink-0 cursor-pointer">
@@ -2028,11 +2028,13 @@
 {/if}
 
 <Dialog bind:open={unlinkOpen} headline={`Unlink “${unlinkTarget?.handle.name}”?`}>
-	<p>Keep the tracks in Maple or remove them from your library and playlists? Kept tracks won’t play until you relink the folder. Files on disk stay untouched.</p>
+	<p>
+		Its songs are removed from your library and playlists. The files in the folder stay where they
+		are.
+	</p>
 	{#snippet buttons()}
 		<Button variant="text" onclick={() => (unlinkOpen = false)}>Cancel</Button>
-		<Button variant="text" onclick={() => unlinkSource(true)}>Remove tracks</Button>
-		<Button variant="filled" onclick={() => unlinkSource(false)}>Keep tracks</Button>
+		<Button variant="filled" onclick={unlinkSource}>Unlink</Button>
 	{/snippet}
 </Dialog>
 

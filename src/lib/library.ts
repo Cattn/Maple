@@ -437,16 +437,14 @@ export async function refreshLinkedFolder(folder: LinkedFolder): Promise<void> {
 	return queueImport(folder.handle, { kind: 'refresh', id: folder.id });
 }
 
-export async function unlinkFolder(id: string, remove: boolean) {
+export async function unlinkFolder(id: string) {
 	await OPFS.withImportLock(async () => {
-		if (remove) {
-			const removed = await OPFS.removeFolderTracks(id);
-			for (const trackId of removed) recentlyPlayedManager.remove(trackId);
-			const count = (await OPFS.get().tracks()).length;
-			OPFS.rememberLibrarySize(count);
-			statsManager.setLibrarySize(count);
-			await refreshLibrary();
-		}
+		const removed = await OPFS.removeFolderTracks(id);
+		for (const trackId of removed) recentlyPlayedManager.remove(trackId);
+		const count = (await OPFS.get().tracks()).length;
+		OPFS.rememberLibrarySize(count);
+		statsManager.setLibrarySize(count);
+		await refreshLibrary();
 		await IFS.unlinkFolder(id);
 	});
 }
