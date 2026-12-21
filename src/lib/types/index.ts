@@ -9,6 +9,7 @@ import type {
 } from '$shared/types/playback';
 import type { ListeningProfile, OwnProfile } from '$shared/types/profile';
 import type { PeerClientEvents, PeerServerEvents } from '$shared/types/peer';
+import type { ConnectClientEvents, ConnectServerEvents } from '$shared/types/connect';
 
 export type { FriendRequests, Profile } from '$shared/types/profile';
 export type { Listening, ListeningVisibility } from '$shared/types/playback';
@@ -19,7 +20,8 @@ export type Friend = ListeningProfile;
 type Reply = (result: PlaybackReply) => void;
 
 export type MapleSocket = Socket<
-	PeerServerEvents & {
+	PeerServerEvents &
+		ConnectServerEvents & {
 		friendRequest: (data: { id: string }) => void;
 		friendRemoved: (data: { id: string }) => void;
 		listening: (data: { id: string; listening: Listening | null }) => void;
@@ -28,7 +30,8 @@ export type MapleSocket = Socket<
 		requestAccepted: (data: { id: string; message: string }) => void;
 		acceptedRequest: (data: { id: string; message: string }) => void;
 	},
-	PeerClientEvents & {
+	PeerClientEvents &
+		ConnectClientEvents & {
 		playbackStart: (data: PlaybackStart, reply: Reply) => void;
 		playbackUpdate: (data: PlaybackUpdate, reply: Reply) => void;
 		playbackStop: (data: PlaybackStop, reply: Reply) => void;

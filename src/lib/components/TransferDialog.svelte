@@ -5,6 +5,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import type { TransferFile } from '$shared/types/peer';
+	import { DEVICE_PROTOCOL } from '$shared/types/peer';
 	import { OPFS } from '$lib/opfs';
 	import { IFS } from '$lib/ifs';
 	import UserSettings, { INTERNAL_LOCATION } from '$lib/preferences/usersettings';
@@ -347,7 +348,14 @@
 	async function sendPicked() {
 		const picked = $tracksToSend;
 		const to: SendTarget | undefined = friendTarget
-			? { id: friendTarget.id, name: friendName(friendTarget), deviceType: 'desktop', friend: true }
+			? {
+					id: friendTarget.id,
+					name: friendName(friendTarget),
+					deviceType: 'desktop',
+					capabilities: { receive: true, control: false },
+					protocol: DEVICE_PROTOCOL,
+					friend: true
+				}
 			: target;
 		if (!picked || !to || !readableCount || sending) return;
 		sending = true;

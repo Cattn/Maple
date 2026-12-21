@@ -1,0 +1,992 @@
+import { browser } from '$app/environment';
+import { derived, get, readable, writable } from 'svelte/store';
+import { toast } from '$lib/toast';
+import type {
+	ArtworkRef,
+	ConnectCollection,
+	ConnectCommand,
+	ConnectDeviceState,
+	ConnectQuery,
+	ConnectQueryResult,
+	ConnectReply,
+	ConnectSender,
+	ConnectState,
+	ConnectTrack,
+	ContinueResult,
+	ContinueSnapshot
+} from '$shared/types/connect';
+import type { OwnDevice } from '$shared/types/peer';
+import type { MapleSocket, Song } from './types';
+import { accountDevices, expectOfferFrom, selfId, sendSongsTo } from './devices';
+import {
+	activeSong,
+	audioPlayer,
+	connectEnabled,
+	loopMode,
+	queueState,
+	shuffleEnabled
+} from './store';
+import { connectTarget, remoteSnapshot, setRemoteSender } from './remote';
+import { localPlayer, replaceQueue } from './player';
+import { OPFS, TRACKS_CHANGED_EVENT } from './opfs';
+import { isGeneratedArtwork, resolveFirstArtwork } from './artwork';
+import { collectionSongs } from './collections';
+
+export { connectTarget };
+
+const COMMAND_TIMEOUT_MS = 7_000;
+const QUERY_TIMEOUT_MS = 12_000;
+const HEARTBEAT_MS = 10_000;
+const COALESCE_MS = 150;
+const QUEUE_LENGTH = 30;
+const ANNOUNCE_EVERY_MS = 10 * 60_000;
+const NOW_ART_PX = 256;
+const LIST_ART_PX = 128;
+
+type Timed = { state: ConnectState; at: number };
+
+let socket: MapleSocket | undefined;
+
+const states = writable<Record<string, Timed>>({});
+
+export const controllableDevices = derived([accountDevices, selfId], ([all, self]) =>
+	all.filter((device) => device.capabilities?.control && device.id !== self)
+);
+
+export const connectDevices = derived([controllableDevices, states], ([devices, all]) =>
+	devices.map((device) => ({ device, state: all[device.id]?.state ?? null }))
+);
+
+export const targetDevice = derived([connectTarget, accountDevices], ([id, all]) =>
+	id ? (all.find((device) => device.id === id) ?? null) : null
+);
+
+export const remote = derived([targetDevice, states], ([device, all]) =>
+	device ? { device, timed: all[device.id] ?? null } : null
+);
+
+export function timedState(deviceId: string) {
+	return get(states)[deviceId] ?? null;
+}
+
+export function positionOf(timed: Timed | null | undefined, now = Date.now()) {
+	if (!timed) return 0;
+	const { state, at } = timed;
+	const elapsed = state.playing ? (now - at) / 1000 : 0;
+	return Math.min(state.position + elapsed, state.duration || Infinity);
+}
+
+export const remotePosition = readable(0, (set) => {
+	let frame: ReturnType<typeof setInterval> | undefined;
+	const unsubscribe = remote.subscribe((value) => {
+		clearInterval(frame);
+		set(positionOf(value?.timed));
+		if (value?.timed?.state.playing) {
+			frame = setInterval(() => set(positionOf(get(remote)?.timed)), 250);
+		}
+	});
+	return () => {
+		clearInterval(frame);
+		unsubscribe();
+	};
+});
+
+if (browser) {
+	remote.subscribe((value) => {
+		const timed = value?.timed;
+		remoteSnapshot.set(timed ? { ...timed.state, position: positionOf(timed) } : null);
+	});
+	remotePosition.subscribe((position) => {
+		const snapshot = get(remoteSnapshot);
+		if (snapshot) remoteSnapshot.set({ ...snapshot, position });
+	});
+}
+
+function setState(deviceId: string, state: ConnectState | null, age = 0) {
+	states.update((all) => {
+		const next = { ...all };
+		if (state) next[deviceId] = { state, at: Date.now() - age };
+		else delete next[deviceId];
+		return next;
+	});
+}
+
+function patchState(deviceId: string, change: (timed: Timed) => Partial<ConnectState>) {
+	states.update((all) => {
+		const timed = all[deviceId];
+		if (!timed) return all;
+		const now = Date.now();
+		const position = positionOf(timed, now);
+		return { ...all, [deviceId]: { state: { ...timed.state, position, ...change(timed) }, at: now } };
+	});
+}
+
+function resync() {
+	socket?.emit('connect:sync', (list: ConnectDeviceState[]) => {
+		const next: Record<string, Timed> = {};
+		for (const { deviceId, state, age } of list) {
+			if (state) next[deviceId] = { state, at: Date.now() - age };
+		}
+		states.set(next);
+	});
+}
+
+export function setTarget(id: string | null) {
+	if (id === get(connectTarget)) return;
+	if (id) resync();
+	connectTarget.set(id);
+}
+
+if (browser) {
+	let lostName: string | undefined;
+	targetDevice.subscribe((device) => {
+		if (device) lostName = device.name;
+	});
+	accountDevices.subscribe((all) => {
+		const id = get(connectTarget);
+		if (!id || !socket?.connected) return;
+		const device = all.find((d) => d.id === id);
+		if (device?.capabilities?.control) return;
+		connectTarget.set(null);
+		toast(`${lostName ?? 'The other device'} disconnected`, {
+			description: 'Playback controls are back on this device.'
+		});
+	});
+}
+
+function optimistic(deviceId: string, command: ConnectCommand) {
+	switch (command.type) {
+		case 'toggle':
+			return patchState(deviceId, ({ state }) => ({ playing: !state.playing }));
+		case 'play':
+			return patchState(deviceId, () => ({ playing: true }));
+		case 'pause':
+			return patchState(deviceId, () => ({ playing: false }));
+		case 'seek':
+			return patchState(deviceId, () => ({ position: command.position }));
+		case 'volume':
+			return patchState(deviceId, () => ({ volume: command.volume }));
+		case 'shuffle':
+			return patchState(deviceId, () => ({ shuffle: command.enabled }));
+		case 'loop':
+			return patchState(deviceId, () => ({ loop: command.mode }));
+	}
+}
+
+export async function commandDevice(deviceId: string, command: ConnectCommand): Promise<ConnectReply | null> {
+	if (!socket?.connected) {
+		toast.error("You're offline", { description: 'Reconnect to control your other devices.' });
+		return null;
+	}
+	try {
+		const reply = await socket
+			.timeout(COMMAND_TIMEOUT_MS)
+			.emitWithAck('connect:command', { targetDeviceId: deviceId, command });
+		if (reply.ok) return reply;
+		toast.error(reply.error);
+	} catch {
+		toast.error("The other device didn't answer");
+	}
+	resync();
+	return null;
+}
+
+async function deliver(deviceId: string, command: ConnectCommand) {
+	return !!(await commandDevice(deviceId, command));
+}
+
+const pending = new Map<string, { command: ConnectCommand; timer: ReturnType<typeof setTimeout> }>();
+
+export function sendCommand(command: ConnectCommand, deviceId = get(connectTarget)) {
+	if (!deviceId) return Promise.resolve(false);
+	optimistic(deviceId, command);
+	if (command.type !== 'volume' && command.type !== 'seek') return deliver(deviceId, command);
+	const key = `${deviceId}:${command.type}`;
+	const queued = pending.get(key);
+	if (queued) {
+		queued.command = command;
+		return Promise.resolve(true);
+	}
+	const entry = {
+		command,
+		timer: setTimeout(() => {
+			pending.delete(key);
+			void deliver(deviceId, entry.command);
+		}, COALESCE_MS)
+	};
+	pending.set(key, entry);
+	return Promise.resolve(true);
+}
+
+setRemoteSender((command) => void sendCommand(command));
+
+export async function queryDevice(deviceId: string, query: ConnectQuery): Promise<ConnectQueryResult> {
+	if (!socket?.connected) throw new Error("You're offline.");
+	let reply;
+	try {
+		reply = await socket
+			.timeout(QUERY_TIMEOUT_MS)
+			.emitWithAck('connect:query', { targetDeviceId: deviceId, query });
+	} catch {
+		throw new Error("The other device didn't answer.");
+	}
+	if (!reply.ok) throw new Error(reply.error);
+	return reply.result;
+}
+
+type Library = Extract<ConnectQueryResult, { type: 'library' }> & {
+	albums: ConnectCollection[];
+	albumsTotal: number;
+	loadingAlbums: boolean;
+};
+
+export type LibraryEntry = { data?: Library; error?: string; loading: boolean; loadedAt?: number };
+
+const LIBRARY_FRESH_MS = 60_000;
+
+const ALBUM_PAGE = 60;
+
+export const remoteLibraries = writable<Record<string, LibraryEntry>>({});
+
+function setLibrary(deviceId: string, change: (entry: LibraryEntry) => LibraryEntry) {
+	remoteLibraries.update((all) => ({ ...all, [deviceId]: change(all[deviceId] ?? { loading: false }) }));
+}
+
+export async function loadLibrary(deviceId: string, force = false) {
+	const entry = get(remoteLibraries)[deviceId];
+	if (entry?.loading) return;
+	if (!force && entry?.data && Date.now() - (entry.loadedAt ?? 0) < LIBRARY_FRESH_MS) return;
+	setLibrary(deviceId, (entry) => ({ ...entry, loading: true, error: undefined }));
+	try {
+		const [library, albums] = await Promise.all([
+			queryDevice(deviceId, { type: 'library' }),
+			queryDevice(deviceId, { type: 'albums', offset: 0, limit: ALBUM_PAGE })
+		]);
+		if (library.type !== 'library' || albums.type !== 'albums') throw new Error('Unexpected reply.');
+		setLibrary(deviceId, () => ({
+			loading: false,
+			loadedAt: Date.now(),
+			data: { ...library, albums: albums.items, albumsTotal: albums.total, loadingAlbums: false }
+		}));
+	} catch (error) {
+		setLibrary(deviceId, (entry) => ({
+			...entry,
+			loading: false,
+			error: entry.data ? undefined : errorText(error, "Couldn't load that library.")
+		}));
+	}
+}
+
+export async function loadMoreAlbums(deviceId: string) {
+	const data = get(remoteLibraries)[deviceId]?.data;
+	if (!data || data.loadingAlbums || data.albums.length >= data.albumsTotal) return;
+	const patch = (change: Partial<Library>) =>
+		setLibrary(deviceId, (entry) => (entry.data ? { ...entry, data: { ...entry.data, ...change } } : entry));
+	patch({ loadingAlbums: true });
+	try {
+		const page = await queryDevice(deviceId, { type: 'albums', offset: data.albums.length, limit: ALBUM_PAGE });
+		if (page.type !== 'albums') throw new Error('Unexpected reply.');
+		const current = get(remoteLibraries)[deviceId]?.data;
+		const known = new Set(current?.albums.map((album) => album.id));
+		patch({
+			albums: [...(current?.albums ?? []), ...page.items.filter((album) => !known.has(album.id))],
+			albumsTotal: page.total,
+			loadingAlbums: false
+		});
+	} catch {
+		patch({ loadingAlbums: false });
+	}
+}
+
+const ART_BATCH = 24;
+const ART_IN_FLIGHT = 2;
+
+export const remoteArtwork = writable<Record<string, string | null>>({});
+
+const artQueue = new Map<string, ArtworkRef[]>();
+const artRequested = new Set<string>();
+let artTimer: ReturnType<typeof setTimeout> | undefined;
+let artInFlight = 0;
+
+export function artworkKey(deviceId: string, ref: ArtworkRef) {
+	return `${deviceId}|${ref.kind}:${ref.id}`;
+}
+
+export function requestArtwork(deviceId: string, ref: ArtworkRef) {
+	const key = artworkKey(deviceId, ref);
+	if (artRequested.has(key)) return;
+	artRequested.add(key);
+	const queue = artQueue.get(deviceId) ?? [];
+	queue.push(ref);
+	artQueue.set(deviceId, queue);
+	artTimer ??= setTimeout(flushArtwork, 40);
+}
+
+function flushArtwork() {
+	artTimer = undefined;
+	while (artInFlight < ART_IN_FLIGHT) {
+		const next = [...artQueue].find(([, queue]) => queue.length);
+		if (!next) return;
+		const [deviceId, queue] = next;
+		const items = queue.splice(0, ART_BATCH);
+		artInFlight++;
+		queryDevice(deviceId, { type: 'artwork', items })
+			.then((result) => {
+				if (result.type !== 'artwork') return;
+				const found: Record<string, string | null> = {};
+				for (const ref of items) {
+					found[artworkKey(deviceId, ref)] = result.artwork[`${ref.kind}:${ref.id}`] ?? null;
+				}
+				remoteArtwork.update((all) => ({ ...all, ...found }));
+			})
+			.catch(() => {
+				for (const ref of items) artRequested.delete(artworkKey(deviceId, ref));
+			})
+			.finally(() => {
+				artInFlight--;
+				flushArtwork();
+			});
+	}
+}
+
+const thumbnails = new Map<string, Promise<string | undefined>>();
+
+async function loadImage(url: string) {
+	const image = new Image();
+	image.decoding = 'async';
+	image.src = url;
+	await image.decode();
+	return image;
+}
+
+function thumbnail(image: Song['image'], size: number): Promise<string | undefined> {
+	if (!image || isGeneratedArtwork(image)) return Promise.resolve(undefined);
+	const key = image instanceof Blob ? undefined : `${size}:${image}`;
+	const cached = key && thumbnails.get(key);
+	if (cached) return cached;
+	const making = (async () => {
+		const ownUrl = image instanceof Blob ? URL.createObjectURL(image) : undefined;
+		try {
+			const url = ownUrl ?? (typeof image === 'string' ? await resolveFirstArtwork([image]) : null);
+			if (!url) return undefined;
+			const source = await loadImage(url);
+			const canvas = document.createElement('canvas');
+			canvas.width = canvas.height = size;
+			const context = canvas.getContext('2d');
+			if (!context) return undefined;
+			const side = Math.min(source.naturalWidth, source.naturalHeight);
+			context.drawImage(
+				source,
+				(source.naturalWidth - side) / 2,
+				(source.naturalHeight - side) / 2,
+				side,
+				side,
+				0,
+				0,
+				size,
+				size
+			);
+			for (const quality of [0.82, 0.65, 0.5]) {
+				const data = canvas.toDataURL('image/jpeg', quality);
+				if (data.length < 90_000) return data;
+			}
+			return undefined;
+		} catch {
+			return undefined;
+		} finally {
+			if (ownUrl) URL.revokeObjectURL(ownUrl);
+		}
+	})();
+	if (key) thumbnails.set(key, making);
+	return making;
+}
+
+export function trackOf(song: Song, artwork?: string): ConnectTrack {
+	return {
+		id: song.id,
+		title: song.title ?? '',
+		artist: song.artist ?? '',
+		album: song.album ?? '',
+		duration: Number.isFinite(song.duration) && song.duration > 0 ? song.duration : 0,
+		...(artwork ? { artwork } : {})
+	};
+}
+
+let nowArtwork: { id: string; data: string | undefined } | undefined;
+
+function ownState(): ConnectState {
+	const song = get(activeSong);
+	const { audio, volume } = get(audioPlayer);
+	const queue = get(queueState);
+	const playing = !!audio?.src && !audio.paused && !audio.ended;
+	const duration =
+		audio && Number.isFinite(audio.duration) && audio.duration > 0
+			? audio.duration
+			: (song?.duration ?? 0);
+	const art = nowArtwork?.id === song?.id ? nowArtwork?.data : undefined;
+	return {
+		track: song?.id ? trackOf(song, art) : null,
+		playing,
+		position: Math.min(audio?.currentTime ?? 0, duration || Infinity),
+		duration: Number.isFinite(duration) ? duration : 0,
+		shuffle: get(shuffleEnabled),
+		loop: get(loopMode),
+		volume: volume ?? 100,
+		source: {
+			type: queue.source.type,
+			...(queue.source.id ? { id: queue.source.id } : {}),
+			...(queue.source.label ? { label: queue.source.label } : {}),
+			...(queue.source.edited ? { edited: true } : {})
+		},
+		queue: queue.items
+			.slice(queue.currentIndex + 1, queue.currentIndex + 1 + QUEUE_LENGTH)
+			.map((item) => trackOf(item))
+	};
+}
+
+let publishTimer: ReturnType<typeof setTimeout> | undefined;
+let heartbeat: ReturnType<typeof setInterval> | undefined;
+
+function canPublish() {
+	return browser && !!socket?.connected && get(connectEnabled);
+}
+
+function publishNow() {
+	clearTimeout(publishTimer);
+	publishTimer = undefined;
+	if (!canPublish()) return;
+	socket!.emit('connect:state', ownState());
+}
+
+function schedulePublish(delay = 120) {
+	if (!canPublish() || publishTimer) return;
+	publishTimer = setTimeout(publishNow, delay);
+}
+
+function watchArtwork(song: Song) {
+	if (!song?.id || nowArtwork?.id === song.id) return;
+	const id = song.id;
+	nowArtwork = { id, data: undefined };
+	void thumbnail(song.image, NOW_ART_PX).then((data) => {
+		if (nowArtwork?.id !== id) return;
+		nowArtwork = { id, data };
+		if (data) schedulePublish(0);
+	});
+}
+
+let boundAudio: HTMLAudioElement | null = null;
+const AUDIO_EVENTS = ['play', 'pause', 'seeked', 'volumechange', 'loadedmetadata', 'ended'];
+const onAudioEvent = () => schedulePublish();
+
+function bindAudio(audio: HTMLAudioElement | null) {
+	if (audio === boundAudio) return;
+	for (const event of AUDIO_EVENTS) boundAudio?.removeEventListener(event, onAudioEvent);
+	boundAudio = audio;
+	for (const event of AUDIO_EVENTS) audio?.addEventListener(event, onAudioEvent);
+}
+
+if (browser) {
+	activeSong.subscribe((song) => {
+		watchArtwork(song);
+		schedulePublish();
+	});
+	audioPlayer.subscribe((value) => {
+		bindAudio(value.audio instanceof HTMLAudioElement ? value.audio : null);
+		schedulePublish();
+	});
+	shuffleEnabled.subscribe(() => schedulePublish());
+	loopMode.subscribe(() => schedulePublish());
+	queueState.subscribe(() => schedulePublish(400));
+	connectEnabled.subscribe((enabled) => {
+		clearInterval(heartbeat);
+		heartbeat = undefined;
+		if (!enabled) return;
+		heartbeat = setInterval(() => {
+			if (get(audioPlayer).audio?.paused === false) publishNow();
+		}, HEARTBEAT_MS);
+		setTimeout(publishNow, 500);
+	});
+}
+
+const announced = new Map<string, number>();
+
+function announce(from: ConnectSender) {
+	const last = announced.get(from.id) ?? 0;
+	if (Date.now() - last < ANNOUNCE_EVERY_MS) return;
+	announced.set(from.id, Date.now());
+	toast(`${from.name} is controlling playback here`);
+}
+
+function needsActivation(command: ConnectCommand) {
+	const starts = ['toggle', 'play', 'next', 'previous', 'playIndex', 'playCollection', 'continue'];
+	const activation = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } })
+		.userActivation;
+	return starts.includes(command.type) && activation?.hasBeenActive === false;
+}
+
+async function tracksById() {
+	const all = await OPFS.get().tracks();
+	return new Map(all.map((track) => [track.id, track]));
+}
+
+async function playCollection(command: Extract<ConnectCommand, { type: 'playCollection' }>) {
+	if (command.kind === 'library') {
+		const all = (await OPFS.get().tracks()).slice();
+		if (!all.length) throw new Error('That library is empty.');
+		const start = command.trackId ?? all[Math.floor(Math.random() * all.length)].id;
+		if (!command.trackId) shuffleEnabled.set(true);
+		return localPlayer.startPlayback(all, start, { type: 'tracks' });
+	}
+	const collection =
+		command.kind === 'playlist'
+			? await OPFS.get().playlist(command.id ?? '')
+			: await OPFS.get().album(command.id ?? '');
+	if (!collection) throw new Error(`That ${command.kind} no longer exists.`);
+	const byId = await tracksById();
+	const items = (collection.tracks ?? []).map((id) => byId.get(id)).filter((t): t is Song => !!t);
+	if (!items.length) throw new Error(`That ${command.kind} is empty.`);
+	return localPlayer.startPlayback(items, command.trackId ?? items[0], {
+		type: command.kind,
+		id: collection.id,
+		label: collection.name
+	});
+}
+
+async function execute(command: ConnectCommand) {
+	const playing = get(audioPlayer).audio?.paused === false;
+	switch (command.type) {
+		case 'toggle':
+			return localPlayer.togglePlay();
+		case 'play':
+			return playing ? undefined : localPlayer.togglePlay();
+		case 'pause':
+			return playing ? localPlayer.togglePlay() : undefined;
+		case 'next':
+			return localPlayer.next();
+		case 'previous':
+			return localPlayer.previous();
+		case 'seek':
+			return localPlayer.seekTo(command.position);
+		case 'volume':
+			return localPlayer.setVolumeLevel(Math.round(command.volume));
+		case 'shuffle':
+			return get(shuffleEnabled) === command.enabled ? undefined : localPlayer.toggleShuffle();
+		case 'loop':
+			for (let i = 0; i < 3 && get(loopMode) !== command.mode; i++) localPlayer.toggleLoop();
+			return;
+		case 'playIndex': {
+			const queue = get(queueState);
+			const index = queue.currentIndex + 1 + command.index;
+			if (index >= queue.items.length) throw new Error('That track is no longer queued.');
+			return localPlayer.playQueueIndex(index);
+		}
+		case 'playCollection':
+			return playCollection(command);
+		case 'continue':
+			return continueFromSnapshot(command.snapshot, command.replace, command.exact);
+		case 'expectFrom':
+			expectOfferFrom(command.deviceId);
+			if (command.context) expectContext(command.context);
+			return;
+		case 'sendTracks': {
+			const byId = await tracksById();
+			const songs = command.trackIds.map((id) => byId.get(id)).filter((t): t is Song => !!t);
+			if (!songs.length) throw new Error('Those songs are no longer in this library.');
+			const sent = await sendSongsTo(command.targetDeviceId, songs, command.collection);
+			if (!sent.ok) throw new Error(sent.error);
+			return;
+		}
+	}
+}
+
+const MATCH_SECONDS = 3;
+
+function normalized(text: string) {
+	return text.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+function sameLength(song: Song, track: ConnectTrack) {
+	return !(song.duration > 0 && track.duration > 0) || Math.abs(song.duration - track.duration) <= MATCH_SECONDS;
+}
+
+async function matcher() {
+	const all = await OPFS.get().tracks();
+	const byId = new Map(all.map((song) => [song.id, song]));
+	const byName = new Map<string, Song[]>();
+	for (const song of all) {
+		const key = `${normalized(song.title ?? '')}\0${normalized(song.artist ?? '')}`;
+		byName.set(key, [...(byName.get(key) ?? []), song]);
+	}
+	return (track: ConnectTrack) => {
+		const direct = byId.get(track.id);
+		if (direct && sameLength(direct, track)) return direct;
+		const key = `${normalized(track.title)}\0${normalized(track.artist)}`;
+		return byName.get(key)?.find((song) => sameLength(song, track));
+	};
+}
+
+async function resumeOwnQueue(current: Song, snapshot: ContinueSnapshot) {
+	const queue = get(queueState);
+	const index = queue.items.findIndex((item) => item.id === current.id);
+	if (index < 0) return false;
+	if (index !== queue.currentIndex || get(activeSong)?.id !== current.id) {
+		await localPlayer.playQueueIndex(index);
+	}
+	const duration = current.duration > 0 ? current.duration : Infinity;
+	localPlayer.seekTo(Math.min(snapshot.position, Math.max(0, duration - 1)));
+	const audio = get(audioPlayer).audio;
+	if (snapshot.playing && audio?.paused) localPlayer.togglePlay();
+	if (!snapshot.playing && audio && !audio.paused) localPlayer.togglePlay();
+	schedulePublish(0);
+	return true;
+}
+
+const PENDING_CONTEXT_MS = 10 * 60_000;
+let pendingContext: { snapshot: ContinueSnapshot; until: number } | null = null;
+
+export function expectContext(snapshot: ContinueSnapshot) {
+	pendingContext = { snapshot, until: Date.now() + PENDING_CONTEXT_MS };
+}
+
+async function mergePendingContext() {
+	const pending = pendingContext;
+	if (!pending) return;
+	if (Date.now() > pending.until) {
+		pendingContext = null;
+		return;
+	}
+	const { snapshot } = pending;
+	const sameSource = (source: { type: string; id?: string; label?: string }) =>
+		source.type === snapshot.source.type &&
+		(source.id === snapshot.source.id || source.label === snapshot.source.label);
+	if (!sameSource(get(queueState).source)) {
+		pendingContext = null;
+		return;
+	}
+	const playing = get(activeSong);
+	if (!playing?.id) return;
+	const find = await matcher();
+	const wanted = [...(snapshot.before ?? []), snapshot.current, ...snapshot.queue];
+	const songs: Song[] = [];
+	const seen = new Set<string>();
+	let index = -1;
+	for (const track of wanted) {
+		const song = find(track);
+		if (!song || seen.has(song.id)) continue;
+		seen.add(song.id);
+		if (song.id === playing.id) index = songs.length;
+		songs.push(song);
+	}
+	if (index < 0 || pendingContext !== pending) return;
+	const queue = get(queueState);
+	if (!sameSource(queue.source) || get(activeSong)?.id !== playing.id) return;
+	if (songs.length >= wanted.length) pendingContext = null;
+	const same = queue.items.length === songs.length && queue.items.every((item, i) => item.id === songs[i].id);
+	if (same) return;
+	replaceQueue(songs, index, {
+		type: snapshot.source.type as 'custom',
+		id: snapshot.source.id,
+		label: snapshot.source.label
+	});
+	schedulePublish(0);
+}
+
+if (browser) {
+	let mergeTimer: ReturnType<typeof setTimeout> | undefined;
+	window.addEventListener(TRACKS_CHANGED_EVENT, () => {
+		if (!pendingContext) return;
+		clearTimeout(mergeTimer);
+		mergeTimer = setTimeout(() => void mergePendingContext(), 400);
+	});
+}
+
+export async function matchTracks(tracks: ConnectTrack[]) {
+	const find = await matcher();
+	return tracks.map((track) => find(track));
+}
+
+async function rebuildFromOwnLibrary(current: Song, snapshot: ContinueSnapshot) {
+	const { type, label } = snapshot.source;
+	let items: Song[] = [];
+	let source: { type: 'tracks' | 'artist'; id?: string; label?: string } = { type: 'tracks' };
+	if (type === 'tracks') {
+		items = (await OPFS.get().tracks())
+			.slice()
+			.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }));
+	}
+	else if (type === 'artist' && label) {
+		const wanted = normalized(label);
+		const artist = (await OPFS.get().artists()).find((a) => normalized(a.name) === wanted);
+		if (!artist) return false;
+		items = await collectionSongs('artist', artist.id);
+		source = { type: 'artist', id: artist.id, label: artist.name };
+	} else return false;
+	if (!items.some((song) => song.id === current.id)) return false;
+	shuffleEnabled.set(snapshot.shuffle);
+	await localPlayer.startPlayback(items.slice(), current, source);
+	loopMode.set(snapshot.loop);
+	const duration = current.duration > 0 ? current.duration : Infinity;
+	localPlayer.seekTo(Math.min(snapshot.position, Math.max(0, duration - 1)));
+	if (!snapshot.playing && get(audioPlayer).audio?.paused === false) localPlayer.togglePlay();
+	schedulePublish(0);
+	return true;
+}
+
+export async function continueFromSnapshot(
+	snapshot: ContinueSnapshot,
+	replace = false,
+	exact = false
+): Promise<ContinueResult> {
+	const find = await matcher();
+	const current = find(snapshot.current);
+	if (!current) return { matched: false, missing: 0 };
+	pendingContext = null;
+	if (!replace && (await resumeOwnQueue(current, snapshot))) return { matched: true, missing: 0 };
+	if (!exact && !snapshot.source.edited && (await rebuildFromOwnLibrary(current, snapshot))) {
+		return { matched: true, missing: 0, rebuilt: true };
+	}
+	const seen = new Set([current.id]);
+	let missing = 0;
+	const collect = (tracks: ConnectTrack[]) => {
+		const songs: Song[] = [];
+		for (const track of tracks) {
+			const song = find(track);
+			if (!song) missing++;
+			else if (!seen.has(song.id)) {
+				seen.add(song.id);
+				songs.push(song);
+			}
+		}
+		return songs;
+	};
+	const before = collect(snapshot.before ?? []);
+	const upcoming = collect(snapshot.queue);
+	shuffleEnabled.set(false);
+	await localPlayer.startPlayback([...before, current, ...upcoming], current, {
+		type: (snapshot.source.type as 'custom') ?? 'custom',
+		id: snapshot.source.id,
+		label: snapshot.source.label,
+		...(snapshot.source.edited || exact ? { edited: true } : {})
+	});
+	shuffleEnabled.set(snapshot.shuffle);
+	loopMode.set(snapshot.loop);
+	const duration = current.duration > 0 ? current.duration : Infinity;
+	localPlayer.seekTo(Math.min(snapshot.position, Math.max(0, duration - 1)));
+	if (!snapshot.playing && get(audioPlayer).audio?.paused === false) localPlayer.togglePlay();
+	schedulePublish(0);
+	return { matched: true, missing };
+}
+
+function snapshotTrack(track: ConnectTrack): ConnectTrack {
+	return { id: track.id, title: track.title, artist: track.artist, album: track.album, duration: track.duration };
+}
+
+export function localSnapshot(): ContinueSnapshot | null {
+	const song = get(activeSong);
+	const audio = get(audioPlayer).audio;
+	if (!song?.id || !audio) return null;
+	const queue = get(queueState);
+	const index = Math.max(0, queue.currentIndex);
+	return {
+		before: queue.items.slice(Math.max(0, index - 300), index).map((item) => trackOf(item)),
+		current: trackOf(song),
+		queue: queue.items.slice(index + 1, index + 301).map((item) => trackOf(item)),
+		position: Math.max(0, audio.currentTime || 0),
+		playing: !audio.paused && !audio.ended,
+		shuffle: get(shuffleEnabled),
+		loop: get(loopMode),
+		source: {
+			type: queue.source.type,
+			...(queue.source.id ? { id: queue.source.id } : {}),
+			...(queue.source.label ? { label: queue.source.label } : {}),
+			...(queue.source.edited ? { edited: true } : {})
+		}
+	};
+}
+
+export async function remoteContext(deviceId: string): Promise<ContinueSnapshot | null> {
+	try {
+		const reply = await queryDevice(deviceId, { type: 'context' });
+		if (reply.type !== 'context' || !reply.snapshot) return remoteContinueSnapshot(deviceId);
+		const timed = timedState(deviceId);
+		return timed ? { ...reply.snapshot, position: positionOf(timed), playing: timed.state.playing } : reply.snapshot;
+	} catch {
+		return remoteContinueSnapshot(deviceId);
+	}
+}
+
+export function remoteContinueSnapshot(deviceId: string): ContinueSnapshot | null {
+	const timed = timedState(deviceId);
+	if (!timed?.state.track) return null;
+	const { state } = timed;
+	return {
+		current: snapshotTrack(state.track!),
+		queue: state.queue.map(snapshotTrack),
+		position: positionOf(timed),
+		playing: state.playing,
+		shuffle: state.shuffle,
+		loop: state.loop,
+		source: state.source
+	};
+}
+
+export function isLocalPlaying() {
+	const audio = get(audioPlayer).audio;
+	return !!audio?.src && !audio.paused && !audio.ended;
+}
+
+async function collectionArt(paths: (Song['image'] | undefined)[]) {
+	for (const path of paths) {
+		const data = await thumbnail(path, LIST_ART_PX);
+		if (data) return data;
+	}
+	return undefined;
+}
+
+const MAX_PLAYLISTS = 500;
+
+function summary(
+	kind: 'playlist' | 'album',
+	item: { id: string; name: string; tracks?: string[] },
+	subtitle: string
+): ConnectCollection {
+	return { kind, id: item.id, name: item.name, subtitle, count: item.tracks?.length ?? 0 };
+}
+
+async function sortedAlbums() {
+	const albums = await OPFS.get().albums();
+	return albums.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+}
+
+async function artworkFor(items: ArtworkRef[]) {
+	const byId = await tracksById();
+	const firstImages = (ids: string[] = []) => ids.slice(0, 4).map((id) => byId.get(id)?.image);
+	const [playlists, albums] = await Promise.all([OPFS.get().playlists(), OPFS.get().albums()]);
+	const artwork: Record<string, string | null> = {};
+	for (const { kind, id } of items) {
+		let paths: (Song['image'] | undefined)[] = [];
+		if (kind === 'track') paths = [byId.get(id)?.image];
+		else if (kind === 'album') {
+			const album = albums.find((a) => a.id === id);
+			paths = album ? [album.image, ...firstImages(album.tracks)] : [];
+		} else {
+			const playlist = playlists.find((p) => p.id === id);
+			paths = playlist ? [playlist.image, ...firstImages(playlist.tracks)] : [];
+		}
+		artwork[`${kind}:${id}`] = (await collectionArt(paths)) ?? null;
+	}
+	return artwork;
+}
+
+async function answer(query: ConnectQuery): Promise<ConnectQueryResult> {
+	if (query.type === 'context') return { type: 'context', snapshot: localSnapshot() };
+	if (query.type === 'match') {
+		const found = await matchTracks(query.tracks);
+		return { type: 'match', missing: found.flatMap((song, i) => (song ? [] : [i])) };
+	}
+	if (query.type === 'artwork') return { type: 'artwork', artwork: await artworkFor(query.items) };
+	if (query.type === 'library') {
+		const [playlists, albums, tracks] = await Promise.all([
+			OPFS.get().playlists(),
+			OPFS.get().albums(),
+			OPFS.get().tracks()
+		]);
+		return {
+			type: 'library',
+			playlists: playlists
+				.slice(0, MAX_PLAYLISTS)
+				.map((playlist) => summary('playlist', playlist, playlist.description ?? '')),
+			albumCount: albums.length,
+			trackCount: tracks.length
+		};
+	}
+	if (query.type === 'albums') {
+		const albums = await sortedAlbums();
+		return {
+			type: 'albums',
+			items: albums
+				.slice(query.offset, query.offset + query.limit)
+				.map((album) => summary('album', album, album.artist ?? '')),
+			offset: query.offset,
+			total: albums.length
+		};
+	}
+	const byId = await tracksById();
+	if (query.kind === 'library') {
+		const all = [...byId.values()];
+		return {
+			type: 'collection',
+			collection: { kind: 'library', id: 'library', name: 'My Library', subtitle: '', count: all.length },
+			tracks: all.slice(query.offset, query.offset + query.limit).map((track) => trackOf(track)),
+			offset: query.offset,
+			total: all.length
+		};
+	}
+	const collection =
+		query.kind === 'playlist'
+			? await OPFS.get().playlist(query.id ?? '')
+			: await OPFS.get().album(query.id ?? '');
+	if (!collection) throw new Error(`That ${query.kind} no longer exists.`);
+	const tracks = (collection.tracks ?? []).map((id) => byId.get(id)).filter((t): t is Song => !!t);
+	return {
+		type: 'collection',
+		collection: summary(
+			query.kind,
+			collection,
+			'artist' in collection ? collection.artist : (collection.description ?? '')
+		),
+		tracks: tracks.slice(query.offset, query.offset + query.limit).map((track) => trackOf(track)),
+		offset: query.offset,
+		total: tracks.length
+	};
+}
+
+function errorText(error: unknown, fallback: string) {
+	return error instanceof Error && error.message ? error.message : fallback;
+}
+
+export function watchConnect(client: MapleSocket) {
+	socket = client;
+	client.on('connect', () => {
+		resync();
+		setTimeout(publishNow, 300);
+	});
+	client.on('disconnect', () => {
+		states.set({});
+	});
+	client.on('connect:state', ({ deviceId, state, age }) => {
+		if (deviceId === get(selfId)) return;
+		setState(deviceId, state, age);
+	});
+	client.on('connect:command', async ({ from, command }, reply) => {
+		if (!get(connectEnabled)) {
+			return reply({ ok: false, error: 'Remote control is turned off on that device.' });
+		}
+		if (needsActivation(command)) {
+			return reply({
+				ok: false,
+				error: 'Click anywhere in Maple on that device once, then try again.'
+			});
+		}
+		try {
+			const result = await execute(command);
+			if (command.type !== 'expectFrom' && command.type !== 'sendTracks') announce(from);
+			reply(result && typeof result === 'object' && 'matched' in result ? { ok: true, result } : { ok: true });
+		} catch (error) {
+			reply({ ok: false, error: errorText(error, 'That device could not do that.') });
+		}
+		schedulePublish(0);
+	});
+	client.on('connect:query', async ({ query }, reply) => {
+		if (!get(connectEnabled)) {
+			return reply({ ok: false, error: 'Remote control is turned off on that device.' });
+		}
+		try {
+			reply({ ok: true, result: await answer(query) });
+		} catch (error) {
+			reply({ ok: false, error: errorText(error, "That device couldn't load its library.") });
+		}
+	});
+}
+
+export type ConnectDevice = { device: OwnDevice; state: ConnectState | null };

@@ -4,7 +4,7 @@
 	import { OPFS } from '$lib/opfs';
 	import { refreshLibrary } from '$lib/global.svelte';
 	import { activeSong } from '$lib/store';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '$lib/toast';
 	import LyricsIcon from './LyricsIcon.svelte';
 	let { track, onDone }: { track: Song; onDone: () => void } = $props();
 	let input: HTMLInputElement;

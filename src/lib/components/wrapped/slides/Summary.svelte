@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Art from '../Art.svelte';
 	import Shape from '../Shape.svelte';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '$lib/toast';
 	import { startPlayback } from '$lib/player';
 	import type { SlideProps } from '../types';
 

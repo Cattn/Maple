@@ -2,13 +2,17 @@
 	import { hasLyrics } from '$lib/lyrics';
 	import LyricsIcon from './LyricsIcon.svelte';
 	import {
-		activeSong,
-		audioPlayer,
-		curTime,
-		currentDuration,
-		loopMode,
-		shuffleEnabled
-	} from '$lib/store';
+		isRemote,
+		remoteDeviceName,
+		viewDuration as currentDuration,
+		viewLoop as loopMode,
+		viewPlaying,
+		viewShuffle as shuffleEnabled,
+		viewSong as activeSong,
+		viewTime as curTime
+	} from '$lib/nowPlaying';
+	import { fly } from 'svelte/transition';
+	import { easeEmphasizedDecel } from 'm3-svelte';
 	import { next, previous, togglePlay, seekTo, toggleShuffle, toggleLoop } from '$lib/player';
 	import Artwork from './Artwork.svelte';
 	import WaveSeek from './WaveSeek.svelte';
@@ -16,12 +20,15 @@
 	import FullscreenPlayer from './FullscreenPlayer.svelte';
 	import { PLAYER_ICONS as ICONS, formatTime, press } from '$lib/playerUi';
 
-	let { lyricsOpen = $bindable(), queueOpen = $bindable() }:
-		{ lyricsOpen: boolean; queueOpen: boolean } = $props();
+	let {
+		lyricsOpen = $bindable(),
+		queueOpen = $bindable(),
+		connectOpen = $bindable()
+	}: { lyricsOpen: boolean; queueOpen: boolean; connectOpen: boolean } = $props();
 
 	const progress = $derived($curTime ?? 0);
 	const duration = $derived($currentDuration ?? 0);
-	const paused = $derived(!$audioPlayer.playing);
+	const paused = $derived(!$viewPlaying);
 
 	let fullscreenOpen = $state(false);
 	let fullscreenButton = $state<HTMLButtonElement>();
@@ -43,7 +50,25 @@
 	<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" {d} /></svg>
 {/snippet}
 
-<section class="player" aria-label="Now playing">
+{#snippet deviceGlyph()}
+	<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d={ICONS.devices} /></svg>
+{/snippet}
+
+<section class={['player', $isRemote && 'remote']} aria-label="Now playing">
+	{#if $isRemote}
+		<button
+			type="button"
+			class="on-device focus-none"
+			transition:fly={{ y: 12, duration: 320, easing: easeEmphasizedDecel }}
+			onclick={() => {
+				connectOpen = true;
+				queueOpen = false;
+			}}
+		>
+			{@render icon(ICONS.volumeUp)}
+			<span>Playing on <strong>{$remoteDeviceName}</strong></span>
+		</button>
+	{/if}
 	<div class="meta">
 		<Artwork
 			path={$activeSong?.image}
@@ -132,15 +157,32 @@
 		<button
 			type="button"
 			use:press
+			class={['toggle focus-none', connectOpen && 'on']}
+			aria-label="Connect to a device"
+			aria-pressed={connectOpen}
+			title={$isRemote ? `Playing on ${$remoteDeviceName}` : 'Connect to a device'}
+			onclick={() => {
+				connectOpen = !connectOpen;
+				if (connectOpen) queueOpen = false;
+			}}
+		>
+			{@render deviceGlyph()}
+		</button>
+		<button
+			type="button"
+			use:press
 			class={['toggle focus-none', queueOpen && 'on']}
 			aria-label="Queue"
 			aria-pressed={queueOpen}
 			title="Queue"
-			onclick={() => (queueOpen = !queueOpen)}
+			onclick={() => {
+				queueOpen = !queueOpen;
+				if (queueOpen) connectOpen = false;
+			}}
 		>
 			{@render icon(ICONS.queue)}
 		</button>
-		{#if hasLyrics($activeSong)}
+		{#if !$isRemote && hasLyrics($activeSong)}
 			<button
 				type="button"
 				use:press
@@ -154,6 +196,7 @@
 			</button>
 		{/if}
 		<VolumeControl responsive />
+		{#if !$isRemote}
 		<button
 			bind:this={fullscreenButton}
 			type="button"
@@ -165,6 +208,7 @@
 		>
 			{@render icon(ICONS.fullscreen)}
 		</button>
+		{/if}
 	</div>
 </section>
 
@@ -188,6 +232,39 @@
 		border-radius: 1.75rem;
 		background: rgb(var(--m3-scheme-surface-container));
 		color: rgb(var(--m3-scheme-on-surface));
+	}
+
+	.player.remote {
+		box-shadow: inset 0 0 0 2px rgb(var(--m3-scheme-primary) / 0.35);
+	}
+
+	.on-device {
+		position: absolute;
+		top: 0;
+		left: 50%;
+		display: flex;
+		height: 1.75rem;
+		align-items: center;
+		gap: 0.375rem;
+		padding: 0 0.875rem 0 0.625rem;
+		border-radius: 0.875rem;
+		background: rgb(var(--m3-scheme-primary));
+		color: rgb(var(--m3-scheme-on-primary));
+		font-size: 0.75rem;
+		line-height: 1rem;
+		font-weight: 500;
+		white-space: nowrap;
+		translate: -50% calc(-100% - 0.375rem);
+		box-shadow: 0 2px 6px rgb(0 0 0 / 0.18);
+	}
+
+	.on-device strong {
+		font-weight: 700;
+	}
+
+	.on-device :global(svg) {
+		width: 1rem;
+		height: 1rem;
 	}
 
 	.meta {

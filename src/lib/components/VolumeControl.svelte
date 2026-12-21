@@ -3,13 +3,13 @@
 </script>
 
 <script lang="ts">
-	import { audioPlayer } from '$lib/store';
+	import { viewVolume } from '$lib/nowPlaying';
 	import { setVolumeLevel } from '$lib/player';
 	import { PLAYER_ICONS as ICONS, press } from '$lib/playerUi';
 
 	let { responsive = false }: { responsive?: boolean } = $props();
 
-	const volume = $derived($audioPlayer.volume ?? 100);
+	const volume = $derived($viewVolume);
 	const volumeIcon = $derived(
 		volume <= 0 ? ICONS.volumeOff : volume < 50 ? ICONS.volumeDown : ICONS.volumeUp
 	);

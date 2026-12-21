@@ -6,7 +6,7 @@
 	import { onMount, tick, untrack } from 'svelte';
 	import { slide } from 'svelte/transition';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '$lib/toast';
 	import { UserManager } from '$lib/api/UserManager';
 	import { SERVER } from '$lib/api/server';
 	import { confirmDialog } from '$lib/confirm.svelte';
