@@ -14,6 +14,8 @@
 	import { recentlyPlayedManager, type QueueSource } from '$lib/store';
 	import { confirmDialog } from '$lib/confirm.svelte';
 	import { openSendPopup, sendAlbum, sendPlaylist } from '$lib/devices';
+	import { addToQueue } from '$lib/queue';
+	import { collectionSongs } from '$lib/collections';
 
 	const CONTEXT_MENU_EVENT = 'track-context-menu-open';
 
@@ -302,6 +304,21 @@
 		}
 	}
 
+	async function handleAddToQueue() {
+		showMenu = false;
+		showPlaylistSubmenu = false;
+		if (hideSubmenuTimeout) {
+			clearTimeout(hideSubmenuTimeout);
+			hideSubmenuTimeout = null;
+		}
+		if (type === 'track' && track) return addToQueue([track], track.title);
+		if (type === 'album' && album) return addToQueue(await collectionSongs('album', album.id), album.name);
+		if (type === 'playlist' && playlist) {
+			return addToQueue(await collectionSongs('playlist', playlist.id), playlist.name);
+		}
+		if (type === 'artist' && artist) return addToQueue(await collectionSongs('artist', artist.id), artist.name);
+	}
+
 	function handleSendTrackToDevice() {
 		showMenu = false;
 		showPlaylistSubmenu = false;
@@ -392,6 +409,15 @@
 					<span class="text-sm font-medium">Delete</span>
 				</button>
 			{/snippet}
+			<button
+				onclick={handleAddToQueue}
+				class="text-on-surface hover:bg-surface-container-high flex w-full items-center px-4 py-3 text-left transition-colors duration-150"
+			>
+				<svg class="mr-3 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+					<path fill="currentColor" d="M16 20q-1.25 0-2.125-.875T13 17t.875-2.125T16 14q.275 0 .525.038T17 14.2V7q0-.425.288-.712T18 6h3q.425 0 .713.288T22 7t-.288.713T21 8h-2v9q0 1.25-.875 2.125T16 20M4 16q-.425 0-.712-.288T3 15t.288-.712T4 14h6q.425 0 .713.288T11 15t-.288.713T10 16zm0-4q-.425 0-.712-.288T3 11t.288-.712T4 10h10q.425 0 .713.288T15 11t-.288.713T14 12zm0-4q-.425 0-.712-.288T3 7t.288-.712T4 6h10q.425 0 .713.288T15 7t-.288.713T14 8z" />
+				</svg>
+				<span class="text-sm font-medium">Add to queue</span>
+			</button>
 			<!-- Tracks, albums and playlists list Delete last, after what can be done with them. -->
 			{#if type !== 'track' && type !== 'album' && type !== 'playlist'}
 				{@render deleteItem()}

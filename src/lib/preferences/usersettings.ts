@@ -18,7 +18,7 @@ let discordSettings = new Settings('discord');
 discord = discordSettings.get('enabled') !== null ? discordSettings.get('enabled') : discord;
 
 let p2p = true;
-let connect = false;
+let connect = true;
 let devMode = false;
 let showLogging = false;
 let socket = true;
@@ -50,6 +50,10 @@ const UserSettings = {
 	preferences: {
 		p2p,
 		connect,
+		switchMode: (preferences.get('switchMode') === 'control' ? 'control' : 'continue') as
+			| 'continue'
+			| 'control',
+		switchToasts: preferences.get('switchToasts') !== false,
 		devMode,
 		showLogging,
 		socket,

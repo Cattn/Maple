@@ -4,7 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { version, dev } from '$app/environment';
-	import { onDestroy, onMount } from 'svelte';
+	import { onDestroy, onMount, untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import { fly, slide } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
@@ -18,7 +18,9 @@
 		title,
 		socketEnabled,
 		p2pEnabled,
-		connectEnabled
+		connectEnabled,
+		switchMode,
+		switchToasts
 	} from '$lib/store';
 	import {
 		themeSettings,
@@ -139,9 +141,29 @@
 	let p2pTransfersEnabled = $state<boolean>(initialP2pValue);
 	let initialP2pTransfersEnabled = $state<boolean>(initialP2pValue);
 
-	const initialRemoteValue = preferencesSettings.get('connect') === true;
+	const initialRemoteValue = preferencesSettings.get('connect') !== false;
 	let remoteControlEnabled = $state<boolean>(initialRemoteValue);
 	let initialRemoteControlEnabled = $state<boolean>(initialRemoteValue);
+
+	const switchModeOptions = [
+		{ id: 'continue', name: 'Continue my music' },
+		{ id: 'control', name: 'Just control' }
+	];
+	let switchModeValue = $state<string>(UserSettings.preferences.switchMode);
+	let initialSwitchModeValue = $state<string>(UserSettings.preferences.switchMode);
+	let switchToastsEnabled = $state<boolean>(UserSettings.preferences.switchToasts);
+	let initialSwitchToastsEnabled = $state<boolean>(UserSettings.preferences.switchToasts);
+
+	$effect(() => {
+		const mode = $switchMode;
+		const toasts = $switchToasts;
+		untrack(() => {
+			if (switchModeValue === initialSwitchModeValue) switchModeValue = mode;
+			if (switchToastsEnabled === initialSwitchToastsEnabled) switchToastsEnabled = toasts;
+			initialSwitchModeValue = mode;
+			initialSwitchToastsEnabled = toasts;
+		});
+	});
 
 	const initialLoggingValue =
 		preferencesSettings.get('showLogging') !== null
@@ -372,6 +394,8 @@
 			: 0) +
 			Number(p2pTransfersEnabled !== initialP2pTransfersEnabled) +
 			Number(remoteControlEnabled !== initialRemoteControlEnabled) +
+			Number(switchModeValue !== initialSwitchModeValue) +
+			Number(switchToastsEnabled !== initialSwitchToastsEnabled) +
 			Number(loggingEnabled !== initialLoggingEnabled) +
 			Number(developerModeEnabled !== initialDeveloperModeEnabled)
 	);
@@ -409,6 +433,8 @@
 		discordRpcEnabled = initialDiscordRpcEnabled;
 		p2pTransfersEnabled = initialP2pTransfersEnabled;
 		remoteControlEnabled = initialRemoteControlEnabled;
+		switchModeValue = initialSwitchModeValue;
+		switchToastsEnabled = initialSwitchToastsEnabled;
 		externalLyrics = initialExternalLyrics;
 		socketCommunicationEnabled = initialSocketCommunicationEnabled;
 		jellyfinModeEnabled = initialJellyfinModeEnabled;
@@ -508,6 +534,19 @@
 				UserSettings.preferences.connect = remoteControlEnabled;
 				connectEnabled.set(remoteControlEnabled);
 				initialRemoteControlEnabled = remoteControlEnabled;
+			}
+			if (switchModeValue !== initialSwitchModeValue) {
+				const mode = switchModeValue === 'control' ? 'control' : 'continue';
+				preferencesSettings.set('switchMode', mode);
+				UserSettings.preferences.switchMode = mode;
+				initialSwitchModeValue = mode;
+				switchMode.set(mode);
+			}
+			if (switchToastsEnabled !== initialSwitchToastsEnabled) {
+				preferencesSettings.set('switchToasts', switchToastsEnabled);
+				UserSettings.preferences.switchToasts = switchToastsEnabled;
+				initialSwitchToastsEnabled = switchToastsEnabled;
+				switchToasts.set(switchToastsEnabled);
 			}
 
 			if (loggingEnabled !== initialLoggingEnabled) {
@@ -1670,9 +1709,9 @@
 										id="remote-control-help"
 										class="text-on-surface-variant mt-0.5 text-xs leading-relaxed"
 									>
-										Let your other signed-in devices see what's playing here and control it with
-										Connect. They can browse your playlists and albums, but no music leaves this
-										device.{$isLoggedIn && !socketCommunicationEnabled ? ' Needs live updates.' : ''}
+										Let your other signed-in devices see what's playing here, browse your
+										playlists and albums, and control playback with Connect. Songs are only sent
+										to another device when you choose “Send it”.{$isLoggedIn && !socketCommunicationEnabled ? ' Needs live updates.' : ''}
 									</p>
 								</div>
 								<label class="shrink-0 cursor-pointer">
@@ -1683,6 +1722,52 @@
 									/>
 								</label>
 							</div>
+
+							{#if $isLoggedIn}
+								<div class="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+									<div class="min-w-0 flex-1">
+										<p class="text-on-surface text-sm font-semibold">When switching devices</p>
+										<p
+											id="switch-mode-help"
+											class="text-on-surface-variant mt-0.5 text-xs leading-relaxed"
+										>
+											Continue my music picks up the same song on the device you switch to. Just
+											control leaves both devices playing.
+										</p>
+									</div>
+									<SelectMenu
+										id="switch-mode"
+										describedby="switch-mode-help"
+										options={switchModeOptions}
+										bind:value={switchModeValue}
+										class="w-full shrink-0 sm:w-56"
+									/>
+								</div>
+
+								<div class="flex items-center justify-between gap-4 px-5 py-4">
+									<div class="min-w-0 flex-1">
+										<label
+											for="switch-toasts"
+											class="text-on-surface block cursor-pointer text-sm font-semibold"
+										>
+											Switch messages
+										</label>
+										<p
+											id="switch-toasts-help"
+											class="text-on-surface-variant mt-0.5 text-xs leading-relaxed"
+										>
+											Show a message with “Keep playing” after you switch devices.
+										</p>
+									</div>
+									<label class="shrink-0 cursor-pointer">
+										<Switch
+											id="switch-toasts"
+											bind:checked={switchToastsEnabled}
+											aria-describedby="switch-toasts-help"
+										/>
+									</label>
+								</div>
+							{/if}
 						</div>
 					</div>
 

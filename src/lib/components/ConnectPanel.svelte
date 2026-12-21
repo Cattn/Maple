@@ -14,11 +14,11 @@
 		queryDevice,
 		remote,
 		remoteLibraries,
-		selectTarget,
 		sendCommand
 	} from '$lib/connect';
 	import { PLAYER_ICONS as ICONS, deviceIcon, formatTime, press } from '$lib/playerUi';
 	import RemoteArtwork from './RemoteArtwork.svelte';
+	import { switchDevice } from '$lib/switching';
 
 	let { onClose, mobile = false }: { onClose: () => void; mobile?: boolean } = $props();
 
@@ -194,7 +194,7 @@
 						use:press
 						class={['device focus-none', !target && 'selected']}
 						aria-pressed={!target}
-						onclick={() => selectTarget(null)}
+						onclick={() => switchDevice(null)}
 					>
 						<span class="device-icon">{@render icon(deviceIcon(self?.deviceType))}</span>
 						<span class="text">
@@ -221,7 +221,7 @@
 							use:press
 							class={['device focus-none', selected && 'selected']}
 							aria-pressed={selected}
-							onclick={() => selectTarget(selected ? null : device.id)}
+							onclick={() => switchDevice(selected ? null : device.id)}
 						>
 							<span class="device-icon">{@render icon(deviceIcon(device.deviceType))}</span>
 							<span class="text">

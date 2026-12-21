@@ -11,19 +11,22 @@
 	import { goto } from '$app/navigation';
 	import { recentlyPlayedManager } from '$lib/store';
 	import { confirmDialog } from '$lib/confirm.svelte';
+	import { addToQueue } from '$lib/queue';
 
 	let {
 		track,
 		position,
 		onClose,
 		onRemove,
-		onDelete
+		onDelete,
+		queueable = true
 	}: {
 		track: Song;
 		position: { top: number; left: number; above?: number };
 		onClose: () => void;
 		onRemove?: () => void;
 		onDelete?: () => void;
+		queueable?: boolean;
 	} = $props();
 
 	let showPlaylistSubmenu = $state(false);
@@ -139,6 +142,20 @@
 	style:left={`${position.left}px`}
 >
 	<div class="bg-surface border-outline min-w-48 rounded-xl border py-2 shadow-2xl">
+		{#if queueable}
+			<button
+				onclick={() => {
+					close();
+					void addToQueue([track], track.title);
+				}}
+				class="text-on-surface hover:bg-surface-container-high flex w-full items-center px-4 py-3 text-left transition-colors duration-150"
+			>
+				<svg class="mr-3 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+					<path fill="currentColor" d="M16 20q-1.25 0-2.125-.875T13 17t.875-2.125T16 14q.275 0 .525.038T17 14.2V7q0-.425.288-.712T18 6h3q.425 0 .713.288T22 7t-.288.713T21 8h-2v9q0 1.25-.875 2.125T16 20M4 16q-.425 0-.712-.288T3 15t.288-.712T4 14h6q.425 0 .713.288T11 15t-.288.713T10 16zm0-4q-.425 0-.712-.288T3 11t.288-.712T4 10h10q.425 0 .713.288T15 11t-.288.713T14 12zm0-4q-.425 0-.712-.288T3 7t.288-.712T4 6h10q.425 0 .713.288T15 7t-.288.713T14 8z" />
+				</svg>
+				<span class="text-sm font-medium">Add to queue</span>
+			</button>
+		{/if}
 		<div class="relative">
 			<button
 				onmouseenter={handlePlaylistHover}
