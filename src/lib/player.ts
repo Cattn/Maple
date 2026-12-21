@@ -592,6 +592,12 @@ function localToggleLoop() {
 
 const LOOP_ORDER = ['off', 'all', 'one'] as const;
 
+export function replaceQueue(items: Song[], index: number, source: QueueSourceState) {
+	originalQueue.set(items.slice());
+	updateQueue(items, index, source);
+	prepareNextAudio();
+}
+
 export const localPlayer = {
 	startPlayback: localStartPlayback,
 	playQueueIndex: localPlayQueueIndex,
@@ -605,10 +611,7 @@ export const localPlayer = {
 };
 
 export async function startPlayback(...args: Parameters<typeof localStartPlayback>) {
-	if (get(connectTarget)) {
-		connectTarget.set(null);
-		toast('Playing on this device');
-	}
+	if (get(connectTarget)) connectTarget.set(null);
 	return localStartPlayback(...args);
 }
 

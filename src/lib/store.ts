@@ -18,6 +18,8 @@ export const socketEnabled = writable(UserSettings.preferences.socket);
 /** The "p2p" preference. While it's off this device doesn't register, so it can't send or receive. */
 export const p2pEnabled = writable(UserSettings.preferences.p2p);
 export const connectEnabled = writable(UserSettings.preferences.connect);
+export const switchMode = writable(UserSettings.preferences.switchMode);
+export const switchToasts = writable(UserSettings.preferences.switchToasts);
 export type AppInstallPromptEvent = Event & {
 	prompt(): Promise<void>;
 	userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
@@ -58,7 +60,7 @@ export const context = writable([] as Song[]);
 export type QueueSnapshot = {
 	items: Song[];
 	currentIndex: number;
-	source: { type: QueueSource; id?: string; label?: string };
+	source: { type: QueueSource; id?: string; label?: string; edited?: boolean };
 };
 export const queueState = writable<QueueSnapshot>({
 	items: [],

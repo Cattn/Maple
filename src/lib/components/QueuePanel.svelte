@@ -375,6 +375,7 @@
 		position={menu.position}
 		onClose={() => (menu = null)}
 		onRemove={() => removeById(id)}
+		queueable={false}
 	/>
 {/if}
 

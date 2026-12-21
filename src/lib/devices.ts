@@ -31,7 +31,7 @@ import { resolve } from '$app/paths';
 import { IFS } from './ifs';
 import { OPFS } from './opfs';
 import { connectEnabled, onlineFriends, p2pEnabled } from './store';
-import { INTERNAL_LOCATION } from './preferences/usersettings';
+import UserSettings, { INTERNAL_LOCATION } from './preferences/usersettings';
 import { entriesOf, markTracksGone, recordTransfer } from './transferHistory';
 import type { FinishedTransfer, HistoryItem, TransferOutcome as Outcome } from './transferHistory';
 
@@ -436,6 +436,30 @@ if (browser) {
 }
 
 // ask the server for the latest device list
+const expectedSenders = new Map<string, number>();
+
+export function expectOfferFrom(deviceId: string, forMs = 120_000) {
+	expectedSenders.set(deviceId, Date.now() + forMs);
+}
+
+export async function sendSongsTo(
+	deviceId: string,
+	songs: Song[],
+	collection?: { kind: 'album' | 'playlist'; id: string }
+) {
+	const target = get(accountDevices).find((device) => device.id === deviceId);
+	if (!target?.capabilities?.receive) return { ok: false as const, error: "That device can't receive songs." };
+	let from: Collection | undefined;
+	if (collection?.kind === 'album') {
+		const album = await OPFS.get().album(collection.id);
+		if (album) from = { album: await albumToSend(album) };
+	} else if (collection?.kind === 'playlist') {
+		const playlist = await OPFS.get().playlist(collection.id);
+		if (playlist) from = { playlist: await playlistToSend(playlist) };
+	}
+	return sendSync(target, songs, from);
+}
+
 export function refreshDevices() {
 	if (!socket) return;
 	if (socket.connected) register();
@@ -484,8 +508,21 @@ export function watchDevices(client: MapleSocket) {
 		closeIncoming(transferId);
 	});
 	client.on('peer:incoming', (offer) => {
-		if (offer.batch) receiveBatchOffer(offer, offer.batch);
-		else incoming.add({ offer, status: 'pending', received: 0 });
+		const expected = !offer.friendId && (expectedSenders.get(offer.sender.id) ?? 0) > Date.now();
+		if (offer.batch) {
+			const isNew = !batchesIn.find(offer.batch.id);
+			receiveBatchOffer(offer, offer.batch);
+			if (expected && isNew) {
+				expectedSenders.delete(offer.sender.id);
+				void acceptBatch(offer.batch.id, { location: UserSettings.preferences.transferLocation });
+			}
+		} else {
+			incoming.add({ offer, status: 'pending', received: 0 });
+			if (expected) {
+				expectedSenders.delete(offer.sender.id);
+				void acceptIncoming(offer.id, UserSettings.preferences.transferLocation);
+			}
+		}
 	});
 	client.on('peer:decision', ({ transferId, accepted }) => {
 		const offer = outgoing.find(transferId);

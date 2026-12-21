@@ -1,5 +1,7 @@
 import { get } from 'svelte/store';
-import { queueState } from '$lib/store';
+import { originalQueue, queueState } from '$lib/store';
+import type { Song } from '$lib/types';
+import { startPlayback } from '$lib/player';
 
 export function moveQueueItem(fromIndex: number, toIndex: number) {
 	const state = get(queueState);
@@ -29,7 +31,7 @@ export function moveQueueItem(fromIndex: number, toIndex: number) {
 	queueState.set({
 		items: next,
 		currentIndex: newCurrentIndex,
-		source: state.source
+		source: { ...state.source, edited: true }
 	});
 }
 
@@ -51,6 +53,21 @@ export function removeQueueItem(index: number) {
 	queueState.set({
 		items: next,
 		currentIndex: newCurrentIndex,
-		source: state.source
+		source: { ...state.source, edited: true }
 	});
+}
+
+export async function addToQueue(songs: Song[], label: string) {
+	if (!songs.length) return;
+	const state = get(queueState);
+	if (!state.items.length || state.currentIndex < 0) {
+		await startPlayback(songs, songs[0], { type: 'custom', label });
+		return;
+	}
+	queueState.set({
+		items: [...state.items, ...songs],
+		currentIndex: state.currentIndex,
+		source: { ...state.source, edited: true }
+	});
+	originalQueue.update((items) => (items.length ? [...items, ...songs] : items));
 }

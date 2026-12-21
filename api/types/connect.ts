@@ -17,11 +17,28 @@ export interface ConnectState {
 	shuffle: boolean;
 	loop: LoopMode;
 	volume: number;
-	source: { type: string; label?: string };
+	source: { type: string; id?: string; label?: string; edited?: boolean };
 	queue: ConnectTrack[];
 }
 
 export type CollectionKind = 'playlist' | 'album' | 'library';
+
+export interface ContinueSnapshot {
+	before?: ConnectTrack[];
+	current: ConnectTrack;
+	queue: ConnectTrack[];
+	position: number;
+	playing: boolean;
+	shuffle: boolean;
+	loop: LoopMode;
+	source: { type: string; id?: string; label?: string; edited?: boolean };
+}
+
+export interface ContinueResult {
+	matched: boolean;
+	missing: number;
+	rebuilt?: boolean;
+}
 
 export type ConnectCommand =
 	| { type: 'toggle' }
@@ -34,7 +51,15 @@ export type ConnectCommand =
 	| { type: 'shuffle'; enabled: boolean }
 	| { type: 'loop'; mode: LoopMode }
 	| { type: 'playIndex'; index: number }
-	| { type: 'playCollection'; kind: CollectionKind; id?: string; trackId?: string };
+	| { type: 'playCollection'; kind: CollectionKind; id?: string; trackId?: string }
+	| { type: 'continue'; snapshot: ContinueSnapshot; replace?: boolean; exact?: boolean }
+	| { type: 'expectFrom'; deviceId: string; context?: ContinueSnapshot }
+	| {
+			type: 'sendTracks';
+			trackIds: string[];
+			targetDeviceId: string;
+			collection?: { kind: 'album' | 'playlist'; id: string };
+	  };
 
 export interface ConnectCollection {
 	kind: CollectionKind;
@@ -56,7 +81,9 @@ export type ConnectQuery =
 	| { type: 'library' }
 	| { type: 'albums'; offset: number; limit: number }
 	| { type: 'collection'; kind: CollectionKind; id?: string; offset: number; limit: number }
-	| { type: 'artwork'; items: ArtworkRef[] };
+	| { type: 'artwork'; items: ArtworkRef[] }
+	| { type: 'match'; tracks: ConnectTrack[] }
+	| { type: 'context' };
 
 export type ConnectQueryResult =
 	| {
@@ -73,14 +100,16 @@ export type ConnectQueryResult =
 			offset: number;
 			total: number;
 	  }
-	| { type: 'artwork'; artwork: Record<string, string | null> };
+	| { type: 'artwork'; artwork: Record<string, string | null> }
+	| { type: 'match'; missing: number[] }
+	| { type: 'context'; snapshot: ContinueSnapshot | null };
 
 export interface ConnectSender {
 	id: string;
 	name: string;
 }
 
-export type ConnectReply = { ok: true } | { ok: false; error: string };
+export type ConnectReply = { ok: true; result?: ContinueResult } | { ok: false; error: string };
 export type ConnectQueryReply = { ok: true; result: ConnectQueryResult } | { ok: false; error: string };
 
 export interface ConnectDeviceState {

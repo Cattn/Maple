@@ -8,7 +8,8 @@ import { accountRoom } from './io.js';
 import {
 	connectCommandRequestSchema,
 	connectQueryRequestSchema,
-	connectStateSchema
+	connectStateSchema,
+	continueResultSchema
 } from '../validation/connect.js';
 
 const COMMAND_TIMEOUT_MS = 6_000;
@@ -111,11 +112,12 @@ export class ConnectManager {
 						from: { id: route.sender.id, name: route.sender.name },
 						command: parsed.data.command
 					});
-				reply(
-					answer?.ok === true
-						? { ok: true }
-						: { ok: false, error: typeof answer?.error === 'string' ? answer.error.slice(0, 200) : 'The device refused.' }
-				);
+				if (answer?.ok === true) {
+					const result = continueResultSchema.safeParse(answer.result);
+					return reply(result.success ? { ok: true, result: result.data } : { ok: true });
+				}
+				const error = typeof answer?.error === 'string' ? answer.error.slice(0, 200) : 'The device refused.';
+				reply({ ok: false, error });
 			} catch {
 				reply({ ok: false, error: `${route.target.name} didn't answer.` });
 			}
