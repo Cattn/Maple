@@ -124,25 +124,17 @@
 	const preferencesSettings = new Settings('preferences');
 	let externalLyrics = $state<boolean>(UserSettings.preferences.addExternalLyrics);
 	let inGameRadio = $state<boolean>(UserSettings.preferences.inGameRadio);
+	let initialInGameRadio = $state<boolean>(UserSettings.preferences.inGameRadio);
 	let libraryRadio = $state<boolean>(UserSettings.preferences.libraryRadio);
+	let initialLibraryRadio = $state<boolean>(UserSettings.preferences.libraryRadio);
 	let radioAccessMissing = $state(false);
 	async function checkRadioAccess() {
-		radioAccessMissing = inGameRadio && (await radioNeedsAccess());
+		radioAccessMissing = initialInGameRadio && (await radioNeedsAccess());
 	}
 	async function allowRadioAccess() {
 		await grantRadioAccess();
 		await checkRadioAccess();
 		scheduleRadioWrite();
-	}
-	function setRadioPreference(key: 'inGameRadio' | 'libraryRadio', value: boolean) {
-		UserSettings.preferences[key] = value;
-		preferencesSettings.set(key, value);
-		if (key === 'inGameRadio' && value) {
-			void allowRadioAccess();
-		} else {
-			scheduleRadioWrite();
-			void checkRadioAccess();
-		}
 	}
 	$effect(() => {
 		void $linkedFolders;
@@ -439,7 +431,10 @@
 		($isLoggedIn
 			? Number(listeningPublic !== initialListeningPublic) +
 				Number(discordRpcEnabled !== initialDiscordRpcEnabled)
-			: 0) + Number(webhookEnabled !== initialWebhookEnabled || webhookUrl !== initialWebhookUrl)
+			: 0) +
+			Number(webhookEnabled !== initialWebhookEnabled || webhookUrl !== initialWebhookUrl) +
+			Number(inGameRadio !== initialInGameRadio) +
+			Number(libraryRadio !== initialLibraryRadio)
 	);
 	let appChanges = $derived(
 		($isLoggedIn
@@ -489,6 +484,8 @@
 		switchModeValue = initialSwitchModeValue;
 		switchToastsEnabled = initialSwitchToastsEnabled;
 		externalLyrics = initialExternalLyrics;
+		inGameRadio = initialInGameRadio;
+		libraryRadio = initialLibraryRadio;
 		socketCommunicationEnabled = initialSocketCommunicationEnabled;
 		jellyfinModeEnabled = initialJellyfinModeEnabled;
 		transferLocation = initialTransferLocation;
@@ -561,6 +558,19 @@
 				preferencesSettings.set('addExternalLyrics', externalLyrics);
 				UserSettings.preferences.addExternalLyrics = externalLyrics;
 				initialExternalLyrics = externalLyrics;
+			}
+
+			if (inGameRadio !== initialInGameRadio || libraryRadio !== initialLibraryRadio) {
+				const turnedOn = inGameRadio && !initialInGameRadio;
+				preferencesSettings.set('inGameRadio', inGameRadio);
+				preferencesSettings.set('libraryRadio', libraryRadio);
+				UserSettings.preferences.inGameRadio = inGameRadio;
+				UserSettings.preferences.libraryRadio = libraryRadio;
+				initialInGameRadio = inGameRadio;
+				initialLibraryRadio = libraryRadio;
+				if (turnedOn) await grantRadioAccess();
+				void checkRadioAccess();
+				scheduleRadioWrite();
 			}
 
 			if (jellyfinModeEnabled !== initialJellyfinModeEnabled) {
@@ -1278,72 +1288,6 @@
 								Sources
 							</h3>
 						</div>
-						<div class="border-outline-variant/40 divide-outline-variant/40 divide-y border-b">
-							<div class="flex items-center justify-between gap-4 px-5 py-4">
-								<div class="min-w-0 flex-1">
-									<label
-										for="in-game-radio"
-										class="text-on-surface block cursor-pointer text-sm font-semibold"
-									>
-										In-game radio
-									</label>
-									<p
-										id="in-game-radio-help"
-										class="text-on-surface-variant mt-0.5 text-xs leading-relaxed"
-									>
-										Saves your radio stations into each linked folder for the Maple radio game mod.
-									</p>
-								</div>
-								<label class="shrink-0 cursor-pointer">
-									<Switch
-										id="in-game-radio"
-										checked={inGameRadio}
-										onchange={(event) => {
-											inGameRadio = event.currentTarget.checked;
-											setRadioPreference('inGameRadio', inGameRadio);
-										}}
-										aria-describedby="in-game-radio-help"
-									/>
-								</label>
-							</div>
-							{#if inGameRadio}
-								<div class="flex items-center justify-between gap-4 px-5 py-4">
-									<div class="min-w-0 flex-1">
-										<label
-											for="library-radio"
-											class="text-on-surface block cursor-pointer text-sm font-semibold"
-										>
-											Library station
-										</label>
-										<p
-											id="library-radio-help"
-											class="text-on-surface-variant mt-0.5 text-xs leading-relaxed"
-										>
-											A station that shuffles every song, first on the wheel.
-										</p>
-									</div>
-									<label class="shrink-0 cursor-pointer">
-										<Switch
-											id="library-radio"
-											checked={libraryRadio}
-											onchange={(event) => {
-												libraryRadio = event.currentTarget.checked;
-												setRadioPreference('libraryRadio', libraryRadio);
-											}}
-											aria-describedby="library-radio-help"
-										/>
-									</label>
-								</div>
-								{#if radioAccessMissing}
-									<div class="flex items-center justify-between gap-4 px-5 py-4">
-										<p class="text-on-surface-variant min-w-0 flex-1 text-xs leading-relaxed">
-											Maple needs permission to save the station list in your linked folders.
-										</p>
-										<Button variant="tonal" onclick={allowRadioAccess}>Allow</Button>
-									</div>
-								{/if}
-							{/if}
-						</div>
 						<ul class="divide-outline-variant/40 m-0 list-none divide-y p-0">
 							<li class="px-5 py-4">
 								<p class="text-on-surface text-sm font-semibold">Internal</p>
@@ -1688,6 +1632,76 @@
 									</div>
 								{/if}
 							</div>
+						</div>
+					</div>
+
+					<!-- Game radio -->
+					<div
+						class="bg-surface-container-low border-outline-variant/50 overflow-hidden rounded-3xl border"
+					>
+						<div class="border-outline-variant/40 border-b px-5 py-3.5">
+							<h3 class="text-on-surface-variant text-xs font-semibold tracking-wider uppercase">
+								Game radio
+							</h3>
+						</div>
+
+						<div class="divide-outline-variant/40 divide-y">
+							<div class="flex items-center justify-between gap-4 px-5 py-4">
+								<div class="min-w-0 flex-1">
+									<label
+										for="in-game-radio"
+										class="text-on-surface block cursor-pointer text-sm font-semibold"
+									>
+										In-game radio
+									</label>
+									<p
+										id="in-game-radio-help"
+										class="text-on-surface-variant mt-0.5 text-xs leading-relaxed"
+									>
+										Saves your radio stations into each linked folder for the Maple radio game mod.
+									</p>
+								</div>
+								<label class="shrink-0 cursor-pointer">
+									<Switch
+										id="in-game-radio"
+										bind:checked={inGameRadio}
+										aria-describedby="in-game-radio-help"
+									/>
+								</label>
+							</div>
+							{#if inGameRadio}
+								<div class="flex items-center justify-between gap-4 px-5 py-4">
+									<div class="min-w-0 flex-1">
+										<label
+											for="library-radio"
+											class="text-on-surface block cursor-pointer text-sm font-semibold"
+										>
+											Library station
+										</label>
+										<p
+											id="library-radio-help"
+											class="text-on-surface-variant mt-0.5 text-xs leading-relaxed"
+										>
+											A station that shuffles every song, first on the wheel.
+										</p>
+									</div>
+									<label class="shrink-0 cursor-pointer">
+										<Switch
+											id="library-radio"
+											bind:checked={libraryRadio}
+											aria-describedby="library-radio-help"
+										/>
+									</label>
+								</div>
+								{#if radioAccessMissing && initialInGameRadio}
+									<div class="flex items-center justify-between gap-4 px-5 py-4">
+										<p class="text-on-surface-variant min-w-0 flex-1 text-xs leading-relaxed">
+											Maple needs permission to save the station list in your linked folders.
+										</p>
+										<Button variant="tonal" onclick={allowRadioAccess}>Allow</Button>
+									</div>
+								{/if}
+							{/if}
 						</div>
 					</div>
 				</section>
