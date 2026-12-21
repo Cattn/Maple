@@ -229,13 +229,12 @@
 					/>
 				</div>
 				<div class="now-text">
-					<span class="now-eyebrow">
+					<p class="now-title with-eq" title={current.title}>
 						<span class={['eq', paused && 'paused']} aria-hidden="true">
 							<span></span><span></span><span></span>
 						</span>
-						{paused ? 'Paused' : 'Now playing'}
-					</span>
-					<p class="now-title" title={current.title}>{current.title}</p>
+						<span class="title-text">{current.title}</span>
+					</p>
 					<p class="now-artist" title={current.artist}>{current.artist}</p>
 				</div>
 			</div>
@@ -517,19 +516,6 @@
 		flex-direction: column;
 	}
 
-	.now-eyebrow {
-		display: flex;
-		align-items: center;
-		gap: 0.375rem;
-		margin-bottom: 0.125rem;
-		color: rgb(var(--m3-scheme-primary));
-		font-size: 0.6875rem;
-		line-height: 1rem;
-		font-weight: 600;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-	}
-
 	.eq {
 		display: inline-flex;
 		height: 0.625rem;
@@ -582,6 +568,26 @@
 		font-size: 0.9375rem;
 		line-height: 1.25rem;
 		font-weight: 600;
+	}
+
+
+	.now-title.with-eq {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+	}
+
+	.now-title .title-text {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.now-title .eq {
+		flex: none;
+		height: 0.75rem;
+		color: rgb(var(--m3-scheme-primary));
 	}
 
 	.now-artist {

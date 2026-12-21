@@ -7,6 +7,7 @@ import { loadSession } from './api/auth';
 import { SERVER } from './api/server';
 import { UserManager } from './api/UserManager';
 import { watchDevices } from './devices';
+import { watchConnect } from './connect';
 import { watchPlayback } from './playback';
 import { invalidateFriends, refreshFriends, refreshRequests } from './refreshFriends';
 import type { MapleSocket, Profile } from './types';
@@ -87,6 +88,7 @@ function listen(client: MapleSocket) {
 
 	watchPlayback(client);
 	watchDevices(client);
+	watchConnect(client);
 }
 
 // Not exported: callers change isLoggedIn or socketEnabled instead. A function imported from

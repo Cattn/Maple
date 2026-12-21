@@ -21,6 +21,7 @@ import { createFriendsRouter } from './user/friends.js';
 import { FriendshipManager } from './user/friendships.js';
 import { ProfileManager } from './user/profiles.js';
 import { PeerManager } from './iomanager/peers.js';
+import { ConnectManager } from './iomanager/connect.js';
 import { mountPeerServer } from './iomanager/peerServer.js';
 
 export function createMaple(
@@ -43,7 +44,8 @@ export function createMaple(
 	const friendships = new FriendshipManager(db, io);
 	const playback = new PlaybackManager(io, profiles, friendships, links);
 	const peers = new PeerManager(io, db, friendships, profiles);
-	const services = { db, io, auth, links, profiles, friendships, playback, peers };
+	const connect = new ConnectManager(io, db, peers);
+	const services = { db, io, auth, links, profiles, friendships, playback, peers, connect };
 	app.set('trust proxy', config.trustedProxies);
 	app.use((req, res, next) => {
 		res.set('Cache-Control', 'private, no-store');
