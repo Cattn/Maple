@@ -77,6 +77,7 @@ export type Playlist = {
 	image?: string | Blob;
 	createdAt?: number;
 	modifiedAt?: number;
+	radio?: boolean;
 };
 
 export type LyricLine = { text: string; time?: number };

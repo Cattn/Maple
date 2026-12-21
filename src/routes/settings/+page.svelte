@@ -41,6 +41,7 @@
 	import { OPFS } from '$lib/opfs';
 	import { IFS, type LinkedFolder } from '$lib/ifs';
 	import { createLibrary, refreshLinkedFolder, relinkFolder, unlinkFolder } from '$lib/library';
+	import { writeRadioFiles } from '$lib/radio';
 	import { albums, playlists, refreshLibrary, tracks } from '$lib/global.svelte';
 
 	type SectionId = 'account' | 'appearance' | 'library' | 'connections' | 'app';
@@ -122,6 +123,14 @@
 	// Preferences state
 	const preferencesSettings = new Settings('preferences');
 	let externalLyrics = $state<boolean>(UserSettings.preferences.addExternalLyrics);
+	let inGameRadio = $state<boolean>(UserSettings.preferences.inGameRadio);
+	let libraryRadio = $state<boolean>(UserSettings.preferences.libraryRadio);
+	function setRadioPreference(key: 'inGameRadio' | 'libraryRadio', value: boolean) {
+		UserSettings.preferences[key] = value;
+		preferencesSettings.set(key, value);
+		if (key === 'inGameRadio' && value) void writeRadioFiles(libraryRadio);
+		if (key === 'libraryRadio' && inGameRadio) void writeRadioFiles(value);
+	}
 	let initialExternalLyrics = $state<boolean>(UserSettings.preferences.addExternalLyrics);
 
 	const initialSocketValue =
@@ -1252,7 +1261,8 @@
 								Sources
 							</h3>
 						</div>
-						<ul class="divide-outline-variant/40 m-0 list-none divide-y p-0">
+		<div class="border-outline-variant/40 border-b px-5 py-4"><div class="flex items-center justify-between gap-4"><div><p class="text-on-surface text-sm font-semibold">In-game radio</p><p class="text-on-surface-variant text-xs">Write radio stations into linked music folders for the game mod.</p></div><Switch checked={inGameRadio} onchange={(event) => setRadioPreference('inGameRadio', event.currentTarget.checked)} /></div>{#if inGameRadio}<label class="text-on-surface-variant mt-3 flex items-center gap-2 text-xs"><input type="checkbox" checked={libraryRadio} onchange={(event) => setRadioPreference('libraryRadio', event.currentTarget.checked)} /> Include Library station</label>{/if}</div>
+		<ul class="divide-outline-variant/40 m-0 list-none divide-y p-0">
 							<li class="px-5 py-4">
 								<p class="text-on-surface text-sm font-semibold">Internal</p>
 								<p class="text-on-surface-variant mt-0.5 text-xs leading-relaxed">
