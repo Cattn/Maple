@@ -32,6 +32,11 @@
 	let queueOpen = $state(false);
 	let connectOpen = $state(false);
 	let expanded = $state(false);
+
+	$effect(() => {
+		document.documentElement.classList.toggle('mobile-player-open', expanded);
+		return () => document.documentElement.classList.remove('mobile-player-open');
+	});
 	let canDismiss = $state(false);
 	let sheetDragY = $state(0);
 	let sheetDragging = $state(false);
@@ -372,8 +377,7 @@
 				<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d={ICONS.devices} /></svg>
 				<span class="chip-label">{$isRemote ? $remoteDeviceName : 'Devices'}</span>
 			</button>
-			{#if showLyricsButton || !$isRemote}
-				<div class="extra-group">
+			<div class="extra-group">
 					{#if showLyricsButton}
 						<button
 							type="button"
@@ -386,20 +390,17 @@
 							<LyricsIcon />
 						</button>
 					{/if}
-					{#if !$isRemote}
-						<button
-							type="button"
-							use:press
-							class={['chip icon-chip focus-none', queueOpen && 'on']}
-							aria-label="Queue"
-							aria-pressed={queueOpen}
-							onclick={toggleQueue}
-						>
-							{@render icon(ICONS.queue)}
-						</button>
-					{/if}
+					<button
+						type="button"
+						use:press
+						class={['chip icon-chip focus-none', queueOpen && 'on']}
+						aria-label="Queue"
+						aria-pressed={queueOpen}
+						onclick={toggleQueue}
+					>
+						{@render icon(ICONS.queue)}
+					</button>
 				</div>
-			{/if}
 		</div>
 	</div>
 {:else}
