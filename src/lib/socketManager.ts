@@ -1,7 +1,7 @@
 import { browser } from '$app/environment';
 import { friends, isLoggedIn, pendingRequests, socket, socketEnabled } from '$lib/store';
 import { io } from 'socket.io-client';
-import { toast } from 'svelte-sonner';
+import { toast } from '$lib/toast';
 import { get } from 'svelte/store';
 import { loadSession } from './api/auth';
 import { SERVER } from './api/server';

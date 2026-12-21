@@ -1,5 +1,5 @@
 import { derived, writable, get, type Readable, type Writable } from 'svelte/store';
-import { toast } from 'svelte-sonner';
+import { toast } from '$lib/toast';
 import { v4 as uuidv4, validate as isUuid } from 'uuid';
 
 import type { DeviceType, OwnDevice, PeerClientEvents, TransferBatch } from '$shared/types/peer';

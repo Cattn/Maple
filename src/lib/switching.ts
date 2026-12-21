@@ -1,5 +1,5 @@
 import { get } from 'svelte/store';
-import { toast } from 'svelte-sonner';
+import { toast } from '$lib/toast';
 import type { ContinueResult, ContinueSnapshot } from '$shared/types/connect';
 import type { ConnectTrack } from '$shared/types/connect';
 import type { Song } from './types';
@@ -23,7 +23,6 @@ import { OPFS } from './opfs';
 import { localPlayer } from './player';
 import { activeSong, audioPlayer, p2pEnabled, switchMode, switchToasts } from './store';
 import UserSettings from './preferences/usersettings';
-import ConnectToast from './components/ConnectToast.svelte';
 import { Settings } from './preferences/fetch';
 
 type Place = string | null;
@@ -108,16 +107,14 @@ function notify(
 	title: string,
 	options: { description?: string; actions?: Action[]; duration?: number; onClose?: () => void } = {}
 ) {
-	const id = `connect-switch-${++toastCount}`;
-	toast.custom(ConnectToast, {
-		id,
-		unstyled: true,
+	return toast(title, {
+		id: `connect-switch-${++toastCount}`,
 		duration: options.duration ?? 6_000,
-		componentProps: { id, title, description: options.description, actions: options.actions ?? [] },
+		description: options.description,
+		actions: options.actions ?? [],
 		onDismiss: options.onClose,
 		onAutoClose: options.onClose
 	});
-	return id;
 }
 
 const dontShowAgain: Action = {

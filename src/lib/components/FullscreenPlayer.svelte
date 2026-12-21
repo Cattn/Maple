@@ -551,7 +551,7 @@
 	}
 
 	:global(html.fullscreen-player-open body > .track-menu),
-	:global(html.fullscreen-player-open [data-sonner-toaster]) {
+	:global(html.fullscreen-player-open [data-snackbars]) {
 		visibility: visible;
 	}
 

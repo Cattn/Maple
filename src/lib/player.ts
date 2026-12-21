@@ -5,7 +5,7 @@ import { get } from 'svelte/store';
 import { OPFS } from '$lib/opfs';
 import { isGeneratedArtwork } from '$lib/artwork';
 import { openTrackFile } from '$lib/library';
-import { toast } from 'svelte-sonner';
+import { toast } from '$lib/toast';
 import type { Song } from '$lib/types';
 import {
 	activeSong,

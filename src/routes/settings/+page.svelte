@@ -8,7 +8,7 @@
 	import { get } from 'svelte/store';
 	import { fly, slide } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '$lib/toast';
 	import {
 		isLoggedIn,
 		SavedUser,

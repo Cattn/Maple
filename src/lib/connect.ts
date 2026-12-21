@@ -1,6 +1,6 @@
 import { browser } from '$app/environment';
 import { derived, get, readable, writable } from 'svelte/store';
-import { toast } from 'svelte-sonner';
+import { toast } from '$lib/toast';
 import type {
 	ArtworkRef,
 	ConnectCollection,

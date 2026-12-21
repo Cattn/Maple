@@ -1,7 +1,7 @@
 import { OPFS } from './opfs';
 import type { Song, Playlist, Artist, Album } from './types';
 import { browser } from '$app/environment';
-import { toast } from 'svelte-sonner';
+import { toast } from '$lib/toast';
 import { recentlyPlayedManager } from './store';
 import { reportTrackCount } from './devices';
 
