@@ -51,6 +51,8 @@ function sameFile(expected: TransferFile | undefined, offered: TransferFile): bo
 
 export class PeerManager {
 	private accounts = new Map<string, Map<string, ConnectedDevice>>();
+	private socketDevices = new Map<string, string>();
+	private deviceListeners: ((accountId: string, deviceId: string, device: OwnDevice | undefined) => void)[] = [];
 	private offers = new Map<string, PendingOffer>();
 	private approvedBatches = new Map<string, ApprovedBatch>();
 
@@ -60,6 +62,24 @@ export class PeerManager {
 		private friendships: FriendshipManager,
 		private profiles: ProfileManager
 	) {}
+
+	onDeviceChange(listener: (accountId: string, deviceId: string, device: OwnDevice | undefined) => void): void {
+		this.deviceListeners.push(listener);
+	}
+
+	device(accountId: string, deviceId: string): { device: OwnDevice; socketId: string | undefined } | undefined {
+		const entry = this.accounts.get(accountId)?.get(deviceId);
+		return entry && { device: entry.device, socketId: newestSocket(entry) };
+	}
+
+	deviceOf(client: MapleSocket): OwnDevice | undefined {
+		const deviceId = this.socketDevices.get(client.id);
+		return deviceId === undefined ? undefined : this.accounts.get(client.data.user.id)?.get(deviceId)?.device;
+	}
+
+	private changed(accountId: string, deviceId: string, device: OwnDevice | undefined): void {
+		for (const listener of this.deviceListeners) listener(accountId, deviceId, device);
+	}
 
 	private onlineFriends(id: string): string[] {
 		return this.friendships.friendIds(id).filter((friendId) => this.accounts.has(friendId));
@@ -189,6 +209,8 @@ export class PeerManager {
 
 			entry.socketIds.add(client.id);
 			registeredDeviceId = id;
+			this.socketDevices.set(client.id, id);
+			this.changed(user.id, id, entry.device);
 			publish();
 			if (cameOnline) this.publishPresence(user.id);
 		});
@@ -651,6 +673,8 @@ export class PeerManager {
 				}
 			}
 
+			this.socketDevices.delete(client.id);
+
 			if (registeredDeviceId === undefined) {
 				return;
 			}
@@ -669,6 +693,7 @@ export class PeerManager {
 			}
 
 			accountDevices.delete(registeredDeviceId);
+			this.changed(user.id, registeredDeviceId, undefined);
 
 			if (accountDevices.size === 0) {
 				this.accounts.delete(user.id);

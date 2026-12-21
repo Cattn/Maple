@@ -2,18 +2,21 @@
 	import LyricsIcon from './LyricsIcon.svelte';
 	import QueuePanel from './QueuePanel.svelte';
 	import LyricsPanel from './LyricsPanel.svelte';
+	import ConnectPanel from './ConnectPanel.svelte';
 	import Artwork from './Artwork.svelte';
 	import WaveSeek from './WaveSeek.svelte';
 	import { hasLyrics } from '$lib/lyrics';
+	import { queueState } from '$lib/store';
 	import {
-		activeSong,
-		audioPlayer,
-		curTime,
-		currentDuration,
-		loopMode,
-		queueState,
-		shuffleEnabled
-	} from '$lib/store';
+		isRemote,
+		remoteDeviceName,
+		viewDuration as currentDuration,
+		viewLoop as loopMode,
+		viewPlaying,
+		viewShuffle as shuffleEnabled,
+		viewSong as activeSong,
+		viewTime as curTime
+	} from '$lib/nowPlaying';
 	import { next, previous, togglePlay, seekTo, toggleShuffle, toggleLoop } from '$lib/player';
 	import { PLAYER_ICONS as ICONS, describeQueueSource, formatTime, press } from '$lib/playerUi';
 	import { page } from '$app/state';
@@ -27,6 +30,7 @@
 
 	let lyricsOpen = $state(false);
 	let queueOpen = $state(false);
+	let connectOpen = $state(false);
 	let expanded = $state(false);
 	let canDismiss = $state(false);
 	let sheetDragY = $state(0);
@@ -42,13 +46,17 @@
 
 	const progress = $derived($curTime ?? 0);
 	const duration = $derived($currentDuration ?? 0);
-	const paused = $derived(!$audioPlayer.playing);
+	const paused = $derived(!$viewPlaying);
 	const fraction = $derived(
 		duration > 0 && Number.isFinite(duration) ? Math.min(1, Math.max(0, progress / duration)) : 0
 	);
-	const showLyricsButton = $derived(hasLyrics($activeSong));
-	const stackOpen = $derived(queueOpen || (lyricsOpen && showLyricsButton));
-	const playingFrom = $derived(describeQueueSource($queueState.source, $activeSong));
+	const showLyricsButton = $derived(!$isRemote && hasLyrics($activeSong));
+	const stackOpen = $derived(queueOpen || connectOpen || (lyricsOpen && showLyricsButton));
+	const playingFrom = $derived(
+		$isRemote
+			? { eyebrow: 'Playing on', name: $remoteDeviceName }
+			: describeQueueSource($queueState.source, $activeSong)
+	);
 
 	let lastPathname = page.url.pathname;
 
@@ -58,6 +66,7 @@
 		lastPathname = path;
 		queueOpen = false;
 		lyricsOpen = false;
+		connectOpen = false;
 		expanded = false;
 		canDismiss = false;
 		sheetDragY = 0;
@@ -112,12 +121,14 @@
 	function expand() {
 		queueOpen = false;
 		lyricsOpen = false;
+		connectOpen = false;
 		canDismiss = false;
 		expanded = true;
 	}
 
 	function toggleLyrics() {
 		queueOpen = false;
+		connectOpen = false;
 		stackDragY = 0;
 		stackDragging = false;
 		lyricsOpen = !lyricsOpen;
@@ -125,15 +136,25 @@
 
 	function toggleQueue() {
 		lyricsOpen = false;
+		connectOpen = false;
 		stackDragY = 0;
 		stackDragging = false;
 		queueOpen = !queueOpen;
+	}
+
+	function toggleConnect() {
+		lyricsOpen = false;
+		queueOpen = false;
+		stackDragY = 0;
+		stackDragging = false;
+		connectOpen = !connectOpen;
 	}
 
 	function closeStack() {
 		stackDragStartY = null;
 		queueOpen = false;
 		lyricsOpen = false;
+		connectOpen = false;
 	}
 
 	function handleStackDragDown(event: PointerEvent) {
@@ -341,28 +362,44 @@
 		</div>
 
 		<div class="extras">
-			{#if showLyricsButton}
-				<button
-					type="button"
-					use:press
-					class={['chip focus-none', lyricsOpen && 'on']}
-					aria-pressed={lyricsOpen}
-					onclick={toggleLyrics}
-				>
-					<LyricsIcon />
-					Lyrics
-				</button>
-			{/if}
 			<button
 				type="button"
 				use:press
-				class={['chip focus-none', queueOpen && 'on']}
-				aria-pressed={queueOpen}
-				onclick={toggleQueue}
+				class={['chip device-chip focus-none', (connectOpen || $isRemote) && 'on']}
+				aria-pressed={connectOpen}
+				onclick={toggleConnect}
 			>
-				{@render icon(ICONS.queue)}
-				Queue
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d={ICONS.devices} /></svg>
+				<span class="chip-label">{$isRemote ? $remoteDeviceName : 'Devices'}</span>
 			</button>
+			{#if showLyricsButton || !$isRemote}
+				<div class="extra-group">
+					{#if showLyricsButton}
+						<button
+							type="button"
+							use:press
+							class={['chip icon-chip focus-none', lyricsOpen && 'on']}
+							aria-label="Lyrics"
+							aria-pressed={lyricsOpen}
+							onclick={toggleLyrics}
+						>
+							<LyricsIcon />
+						</button>
+					{/if}
+					{#if !$isRemote}
+						<button
+							type="button"
+							use:press
+							class={['chip icon-chip focus-none', queueOpen && 'on']}
+							aria-label="Queue"
+							aria-pressed={queueOpen}
+							onclick={toggleQueue}
+						>
+							{@render icon(ICONS.queue)}
+						</button>
+					{/if}
+				</div>
+			{/if}
 		</div>
 	</div>
 {:else}
@@ -387,7 +424,14 @@
 			/>
 			<span class="mini-text">
 				<span class="mini-title">{$activeSong.title || 'Song Name'}</span>
-				<span class="mini-artist">{$activeSong.artist || 'Artist Name'}</span>
+				{#if $isRemote}
+					<span class="mini-artist on-device">
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d={ICONS.volumeUp} /></svg>
+						{$remoteDeviceName}
+					</span>
+				{:else}
+					<span class="mini-artist">{$activeSong.artist || 'Artist Name'}</span>
+				{/if}
 			</span>
 		</button>
 		<div class="mini-actions" role="presentation" onpointerdown={(e) => e.stopPropagation()}>
@@ -426,7 +470,7 @@
 	<button
 		type="button"
 		class="scrim stack-scrim focus-none"
-		aria-label={queueOpen ? 'Close queue' : 'Close lyrics'}
+		aria-label={queueOpen ? 'Close queue' : connectOpen ? 'Close Connect' : 'Close lyrics'}
 		tabindex="-1"
 		style:opacity={stackDragY > 0 ? Math.max(0, 1 - stackDragY / 300) : undefined}
 		transition:fade={{ duration: 300 }}
@@ -439,7 +483,7 @@
 		out:fly={{ y: '100%', duration: 250, easing: easeEmphasizedAccel, opacity: 1 }}
 		role="dialog"
 		aria-modal="true"
-		aria-label={queueOpen ? 'Queue' : 'Lyrics'}
+		aria-label={queueOpen ? 'Queue' : connectOpen ? 'Connect' : 'Lyrics'}
 		tabindex="-1"
 		onpointerdown={handleStackDragDown}
 		onpointermove={handleStackDragMove}
@@ -448,6 +492,8 @@
 	>
 		{#if queueOpen}
 			<QueuePanel mobile onClose={closeStack} />
+		{:else if connectOpen}
+			<ConnectPanel mobile onClose={closeStack} />
 		{:else}
 			<LyricsPanel mobile onClose={closeStack} />
 		{/if}
@@ -992,8 +1038,39 @@
 	.extras {
 		display: flex;
 		flex: none;
-		justify-content: center;
-		gap: 0.5rem;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+	}
+
+	.extras .device-chip {
+		min-width: 0;
+		max-width: 14rem;
+		flex: 0 1 auto;
+		padding: 0 1.125rem 0 0.875rem;
+	}
+
+	.extra-group {
+		display: flex;
+		flex: none;
+		gap: 0.25rem;
+	}
+
+	.extras .icon-chip {
+		width: 3.5rem;
+		flex: none;
+	}
+
+	.extra-group .icon-chip:first-child:not(:last-child) {
+		border-radius: 1.5rem 0.5rem 0.5rem 1.5rem;
+	}
+
+	.extra-group .icon-chip:last-child:not(:first-child) {
+		border-radius: 0.5rem 1.5rem 1.5rem 0.5rem;
+	}
+
+	.extra-group .icon-chip.on {
+		border-radius: 0.875rem;
 	}
 
 	.chip {
@@ -1018,6 +1095,27 @@
 	.chip :global(svg) {
 		width: 1.25rem;
 		height: 1.25rem;
+	}
+
+	.chip-label {
+		max-width: 9rem;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.mini-artist.on-device {
+		display: flex;
+		align-items: center;
+		gap: 0.25rem;
+		color: rgb(var(--m3-scheme-primary));
+		font-weight: 600;
+	}
+
+	.mini-artist.on-device svg {
+		width: 0.875rem;
+		height: 0.875rem;
+		flex: none;
 	}
 
 	.chip.on {

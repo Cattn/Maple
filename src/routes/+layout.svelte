@@ -26,13 +26,15 @@
 	import TransferDialog from '$lib/components/TransferDialog.svelte';
 	import LyricsPanel from '$lib/components/LyricsPanel.svelte';
 	import QueuePanel from '$lib/components/QueuePanel.svelte';
+	import ConnectPanel from '$lib/components/ConnectPanel.svelte';
 	import { hasLyrics } from '$lib/lyrics';
 
 	let { children, data } = $props();
 	let lyricsOpen = $state(false);
 	let queueOpen = $state(false);
+	let connectOpen = $state(false);
 	const showLyrics = $derived(lyricsOpen && hasLyrics($activeSong));
-	const showSidePanel = $derived(queueOpen || showLyrics);
+	const showSidePanel = $derived(queueOpen || showLyrics || connectOpen);
 	const immersiveMobile = $derived($page.url.pathname === '/wrapped');
 	const desktopLayout = new MediaQuery('min-width: 768px');
 	const mobileToastOffset = $derived({ bottom: immersiveMobile ? '1rem' : '10.25rem' });
@@ -195,7 +197,7 @@
 		class={[
 			'h-full min-h-0 min-w-0',
 			showSidePanel && 'md:overflow-clip md:rounded-3xl',
-			queueOpen && showLyrics && 'md:hidden'
+			(queueOpen || connectOpen) && showLyrics && 'md:hidden'
 		]}
 	>
 		<div
@@ -213,14 +215,16 @@
 		{#if showLyrics}
 			<LyricsPanel onClose={() => (lyricsOpen = false)} />
 		{/if}
-		{#if queueOpen}
+		{#if connectOpen}
+			<ConnectPanel onClose={() => (connectOpen = false)} />
+		{:else if queueOpen}
 			<QueuePanel onClose={() => (queueOpen = false)} />
 		{/if}
 	</div>
 </div>
 
 <div class="hidden md:block">
-	<BottomBar bind:lyricsOpen bind:queueOpen />
+	<BottomBar bind:lyricsOpen bind:queueOpen bind:connectOpen />
 </div>
 
 <div class={[immersiveMobile ? 'hidden' : 'block', 'md:hidden']}>

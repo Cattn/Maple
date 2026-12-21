@@ -17,7 +17,8 @@
 		appUpdateReady,
 		title,
 		socketEnabled,
-		p2pEnabled
+		p2pEnabled,
+		connectEnabled
 	} from '$lib/store';
 	import {
 		themeSettings,
@@ -137,6 +138,10 @@
 		preferencesSettings.get('p2p') !== null ? preferencesSettings.get('p2p') : true;
 	let p2pTransfersEnabled = $state<boolean>(initialP2pValue);
 	let initialP2pTransfersEnabled = $state<boolean>(initialP2pValue);
+
+	const initialRemoteValue = preferencesSettings.get('connect') === true;
+	let remoteControlEnabled = $state<boolean>(initialRemoteValue);
+	let initialRemoteControlEnabled = $state<boolean>(initialRemoteValue);
 
 	const initialLoggingValue =
 		preferencesSettings.get('showLogging') !== null
@@ -366,6 +371,7 @@
 			? Number(socketCommunicationEnabled !== initialSocketCommunicationEnabled)
 			: 0) +
 			Number(p2pTransfersEnabled !== initialP2pTransfersEnabled) +
+			Number(remoteControlEnabled !== initialRemoteControlEnabled) +
 			Number(loggingEnabled !== initialLoggingEnabled) +
 			Number(developerModeEnabled !== initialDeveloperModeEnabled)
 	);
@@ -402,6 +408,7 @@
 		webhookUrl = initialWebhookUrl;
 		discordRpcEnabled = initialDiscordRpcEnabled;
 		p2pTransfersEnabled = initialP2pTransfersEnabled;
+		remoteControlEnabled = initialRemoteControlEnabled;
 		externalLyrics = initialExternalLyrics;
 		socketCommunicationEnabled = initialSocketCommunicationEnabled;
 		jellyfinModeEnabled = initialJellyfinModeEnabled;
@@ -495,6 +502,12 @@
 				p2pEnabled.set(p2pTransfersEnabled);
 				if (!p2pTransfersEnabled) clearTransferHistory();
 				initialP2pTransfersEnabled = p2pTransfersEnabled;
+			}
+			if (remoteControlEnabled !== initialRemoteControlEnabled) {
+				preferencesSettings.set('connect', remoteControlEnabled);
+				UserSettings.preferences.connect = remoteControlEnabled;
+				connectEnabled.set(remoteControlEnabled);
+				initialRemoteControlEnabled = remoteControlEnabled;
 			}
 
 			if (loggingEnabled !== initialLoggingEnabled) {
@@ -1641,6 +1654,32 @@
 										id="p2p-transfers"
 										bind:checked={p2pTransfersEnabled}
 										aria-describedby="p2p-transfers-help"
+									/>
+								</label>
+							</div>
+
+							<div class="flex items-center justify-between gap-4 px-5 py-4">
+								<div class="min-w-0 flex-1">
+									<label
+										for="remote-control"
+										class="text-on-surface block cursor-pointer text-sm font-semibold"
+									>
+										Remote control
+									</label>
+									<p
+										id="remote-control-help"
+										class="text-on-surface-variant mt-0.5 text-xs leading-relaxed"
+									>
+										Let your other signed-in devices see what's playing here and control it with
+										Connect. They can browse your playlists and albums, but no music leaves this
+										device.{$isLoggedIn && !socketCommunicationEnabled ? ' Needs live updates.' : ''}
+									</p>
+								</div>
+								<label class="shrink-0 cursor-pointer">
+									<Switch
+										id="remote-control"
+										bind:checked={remoteControlEnabled}
+										aria-describedby="remote-control-help"
 									/>
 								</label>
 							</div>

@@ -2,16 +2,17 @@ import type { Server, Socket } from 'socket.io';
 import type { SessionUser } from './auth.js';
 import type { Listening, PlaybackReply, RpcUpdate } from './playback.js';
 import type { PeerClientEvents, PeerServerEvents } from './peer.js';
+import type { ConnectClientEvents, ConnectServerEvents } from './connect.js';
 
 type Reply = (result: PlaybackReply) => void;
 
-export interface ClientEvents extends PeerClientEvents {
+export interface ClientEvents extends PeerClientEvents, ConnectClientEvents {
 	playbackStart: (data: unknown, reply?: Reply) => void;
 	playbackUpdate: (data: unknown, reply?: Reply) => void;
 	playbackStop: (data: unknown, reply?: Reply) => void;
 }
 
-export interface ServerEvents extends PeerServerEvents {
+export interface ServerEvents extends PeerServerEvents, ConnectServerEvents {
 	friendRequest: (data: { id: string }) => void;
 	friendRemoved: (data: { id: string }) => void;
 	listening: (data: { id: string; listening: Listening | null }) => void;
