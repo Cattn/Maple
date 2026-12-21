@@ -7,6 +7,10 @@
 	import { cubicOut } from 'svelte/easing';
 	import Artwork from './Artwork.svelte';
 	import TrackMenu from './TrackMenu.svelte';
+	import RemoteArtwork from './RemoteArtwork.svelte';
+	import { remote, sendCommand } from '$lib/connect';
+	import type { ConnectTrack } from '$shared/types/connect';
+	import type { Song } from '$lib/types';
 
 	let {
 		onClose,
@@ -27,14 +31,43 @@
 			'M16 20q-1.25 0-2.125-.875T13 17t.875-2.125T16 14q.275 0 .525.038T17 14.2V7q0-.425.288-.712T18 6h3q.425 0 .713.288T22 7t-.288.713T21 8h-2v9q0 1.25-.875 2.125T16 20M4 16q-.425 0-.712-.288T3 15t.288-.712T4 14h6q.425 0 .713.288T11 15t-.288.713T10 16zm0-4q-.425 0-.712-.288T3 11t.288-.712T4 10h10q.425 0 .713.288T15 11t-.288.713T14 12zm0-4q-.425 0-.712-.288T3 7t.288-.712T4 6h10q.425 0 .713.288T15 7t-.288.713T14 8z'
 	};
 
-	const items = $derived($queueState.items);
-	const currentIndex = $derived($queueState.currentIndex);
+	type QueueItem = Song & { remoteId?: string };
+
+	const remoteDevice = $derived($remote?.device ?? null);
+	const remoteState = $derived($remote?.timed?.state ?? null);
+	const asItem = (track: ConnectTrack, i: number): QueueItem =>
+		({
+			id: `${track.id}#${i}`,
+			remoteId: track.id,
+			title: track.title,
+			artist: track.artist,
+			album: track.album,
+			duration: track.duration,
+			image: track.artwork
+		}) as QueueItem;
+	const items = $derived<QueueItem[]>(
+		remoteDevice
+			? remoteState?.track
+				? [asItem(remoteState.track, 0), ...remoteState.queue.map((track, i) => asItem(track, i + 1))]
+				: []
+			: $queueState.items
+	);
+	const currentIndex = $derived(remoteDevice ? (remoteState?.track ? 0 : -1) : $queueState.currentIndex);
 	const current = $derived(currentIndex >= 0 ? items[currentIndex] : undefined);
 	const upcomingStart = $derived(currentIndex + 1);
 	const upcoming = $derived(items.slice(upcomingStart));
 	const upcomingSeconds = $derived(upcoming.reduce((sum, song) => sum + (song.duration || 0), 0));
-	const source = $derived(describeQueueSource($queueState.source, current ?? $activeSong));
-	const paused = $derived(!$audioPlayer.playing);
+	const source = $derived(
+		remoteDevice
+			? { eyebrow: 'Playing from', name: remoteDevice.name }
+			: describeQueueSource($queueState.source, current ?? $activeSong)
+	);
+	const paused = $derived(remoteDevice ? !remoteState?.playing : !$audioPlayer.playing);
+
+	function playAt(index: number) {
+		if (remoteDevice) void sendCommand({ type: 'playIndex', index: index - 1 });
+		else void playQueueIndex(index);
+	}
 
 	let dragIndex = $state<number | null>(null);
 	let dropAt = $state<number | null>(null);
@@ -254,7 +287,11 @@
 
 		<div class="scroll" bind:this={scroller}>
 			{#if upcoming.length === 0}
-				<p class="nothing">Nothing else queued. Playback stops after this track.</p>
+				<p class="nothing">
+					{remoteDevice && remoteState?.loop !== 'off'
+						? 'Nothing else queued.'
+						: 'Nothing else queued. Playback stops after this track.'}
+				</p>
 			{:else}
 				<ul
 					class="list"
@@ -278,35 +315,49 @@
 								class={['item', menu?.id === item.id && 'menu-open']}
 								role="button"
 								tabindex="0"
-								draggable={!mobile}
+								draggable={!mobile && !remoteDevice}
 								aria-label="Play {item.title} by {item.artist}"
-								onclick={() => playQueueIndex(index)}
+								onclick={() => playAt(index)}
 								onkeydown={(e) => {
 									if (e.target !== e.currentTarget) return;
 									if (e.key === 'Enter' || e.key === ' ') {
 										e.preventDefault();
-										playQueueIndex(index);
+										playAt(index);
 									}
 								}}
-								oncontextmenu={(e) => openMenu(e, item.id)}
+								oncontextmenu={(e) => (remoteDevice ? undefined : openMenu(e, item.id))}
 								ondragstart={(e) => onDragStart(e, index)}
 								ondragover={(e) => onDragOver(e, index)}
 								ondragend={onDragEnd}
 							>
 								<div class="thumb">
-									<Artwork
-										path={item.image}
-										label={item.album || item.title}
-										alt=""
-										class="thumb-img"
-									/>
+									{#if remoteDevice && item.remoteId}
+										<RemoteArtwork
+											deviceId={remoteDevice.id}
+											kind="track"
+											id={item.remoteId}
+											label={item.album || item.title}
+											class="thumb-img"
+										/>
+									{:else}
+										<Artwork
+											path={item.image}
+											label={item.album || item.title}
+											alt=""
+											class="thumb-img"
+										/>
+									{/if}
 									<span class="thumb-play" aria-hidden="true">{@render icon(ICONS.play)}</span>
 								</div>
 								<div class="text">
 									<p class="name" title={item.title}>{item.title}</p>
 									<p class="sub" title={item.artist}>{item.artist}</p>
 								</div>
-								{#if mobile}
+								{#if remoteDevice}
+									<div class="trail">
+										<span class="dur">{formatTime(item.duration)}</span>
+									</div>
+								{:else if mobile}
 									<div class="touch-trail">
 										<button
 											type="button"

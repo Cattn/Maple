@@ -60,7 +60,10 @@
 			type="button"
 			class="on-device focus-none"
 			transition:fly={{ y: 12, duration: 320, easing: easeEmphasizedDecel }}
-			onclick={() => (connectOpen = true)}
+			onclick={() => {
+				connectOpen = true;
+				queueOpen = false;
+			}}
 		>
 			{@render icon(ICONS.volumeUp)}
 			<span>Playing on <strong>{$remoteDeviceName}</strong></span>
@@ -165,22 +168,20 @@
 		>
 			{@render deviceGlyph()}
 		</button>
-		{#if !$isRemote}
-			<button
-				type="button"
-				use:press
-				class={['toggle focus-none', queueOpen && 'on']}
-				aria-label="Queue"
-				aria-pressed={queueOpen}
-				title="Queue"
-				onclick={() => {
-					queueOpen = !queueOpen;
-					if (queueOpen) connectOpen = false;
-				}}
-			>
-				{@render icon(ICONS.queue)}
-			</button>
-		{/if}
+		<button
+			type="button"
+			use:press
+			class={['toggle focus-none', queueOpen && 'on']}
+			aria-label="Queue"
+			aria-pressed={queueOpen}
+			title="Queue"
+			onclick={() => {
+				queueOpen = !queueOpen;
+				if (queueOpen) connectOpen = false;
+			}}
+		>
+			{@render icon(ICONS.queue)}
+		</button>
 		{#if !$isRemote && hasLyrics($activeSong)}
 			<button
 				type="button"

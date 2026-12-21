@@ -70,7 +70,7 @@
 <style>
 	.snackbar {
 		display: flex;
-		width: min(26rem, calc(100vw - 2rem));
+		width: 100%;
 		flex-direction: column;
 		gap: 0.25rem;
 		padding: 0.875rem 0.5rem 0.5rem 1rem;
@@ -206,5 +206,16 @@
 	.close svg {
 		width: 1.125rem;
 		height: 1.125rem;
+	}
+
+	@media (max-width: 767px) {
+		.snackbar {
+			padding: 0.625rem 0.375rem 0.375rem 1rem;
+			border-radius: 0.875rem;
+		}
+
+		.snackbar.compact {
+			padding-block: 0.625rem;
+		}
 	}
 </style>

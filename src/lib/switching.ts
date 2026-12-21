@@ -433,8 +433,7 @@ function askMissing(from: Place, to: Place, snapshot: ContinueSnapshot) {
 			...(sendable
 				? [{ label: 'Send it', onClick: () => settle(() => void sendAndContinue(from, to, snapshot)) }]
 				: [])
-		],
-		onClose: () => settle(() => controlOnly(from, to))
+		]
 	});
 }
 
