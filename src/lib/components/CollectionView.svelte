@@ -1,16 +1,16 @@
 <script lang="ts">
-	import { onMount, tick, untrack } from 'svelte';
+	import { onMount, tick, untrack, type Snippet } from 'svelte';
 	import { MediaQuery, SvelteSet } from 'svelte/reactivity';
 	import { cubicOut } from 'svelte/easing';
 	import { fly } from 'svelte/transition';
 	import { easeEmphasizedDecel } from 'm3-svelte';
-	import type { Playlist, Song } from '$lib/types';
+	import type { CollectionItem } from '$lib/collections';
+	import type { Song } from '$lib/types';
 	import { tracks } from '$lib/global.svelte';
 	import { queueState, shuffleEnabled, sortCache } from '$lib/store';
 	import { isRemote, viewPlaying, viewSong } from '$lib/nowPlaying';
 	import { startPlayback, togglePlay } from '$lib/player';
 	import { addToQueue } from '$lib/queue';
-	import { sendPlaylist } from '$lib/devices';
 	import { toast } from '$lib/toast';
 	import { DEFAULT_PLAYLIST_NAME } from '$lib/collections';
 	import { sortItems } from '$lib/sort';
@@ -23,29 +23,44 @@
 	import SortControls from './SortControls.svelte';
 	import TrackMenu from './TrackMenu.svelte';
 
-	type Item = Song & { playlistIndex: number };
-	type SortKey = 'playlistIndex' | 'title' | 'artist' | 'album' | 'year' | 'duration';
+	type SortKey = 'position' | 'title' | 'artist' | 'album' | 'year' | 'duration';
 
 	let {
-		playlist = null,
+		kind = 'playlist',
+		collection = null,
 		loaded,
 		items = [],
+		subtitle,
+		details = [],
 		creating = false,
 		picked = new SvelteSet(),
 		onSave,
 		onCancel,
+		onSend,
 		onDelete,
+		onTrackDelete,
 		onAdd,
 		onRemove,
 		onMove
 	}: {
-		playlist?: Playlist | null;
+		kind?: 'playlist' | 'album';
+		collection?: {
+			id: string;
+			name: string;
+			description?: string;
+			image?: string | Blob;
+			tracks?: string[];
+		} | null;
 		loaded: boolean;
-		items?: Item[];
+		items?: CollectionItem[];
+		subtitle?: Snippet;
+		details?: string[];
 		creating?: boolean;
 		picked?: SvelteSet<string>;
-		onSave: (name: string, description: string, image: Blob | null) => Promise<void>;
+		onSave?: (name: string, description: string, image: Blob | null) => Promise<void>;
 		onCancel?: () => void;
+		onSend?: () => void;
+		onTrackDelete?: () => void;
 		onDelete?: () => Promise<void>;
 		onAdd?: (ids: string[]) => Promise<void>;
 		onRemove?: (index: number) => Promise<void>;
@@ -65,19 +80,28 @@
 			'M5 21q-.825 0-1.412-.587T3 19V5q0-.825.588-1.412T5 3h8v2H5v14h14v-8h2v8q0 .825-.587 1.413T19 21zm1-4h12l-3.75-5l-3 4L9 13zm11-8V7h-2V5h2V3h2v2h2v2h-2v2z'
 	};
 
-	const SORTS: { id: SortKey; name: string }[] = [
-		{ id: 'playlistIndex', name: 'Playlist order' },
-		{ id: 'title', name: 'Title' },
-		{ id: 'artist', name: 'Artist' },
-		{ id: 'album', name: 'Album' },
-		{ id: 'year', name: 'Year' },
-		{ id: 'duration', name: 'Duration' }
-	];
-	const SORT_CACHE = 'playlist-tracks';
+	const SORTS: Record<typeof kind, { id: SortKey; name: string }[]> = {
+		playlist: [
+			{ id: 'position', name: 'Playlist order' },
+			{ id: 'title', name: 'Title' },
+			{ id: 'artist', name: 'Artist' },
+			{ id: 'album', name: 'Album' },
+			{ id: 'year', name: 'Year' },
+			{ id: 'duration', name: 'Duration' }
+		],
+		album: [
+			{ id: 'position', name: 'Album order' },
+			{ id: 'title', name: 'Title' },
+			{ id: 'duration', name: 'Duration' }
+		]
+	};
+	const SORT_CACHE = untrack(() => `${kind}-tracks`);
+	const isAlbum = $derived(kind === 'album');
+	const kindName = $derived(isAlbum ? 'Album' : 'Playlist');
 
 	const touch = new MediaQuery('(max-width: 767.98px), (pointer: coarse)');
 
-	let sortKey = $state<string>(sortCache[SORT_CACHE]?.sortKey ?? 'playlistIndex');
+	let sortKey = $state<string>(sortCache[SORT_CACHE]?.sortKey ?? 'position');
 	let descending = $state(sortCache[SORT_CACHE]?.descending ?? false);
 	let editing = $state(untrack(() => creating));
 	let query = $state('');
@@ -90,8 +114,9 @@
 	const needle = $derived(query.trim().toLowerCase());
 	const shown = $derived(needle ? sorted.filter((song) => matches(song, needle)) : sorted);
 	const canReorder = $derived(
-		sortKey === 'playlistIndex' && !descending && !needle && (editing || !touch.current)
+		!!onMove && sortKey === 'position' && !descending && !needle && (editing || !touch.current)
 	);
+	const showDiscs = $derived(sortKey === 'position' && items.some((song) => song.disc));
 	const totalSeconds = $derived(items.reduce((sum, song) => sum + (song.duration || 0), 0));
 
 	$effect(() => {
@@ -101,18 +126,18 @@
 	const plural = (count: number) => `${count.toLocaleString()} ${count === 1 ? 'track' : 'tracks'}`;
 
 	const isSource = $derived(
-		!!playlist &&
+		!!collection &&
 			!$isRemote &&
-			$queueState.source.type === 'playlist' &&
-			$queueState.source.id === playlist.id
+			$queueState.source.type === kind &&
+			$queueState.source.id === collection.id
 	);
 	const playing = $derived(isSource && $viewPlaying);
 
 	function playFrom(list: Song[], start: Song) {
 		void startPlayback([...list], start, {
-			type: 'playlist',
-			id: playlist?.id,
-			label: playlist?.name ?? 'Playlist'
+			type: kind,
+			id: collection?.id,
+			label: collection?.name ?? kindName
 		});
 	}
 
@@ -133,7 +158,7 @@
 	}
 
 	async function queueAll() {
-		await addToQueue(sorted, playlist?.name ?? 'Playlist');
+		await addToQueue(sorted, collection?.name ?? kindName);
 		toast.success(`Added ${plural(sorted.length)} to the queue`);
 	}
 
@@ -145,9 +170,9 @@
 	let nameField = $state<HTMLTextAreaElement>();
 
 	async function startEditing() {
-		if (!playlist) return;
-		draftName = playlist.name;
-		draftDescription = playlist.description;
+		if (!collection) return;
+		draftName = collection.name;
+		draftDescription = collection.description ?? '';
 		draftImage = null;
 		expanded = false;
 		editing = true;
@@ -159,7 +184,7 @@
 		if (saving) return;
 		saving = true;
 		try {
-			await onSave(draftName, draftDescription, draftImage);
+			await onSave?.(draftName, draftDescription, draftImage);
 			if (!creating) editing = false;
 		} catch (error) {
 			console.error('Unable to save playlist:', error);
@@ -195,7 +220,7 @@
 	let addField = $state<SearchField>();
 	const candidates = $derived.by(() => {
 		if (!adding) return [];
-		const existing = new Set(playlist?.tracks ?? []);
+		const existing = new Set(collection?.tracks ?? []);
 		return tracks()
 			.filter((song) => !existing.has(song.id))
 			.sort((a, b) => a.title.localeCompare(b.title));
@@ -301,25 +326,25 @@
 {/snippet}
 
 <div class={['page', creating ? 'creating' : adding && 'adding']} bind:this={root} use:fillScroller>
-	{#if loaded && !playlist && !creating}
+	{#if loaded && !collection && !creating}
 		<section class="panel missing">
 			{@render blank(
 				ICONS.note,
-				'Playlist not found',
+				`${kindName} not found`,
 				'It may have been deleted from this device.'
 			)}
 		</section>
 	{:else}
 		<div class="layout">
-			<section class={['panel hero', editing && 'editing']} aria-label="Playlist details">
+			<section class={['panel hero', editing && 'editing']} aria-label="{kindName} details">
 				<div class="cover">
-					{#if playlist || creating}
-						{@const name = playlist?.name ?? (draftName.trim() || DEFAULT_PLAYLIST_NAME)}
+					{#if collection || creating}
+						{@const name = collection?.name ?? (draftName.trim() || DEFAULT_PLAYLIST_NAME)}
 						<Artwork
-							path={(editing && draftImage) || playlist?.image}
+							path={(editing && draftImage) || collection?.image}
 							label={name}
 							alt={name}
-							kind="playlist"
+							{kind}
 							lazy={false}
 							class="cover-img"
 						/>
@@ -366,15 +391,22 @@
 								onkeydown={onEditKeydown}
 							></textarea>
 						</label>
-					{:else if playlist}
-						<h1 class={['title', playlist.name.length > 22 && 'long']} title={playlist.name}>
-							{playlist.name}
+					{:else if collection}
+						<h1 class={['title', collection.name.length > 22 && 'long']} title={collection.name}>
+							{collection.name}
 						</h1>
-						{#if playlist.description}
-							<p class="description" title={playlist.description}>{playlist.description}</p>
+						{#if subtitle}
+							<p class="byline">{@render subtitle()}</p>
+						{/if}
+						{#if collection.description}
+							<p class="description" title={collection.description}>{collection.description}</p>
 						{/if}
 						<p class="meta">
-							{plural(items.length)}{totalSeconds ? ` · ${formatTotal(totalSeconds)}` : ''}
+							{[
+								...details,
+								plural(items.length),
+								...(totalSeconds ? [formatTotal(totalSeconds)] : [])
+							].join(' · ')}
 						</p>
 					{/if}
 				</div>
@@ -432,13 +464,13 @@
 								class="expand tonal focus-none"
 								aria-label={expanded ? 'Fewer options' : 'More options'}
 								aria-expanded={expanded}
-								aria-controls="playlist-tools"
+								aria-controls="collection-tools"
 								onclick={() => (expanded = !expanded)}
 							>
 								{@render icon(ICONS.chevronDown)}
 							</button>
 						</div>
-						<div class="tools" id="playlist-tools">
+						<div class="tools" id="collection-tools">
 							<button
 								type="button"
 								use:press
@@ -455,20 +487,22 @@
 								class="tool focus-none"
 								disabled={!items.length}
 								title="Send to a device"
-								onclick={() => playlist && sendPlaylist(playlist)}
+								onclick={onSend}
 							>
 								{@render icon(ICONS.send)} Send
 							</button>
-							<button
-								type="button"
-								use:press
-								class="tool focus-none"
-								disabled={!playlist}
-								title="Edit details"
-								onclick={startEditing}
-							>
-								{@render icon(ICONS.edit)} Edit
-							</button>
+							{#if onSave}
+								<button
+									type="button"
+									use:press
+									class="tool focus-none"
+									disabled={!collection}
+									title="Edit details"
+									onclick={startEditing}
+								>
+									{@render icon(ICONS.edit)} Edit
+								</button>
+							{/if}
 						</div>
 					{/if}
 				</div>
@@ -482,7 +516,7 @@
 						role="presentation"
 						onkeydown={(e) => e.key === 'Escape' && !creating && closeAdd()}
 					>
-						<header class="head">
+						<header class={['head', creating && 'short']}>
 							{#if !creating}
 								<button
 									type="button"
@@ -599,7 +633,7 @@
 					</div>
 				{:else}
 					<div class="mode">
-						<header class="head">
+						<header class={['head', !onAdd && 'short']}>
 							<div class="head-text">
 								<h2 class="heading">Tracks</h2>
 								{#if needle}
@@ -611,33 +645,37 @@
 									<SearchField
 										bind:this={searchField}
 										bind:value={query}
-										label="Search this playlist"
+										label="Search this {kind}"
 									/>
-									<SortControls options={SORTS} bind:sortKey bind:descending />
+									<SortControls options={SORTS[kind]} bind:sortKey bind:descending />
 								</div>
 							{/if}
-							<button
-								type="button"
-								use:press
-								class="pill tonal add focus-none"
-								disabled={!playlist}
-								onclick={openAdd}
-							>
-								{@render icon(ICONS.add)} Add tracks
-							</button>
+							{#if onAdd}
+								<button
+									type="button"
+									use:press
+									class="pill tonal add focus-none"
+									disabled={!collection}
+									onclick={openAdd}
+								>
+									{@render icon(ICONS.add)} Add tracks
+								</button>
+							{/if}
 						</header>
 
 						{#if loaded && !items.length}
 							{@render blank(
 								ICONS.note,
-								'This playlist is empty',
-								'Add tracks from your library to get it going.'
+								`This ${kind} is empty`,
+								onAdd
+									? 'Add tracks from your library to get it going.'
+									: 'Its tracks may have been deleted from this device.'
 							)}
 						{:else if needle && !shown.length}
 							{@render blank(
 								ICONS.search,
 								'No matches',
-								`Nothing in this playlist matches “${query.trim()}”.`
+								`Nothing in this ${kind} matches “${query.trim()}”.`
 							)}
 						{:else}
 							<ul
@@ -647,7 +685,7 @@
 								ondragleave={reorder.leave}
 							>
 								{#each shown as song, i (song.id)}
-									{@const index = song.playlistIndex - 1}
+									{@const index = song.position - 1}
 									{@const current = $viewSong.id === song.id}
 									{@const active = current && $viewPlaying}
 									<li
@@ -659,8 +697,16 @@
 											reorder.to === index + 1 && i === shown.length - 1 && 'drop-after'
 										]}
 									>
+										{#if showDiscs && song.disc !== shown[i - 1]?.disc}
+											<h3 class="disc">Disc {song.disc}</h3>
+										{/if}
 										<div
-											class={['item', current && 'current', menu?.id === song.id && 'menu-open']}
+											class={[
+												'item',
+												isAlbum && 'plain',
+												current && 'current',
+												menu?.id === song.id && 'menu-open'
+											]}
 											role="button"
 											tabindex="0"
 											draggable={canReorder && !touch.current}
@@ -685,29 +731,38 @@
 												{#if current}
 													{@render equalizer(active)}
 												{:else}
-													{song.playlistIndex}
+													<span>{song.number ?? song.position}</span>
+												{/if}
+												{#if isAlbum}
+													<span class="number-play" aria-hidden="true">
+														{@render icon(active && isSource ? ICONS.pause : ICONS.play)}
+													</span>
 												{/if}
 											</span>
-											<span class="thumb">
-												<Artwork
-													path={song.image}
-													label={song.album || song.title}
-													alt=""
-													class="thumb-img"
-												/>
-												<span class="thumb-over" aria-hidden="true">
-													{#if current && touch.current}
-														{@render equalizer(active)}
-													{:else}
-														{@render icon(active && isSource ? ICONS.pause : ICONS.play)}
-													{/if}
+											{#if !isAlbum}
+												<span class="thumb">
+													<Artwork
+														path={song.image}
+														label={song.album || song.title}
+														alt=""
+														class="thumb-img"
+													/>
+													<span class="thumb-over" aria-hidden="true">
+														{#if current && touch.current}
+															{@render equalizer(active)}
+														{:else}
+															{@render icon(active && isSource ? ICONS.pause : ICONS.play)}
+														{/if}
+													</span>
 												</span>
-											</span>
+											{/if}
 											<span class="text">
 												<span class="name" title={song.title}>{song.title}</span>
 												<span class="sub" title={song.artist}>{song.artist}</span>
 											</span>
-											<span class="album" title={song.album}>{song.album}</span>
+											{#if !isAlbum}
+												<span class="album" title={song.album}>{song.album}</span>
+											{/if}
 											{#if touch.current}
 												<div class="touch-trail">
 													<button
@@ -741,19 +796,21 @@
 												<div class="trail">
 													<span class="dur">{formatTime(song.duration)}</span>
 													<div class="actions">
-														<button
-															type="button"
-															use:press
-															class="round focus-none"
-															aria-label="Remove {song.title} from playlist"
-															title="Remove from playlist"
-															onclick={(e) => {
-																e.stopPropagation();
-																void onRemove?.(index);
-															}}
-														>
-															{@render icon(ICONS.remove)}
-														</button>
+														{#if onRemove}
+															<button
+																type="button"
+																use:press
+																class="round focus-none"
+																aria-label="Remove {song.title} from playlist"
+																title="Remove from playlist"
+																onclick={(e) => {
+																	e.stopPropagation();
+																	void onRemove?.(index);
+																}}
+															>
+																{@render icon(ICONS.remove)}
+															</button>
+														{/if}
 														<button
 															type="button"
 															use:press
@@ -786,14 +843,15 @@
 			track={target}
 			position={menu.position}
 			onClose={() => (menu = null)}
-			onRemove={() => void onRemove?.(target.playlistIndex - 1)}
+			onRemove={onRemove && (() => void onRemove(target.position - 1))}
+			onDelete={onTrackDelete}
 		/>
 	{/key}
 {/if}
 
 <style>
 	.page {
-		container: playlist / inline-size;
+		container: collection / inline-size;
 		--gap: 0.5rem;
 		height: calc(100dvh - 7rem);
 		padding: 0.5rem 0.5rem 0;
@@ -880,8 +938,13 @@
 			background: rgb(var(--m3-scheme-secondary-container));
 		}
 
-		.item:hover .thumb-over {
+		.item:hover .thumb-over,
+		.item:hover .number-play {
 			opacity: 1;
+		}
+
+		.plain:hover .number > :not(.number-play) {
+			opacity: 0;
 		}
 	}
 
@@ -1000,6 +1063,40 @@
 		font-size: clamp(1.25rem, 6cqi, 1.625rem);
 		-webkit-line-clamp: 3;
 		line-clamp: 3;
+	}
+
+	.byline {
+		overflow: hidden;
+		padding-inline: 0.15em;
+		margin-inline: -0.15em;
+		color: rgb(var(--m3-scheme-on-surface));
+		font-size: 1.125rem;
+		line-height: 1.5rem;
+		font-weight: 650;
+		font-variation-settings:
+			'slnt' -7,
+			'wdth' 60,
+			'GRAD' 100,
+			'XOPQ' 96,
+			'XTRA' 468,
+			'YOPQ' 79,
+			'YTAS' 750,
+			'YTDE' -203,
+			'YTFI' 738,
+			'YTLC' 514,
+			'YTUC' 712;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.byline :global(a) {
+		color: inherit;
+		text-decoration: none;
+	}
+
+	.byline :global(a:hover),
+	.byline :global(a:focus-visible) {
+		text-decoration: underline;
 	}
 
 	.description {
@@ -1393,6 +1490,34 @@
 		font-variant-numeric: tabular-nums;
 	}
 
+	.number > * {
+		grid-area: 1 / 1;
+	}
+
+	.number-play {
+		display: grid;
+		color: rgb(var(--m3-scheme-on-surface));
+		opacity: 0;
+	}
+
+	.item.plain {
+		grid-template-columns: 2rem minmax(0, 1fr) auto;
+		padding-block: 0.625rem;
+	}
+
+	.disc {
+		margin: 0;
+		padding: 1.25rem 0.875rem 0.375rem;
+		color: rgb(var(--m3-scheme-on-surface-variant));
+		font-size: 0.8125rem;
+		line-height: 1.25rem;
+		font-weight: 600;
+	}
+
+	li:first-child .disc {
+		padding-top: 0.25rem;
+	}
+
 	.eq {
 		display: inline-flex;
 		height: 0.875rem;
@@ -1679,7 +1804,7 @@
 			display: none;
 		}
 
-		@container playlist (max-width: 46rem) {
+		@container collection (max-width: 46rem) {
 			.layout {
 				grid-template-columns: minmax(0, 1fr);
 				grid-template-rows: auto minmax(0, 1fr);
@@ -1869,7 +1994,7 @@
 			background: rgb(var(--m3-scheme-background));
 		}
 
-		.creating .head {
+		.head.short {
 			top: -2.75rem;
 		}
 
@@ -1913,15 +2038,23 @@
 			width: calc(100% - 1rem);
 		}
 
-		.number {
+		.item:not(.plain) .number {
 			display: none;
+		}
+
+		.item.plain {
+			padding-left: 0.125rem;
+		}
+
+		.byline {
+			max-width: 100%;
 		}
 
 		.current .thumb-over {
 			opacity: 1;
 		}
 
-		.current .eq {
+		.thumb-over .eq {
 			color: inherit;
 		}
 

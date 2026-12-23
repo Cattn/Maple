@@ -24,6 +24,8 @@
 	let browser = $state({ h: 0, w: 0 });
 	let showMenu = $state(false);
 	let showPlaylistSubmenu = $state(false);
+	const spaceRight = $derived(browser.w - pos.x - menu.w);
+	const submenuLeft = $derived(spaceRight < 220 && pos.x > spaceRight);
 	let content: HTMLDivElement | undefined = $state(undefined);
 	let card: HTMLDivElement | undefined = $state(undefined);
 	let hideSubmenuTimeout: number | null = null;
@@ -354,7 +356,11 @@
 		if (playlist) await sendPlaylist(playlist);
 	}
 
-	function handlePlaylistHover() {
+	function handlePlaylistHover(event: PointerEvent) {
+		if (event.pointerType === 'mouse') openPlaylistSubmenu();
+	}
+
+	function openPlaylistSubmenu() {
 		if (hideSubmenuTimeout) {
 			clearTimeout(hideSubmenuTimeout);
 			hideSubmenuTimeout = null;
@@ -362,7 +368,8 @@
 		showPlaylistSubmenu = true;
 	}
 
-	function handlePlaylistLeave() {
+	function handlePlaylistLeave(event: PointerEvent) {
+		if (event.pointerType !== 'mouse') return;
 		hideSubmenuTimeout = setTimeout(() => {
 			showPlaylistSubmenu = false;
 			hideSubmenuTimeout = null;
@@ -461,8 +468,9 @@
 			{#if type === 'track' || type === 'album'}
 				<div class="relative">
 					<button
-						onmouseenter={handlePlaylistHover}
-						onmouseleave={handlePlaylistLeave}
+						onpointerenter={handlePlaylistHover}
+						onpointerleave={handlePlaylistLeave}
+						onclick={openPlaylistSubmenu}
 						class="text-on-surface hover:bg-surface-container-high flex w-full items-center justify-between px-4 py-3 text-left transition-colors duration-150"
 					>
 						<div class="flex items-center">
@@ -495,9 +503,13 @@
 						<div
 							role="menu"
 							tabindex="-1"
-							onmouseenter={handlePlaylistHover}
-							onmouseleave={handlePlaylistLeave}
-							class="bg-surface-container border-outline absolute top-0 left-full z-50 ml-1 min-w-40 rounded-xl border py-2 shadow-lg"
+							onpointerenter={handlePlaylistHover}
+							onpointerleave={handlePlaylistLeave}
+							class={[
+								'bg-surface-container border-outline absolute top-0 z-50 max-h-80 w-max min-w-40 overflow-y-auto rounded-xl border py-2 shadow-lg',
+								submenuLeft ? 'right-full mr-1' : 'left-full ml-1'
+							]}
+							style:max-width="{Math.max(160, (submenuLeft ? pos.x : spaceRight) - 12)}px"
 						>
 							{#each playlists() as playlist}
 								<button
@@ -560,7 +572,7 @@
 		class="custom-card focus-none"
 		role="button"
 		tabindex="0"
-		aria-label={playlist?.name}
+		aria-label={playlist?.name ?? album?.name}
 		onclick={handleTrackClick}
 		onkeydown={handleCardKeydown}
 		oncontextmenu={rightClickContextMenu}

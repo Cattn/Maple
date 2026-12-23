@@ -5,7 +5,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { v4 as uuidv4 } from 'uuid';
-	import PlaylistView from '$lib/components/PlaylistView.svelte';
+	import CollectionView from '$lib/components/CollectionView.svelte';
 	import { generatedArtwork } from '$lib/artwork';
 	import { DEFAULT_PLAYLIST_NAME } from '$lib/collections';
 	import { refreshLibrary, tracks } from '$lib/global.svelte';
@@ -47,7 +47,7 @@
 	});
 </script>
 
-<PlaylistView
+<CollectionView
 	creating
 	{loaded}
 	{picked}

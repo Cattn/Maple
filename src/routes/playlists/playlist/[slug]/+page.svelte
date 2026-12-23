@@ -1,12 +1,14 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import type { Playlist, Song } from '$lib/types';
+	import type { Playlist } from '$lib/types';
+	import type { CollectionItem } from '$lib/collections';
+	import { sendPlaylist } from '$lib/devices';
 	import { OPFS } from '$lib/opfs';
 	import { refreshLibrary, tracks } from '$lib/global.svelte';
 	import { title } from '$lib/store';
 	import { confirmDialog } from '$lib/confirm.svelte';
-	import PlaylistView from '$lib/components/PlaylistView.svelte';
+	import CollectionView from '$lib/components/CollectionView.svelte';
 
 	let { data }: { data: { playlistId: string } } = $props();
 
@@ -15,9 +17,9 @@
 
 	const items = $derived.by(() => {
 		const trackById = new Map(tracks().map((track) => [track.id, track]));
-		return (playlist?.tracks ?? []).flatMap((id, index): (Song & { playlistIndex: number })[] => {
+		return (playlist?.tracks ?? []).flatMap((id, index): CollectionItem[] => {
 			const track = trackById.get(id);
-			return track ? [{ ...track, playlistIndex: index + 1 }] : [];
+			return track ? [{ ...track, position: index + 1 }] : [];
 		});
 	});
 
@@ -76,11 +78,12 @@
 	onMount(reload);
 </script>
 
-<PlaylistView
-	{playlist}
+<CollectionView
+	collection={playlist}
 	{loaded}
 	{items}
 	onSave={saveDetails}
+	onSend={() => playlist && sendPlaylist(playlist)}
 	onDelete={deletePlaylist}
 	onAdd={addTracks}
 	onRemove={removeTrack}
