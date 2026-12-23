@@ -1,6 +1,5 @@
 <script lang="ts">
 	import type { Song } from '$lib/types';
-	import Artwork from './Artwork.svelte';
 	import TrackMenu from './TrackMenu.svelte';
 	import { startPlayback } from '$lib/player';
 	import type { QueueSource } from '$lib/store';
@@ -9,30 +8,14 @@
 		track,
 		index,
 		trackNo,
-		showThumbnail = false,
-		onRemove,
 		onDelete,
-		draggable = false,
-		onDragStart,
-		onDragOver,
-		onDrop,
-		onDragEnd,
-		showDropIndicator = false,
 		playbackContext = [],
 		playbackSource
 	}: {
 		track: Song;
 		index: number;
 		trackNo?: number;
-		showThumbnail?: boolean;
-		onRemove?: () => void;
 		onDelete?: () => void;
-		draggable?: boolean;
-		onDragStart?: (e: DragEvent) => void;
-		onDragOver?: (e: DragEvent) => void;
-		onDrop?: (e: DragEvent) => void;
-		onDragEnd?: (e: DragEvent) => void;
-		showDropIndicator?: boolean;
 		playbackContext?: Song[];
 		playbackSource?: { type?: QueueSource; id?: string; label?: string };
 	} = $props();
@@ -91,9 +74,6 @@
 </script>
 
 <div class="relative" oncontextmenu={(e) => e.preventDefault()} role="presentation">
-	{#if showDropIndicator}
-		<div class="bg-primary/70 absolute top-0 right-0 left-0 h-0.5"></div>
-	{/if}
 	<div
 		class="group hover:bg-surface-container-high/50 flex cursor-pointer items-center justify-between px-4 py-3 transition-colors duration-150 select-none"
 		class:pointer-events-none={!!menuPosition}
@@ -104,24 +84,11 @@
 		ontouchstart={onTouchStart}
 		ontouchend={onTouchEnd}
 		ontouchcancel={onTouchEnd}
-		{draggable}
-		ondragstart={onDragStart}
-		ondragover={onDragOver}
-		ondrop={onDrop}
-		ondragend={onDragEnd}
 	>
 		<div class="flex min-w-0 flex-1 items-center gap-4 overflow-hidden">
 			<span class="text-on-surface-variant w-8 shrink-0 text-right text-sm tabular-nums"
 				>{index}</span
 			>
-			{#if showThumbnail}
-				<Artwork
-					path={track.image}
-					label={track.album || track.title}
-					alt="{track.title} - {track.artist}"
-					class="h-10 w-10 shrink-0 rounded-md"
-				/>
-			{/if}
 			<div class="min-w-0 flex-1 overflow-hidden">
 				<p class="text-on-surface truncate" title={track.title}>{track.title}</p>
 				<p class="text-on-surface-variant truncate text-sm" title={track.artist}>{track.artist}</p>
@@ -157,7 +124,6 @@
 			{track}
 			position={menuPosition}
 			onClose={() => (menuPosition = null)}
-			{onRemove}
 			{onDelete}
 		/>
 	{/if}

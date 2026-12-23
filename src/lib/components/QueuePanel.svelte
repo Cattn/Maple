@@ -4,6 +4,7 @@
 	import { playQueueIndex } from '$lib/player';
 	import { describeQueueSource, formatTime, formatTotal, press } from '$lib/playerUi';
 	import { visibleFlip } from '$lib/animate';
+	import { Reorder } from '$lib/reorder.svelte';
 	import { cubicOut } from 'svelte/easing';
 	import Artwork from './Artwork.svelte';
 	import TrackMenu from './TrackMenu.svelte';
@@ -69,15 +70,11 @@
 		else void playQueueIndex(index);
 	}
 
-	let dragIndex = $state<number | null>(null);
-	let dropAt = $state<number | null>(null);
+	const reorder = new Reorder(moveQueueItem);
 	let menu = $state<{
 		id: string;
 		position: { top: number; left: number; above?: number };
 	} | null>(null);
-	let scroller = $state<HTMLDivElement>();
-	let pointerY = 0;
-	let autoScrollFrame = 0;
 	const menuTrack = $derived(menu ? items.find((song) => song.id === menu!.id) : undefined);
 
 	function openMenu(event: MouseEvent, id: string, toggle = false) {
@@ -99,97 +96,6 @@
 	function removeById(id: string) {
 		const index = $queueState.items.findIndex((song) => song.id === id);
 		if (index > currentIndex) removeQueueItem(index);
-	}
-
-	function onDragStart(event: DragEvent, index: number) {
-		dragIndex = index;
-		dropAt = null;
-		event.dataTransfer?.setData('text/plain', String(index));
-		if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
-		event.dataTransfer?.setDragImage(event.currentTarget as Element, 24, 24);
-	}
-
-	function onDragOver(event: DragEvent, index: number) {
-		if (dragIndex === null) return;
-		event.preventDefault();
-		if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-		const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-		const position = event.clientY > rect.top + rect.height / 2 ? index + 1 : index;
-		dropAt = position === dragIndex || position === dragIndex + 1 ? null : position;
-	}
-
-	function onDrop(event: DragEvent) {
-		event.preventDefault();
-		if (dragIndex !== null && dropAt !== null) {
-			moveQueueItem(dragIndex, dropAt > dragIndex ? dropAt - 1 : dropAt);
-		}
-		onDragEnd();
-	}
-
-	function onDragEnd() {
-		dragIndex = null;
-		dropAt = null;
-	}
-
-	function updateTouchDrop() {
-		if (dragIndex === null || !scroller) return;
-		const rows = scroller.querySelectorAll<HTMLElement>('li[data-index]');
-		let position = upcomingStart + rows.length;
-		for (const row of rows) {
-			const rect = row.getBoundingClientRect();
-			if (pointerY < rect.top + rect.height / 2) {
-				position = Number(row.dataset.index);
-				break;
-			}
-		}
-		dropAt = position === dragIndex || position === dragIndex + 1 ? null : position;
-	}
-
-	function autoScroll() {
-		if (dragIndex === null || !scroller) return;
-		const rect = scroller.getBoundingClientRect();
-		const edge = 64;
-		if (pointerY < rect.top + edge) {
-			scroller.scrollTop -= Math.ceil((rect.top + edge - pointerY) / 6);
-		} else if (pointerY > rect.bottom - edge) {
-			scroller.scrollTop += Math.ceil((pointerY - rect.bottom + edge) / 6);
-		}
-		updateTouchDrop();
-		autoScrollFrame = requestAnimationFrame(autoScroll);
-	}
-
-	function onGripDown(event: PointerEvent, index: number) {
-		event.preventDefault();
-		event.stopPropagation();
-		(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-		dragIndex = index;
-		dropAt = null;
-		pointerY = event.clientY;
-		cancelAnimationFrame(autoScrollFrame);
-		autoScrollFrame = requestAnimationFrame(autoScroll);
-	}
-
-	function onGripMove(event: PointerEvent) {
-		if (dragIndex === null) return;
-		pointerY = event.clientY;
-		updateTouchDrop();
-	}
-
-	function onGripUp(event: PointerEvent) {
-		cancelAnimationFrame(autoScrollFrame);
-		pointerY = event.clientY;
-		updateTouchDrop();
-		if (dragIndex !== null && dropAt !== null) {
-			moveQueueItem(dragIndex, dropAt > dragIndex ? dropAt - 1 : dropAt);
-		}
-		onDragEnd();
-	}
-
-	$effect(() => () => cancelAnimationFrame(autoScrollFrame));
-
-	function onListLeave(event: DragEvent) {
-		const list = event.currentTarget as HTMLElement;
-		if (!list.contains(event.relatedTarget as Node | null)) dropAt = null;
 	}
 </script>
 
@@ -277,7 +183,7 @@
 			</div>
 		{/if}
 
-		<div class="scroll" bind:this={scroller}>
+		<div class="scroll">
 			{#if upcoming.length === 0}
 				<p class="nothing">
 					{remoteDevice && remoteState?.loop !== 'off'
@@ -288,9 +194,9 @@
 				<ul
 					class="list"
 					aria-label="Up next"
-					ondragover={(e) => dragIndex !== null && e.preventDefault()}
-					ondrop={onDrop}
-					ondragleave={onListLeave}
+					ondragover={reorder.allow}
+					ondrop={reorder.drop}
+					ondragleave={reorder.leave}
 				>
 					{#each upcoming as item, i (item.id)}
 						{@const index = upcomingStart + i}
@@ -298,9 +204,9 @@
 							data-index={index}
 							animate:visibleFlip={{ duration: 300, easing: cubicOut }}
 							class={[
-								dragIndex === index && 'dragging',
-								dropAt === index && 'drop-before',
-								dropAt === index + 1 && i === upcoming.length - 1 && 'drop-after'
+								reorder.from === index && 'dragging',
+								reorder.to === index && 'drop-before',
+								reorder.to === index + 1 && i === upcoming.length - 1 && 'drop-after'
 							]}
 						>
 							<div
@@ -318,9 +224,9 @@
 									}
 								}}
 								oncontextmenu={(e) => (remoteDevice ? undefined : openMenu(e, item.id))}
-								ondragstart={(e) => onDragStart(e, index)}
-								ondragover={(e) => onDragOver(e, index)}
-								ondragend={onDragEnd}
+								ondragstart={(e) => reorder.start(e, index)}
+								ondragover={(e) => reorder.over(e, index)}
+								ondragend={reorder.end}
 							>
 								<div class="thumb">
 									{#if remoteDevice && item.remoteId}
@@ -363,10 +269,10 @@
 										<span
 											class="grip"
 											role="presentation"
-											onpointerdown={(e) => onGripDown(e, index)}
-											onpointermove={onGripMove}
-											onpointerup={onGripUp}
-											onpointercancel={onGripUp}
+											onpointerdown={(e) => reorder.gripDown(e, index)}
+											onpointermove={reorder.gripMove}
+											onpointerup={reorder.gripUp}
+											onpointercancel={reorder.gripUp}
 											onclick={(e) => e.stopPropagation()}
 										>
 											{@render icon(ICONS.grip)}

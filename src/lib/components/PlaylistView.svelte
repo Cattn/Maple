@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { SvelteSet } from 'svelte/reactivity';
+	import { MediaQuery, SvelteSet } from 'svelte/reactivity';
 	import { cubicOut } from 'svelte/easing';
 	import { fly } from 'svelte/transition';
 	import { easeEmphasizedDecel } from 'm3-svelte';
@@ -14,7 +14,8 @@
 	import { toast } from '$lib/toast';
 	import { visibleFlip } from '$lib/animate';
 	import { PLAYER_ICONS, formatTime, formatTotal, press } from '$lib/playerUi';
-	import { fillScroller } from './wrapped/fill';
+	import { Reorder } from '$lib/reorder.svelte';
+	import { fillScroller, findScroller } from '$lib/scroller';
 	import Artwork from './Artwork.svelte';
 	import SelectMenu from './SelectMenu.svelte';
 	import TrackMenu from './TrackMenu.svelte';
@@ -44,6 +45,7 @@
 
 	const ICONS = {
 		...PLAYER_ICONS,
+		grip: 'M9 20q-.825 0-1.412-.587T7 18t.588-1.412T9 16t1.413.588T11 18t-.587 1.413T9 20m6 0q-.825 0-1.412-.587T13 18t.588-1.412T15 16t1.413.588T17 18t-.587 1.413T15 20m-6-6q-.825 0-1.412-.587T7 12t.588-1.412T9 10t1.413.588T11 12t-.587 1.413T9 14m6 0q-.825 0-1.412-.587T13 12t.588-1.412T15 10t1.413.588T17 12t-.587 1.413T15 14M9 8q-.825 0-1.412-.587T7 6t.588-1.412T9 4t1.413.588T11 6t-.587 1.413T9 8m6 0q-.825 0-1.412-.587T13 6t.588-1.412T15 4t1.413.588T17 6t-.587 1.413T15 8',
 		more: 'M12 20q-.825 0-1.412-.587T10 18t.588-1.412T12 16t1.413.588T14 18t-.587 1.413T12 20m0-6q-.825 0-1.412-.587T10 12t.588-1.412T12 10t1.413.588T14 12t-.587 1.413T12 14m0-6q-.825 0-1.412-.587T10 6t.588-1.412T12 4t1.413.588T14 6t-.587 1.413T12 8',
 		remove:
 			'M14.4 21L13 19.6l2.6-2.6l-2.6-2.6l1.4-1.4l2.6 2.6l2.6-2.6l1.4 1.4l-2.6 2.6l2.6 2.6l-1.4 1.4l-2.6-2.6zM3 16v-2h7v2zm0-4v-2h11v2zm0-4V6h11v2z',
@@ -70,8 +72,11 @@
 	];
 	const SORT_CACHE = 'playlist-tracks';
 
+	const touch = new MediaQuery('(max-width: 767.98px), (pointer: coarse)');
+
 	let sortKey = $state<string>(sortCache[SORT_CACHE]?.sortKey ?? 'playlistIndex');
 	let descending = $state(sortCache[SORT_CACHE]?.descending ?? false);
+	let editing = $state(false);
 	let query = $state('');
 	let searchField = $state<HTMLInputElement>();
 
@@ -93,7 +98,9 @@
 	});
 	const needle = $derived(query.trim().toLowerCase());
 	const shown = $derived(needle ? sorted.filter((song) => matches(song, needle)) : sorted);
-	const canReorder = $derived(sortKey === 'playlistIndex' && !descending && !needle);
+	const canReorder = $derived(
+		sortKey === 'playlistIndex' && !descending && !needle && (editing || !touch.current)
+	);
 	const totalSeconds = $derived(items.reduce((sum, song) => sum + (song.duration || 0), 0));
 
 	$effect(() => {
@@ -101,15 +108,6 @@
 	});
 
 	const plural = (count: number) => `${count.toLocaleString()} ${count === 1 ? 'track' : 'tracks'}`;
-	const updated = $derived(
-		playlist?.modifiedAt
-			? new Date(playlist.modifiedAt).toLocaleDateString(undefined, {
-					day: 'numeric',
-					month: 'short',
-					year: 'numeric'
-				})
-			: ''
-	);
 
 	const isSource = $derived(
 		!!playlist &&
@@ -148,7 +146,7 @@
 		toast.success(`Added ${plural(sorted.length)} to the queue`);
 	}
 
-	let editing = $state(false);
+	let expanded = $state(false);
 	let saving = $state(false);
 	let draftName = $state('');
 	let draftDescription = $state('');
@@ -160,9 +158,10 @@
 		draftName = playlist.name;
 		draftDescription = playlist.description;
 		draftImage = null;
+		expanded = false;
 		editing = true;
 		await tick();
-		nameField?.focus();
+		if (!touch.current) nameField?.focus();
 	}
 
 	async function save() {
@@ -190,6 +189,8 @@
 	}
 
 	let adding = $state(false);
+	let root = $state<HTMLDivElement>();
+	let returnTo = 0;
 	let addQuery = $state('');
 	let addField = $state<HTMLInputElement>();
 	const picked = new SvelteSet<string>();
@@ -209,9 +210,16 @@
 		picked.clear();
 		addQuery = '';
 		menu = null;
+		returnTo = (root && findScroller(root)?.scrollTop) ?? 0;
 		adding = true;
 		await tick();
-		addField?.focus();
+		if (!touch.current) addField?.focus();
+	}
+
+	async function closeAdd() {
+		adding = false;
+		await tick();
+		if (root) findScroller(root)?.scrollTo({ top: returnTo });
 	}
 
 	function togglePick(id: string) {
@@ -222,7 +230,7 @@
 		const ids = candidates.filter((song) => picked.has(song.id)).map((song) => song.id);
 		if (!ids.length) return;
 		await onAdd(ids);
-		adding = false;
+		await closeAdd();
 		picked.clear();
 		toast.success(`Added ${plural(ids.length)}`);
 	}
@@ -263,43 +271,7 @@
 		};
 	}
 
-	let dragIndex = $state<number | null>(null);
-	let dropAt = $state<number | null>(null);
-
-	function onDragStart(event: DragEvent, index: number) {
-		dragIndex = index;
-		dropAt = null;
-		event.dataTransfer?.setData('text/plain', String(index));
-		if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
-		event.dataTransfer?.setDragImage(event.currentTarget as Element, 24, 24);
-	}
-
-	function onDragOver(event: DragEvent, index: number) {
-		if (dragIndex === null) return;
-		event.preventDefault();
-		if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-		const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-		const position = event.clientY > rect.top + rect.height / 2 ? index + 1 : index;
-		dropAt = position === dragIndex || position === dragIndex + 1 ? null : position;
-	}
-
-	function onDragEnd() {
-		dragIndex = null;
-		dropAt = null;
-	}
-
-	function onDrop(event: DragEvent) {
-		event.preventDefault();
-		const from = dragIndex;
-		const to = dropAt;
-		onDragEnd();
-		if (from !== null && to !== null) void onMove(from, to > from ? to - 1 : to);
-	}
-
-	function onListLeave(event: DragEvent) {
-		const list = event.currentTarget as HTMLElement;
-		if (!list.contains(event.relatedTarget as Node | null)) dropAt = null;
-	}
+	const reorder = new Reorder((from, to) => void onMove(from, to));
 
 	function onWindowKeydown(event: KeyboardEvent) {
 		if ((event.metaKey || event.ctrlKey) && event.key === 'k') {
@@ -315,6 +287,12 @@
 	<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" {d} /></svg>
 {/snippet}
 
+{#snippet equalizer(active: boolean)}
+	<span class={['eq', !active && 'paused']} aria-hidden="true">
+		<span></span><span></span><span></span>
+	</span>
+{/snippet}
+
 {#snippet blank(glyph: string, heading: string, body: string)}
 	<div class="empty">
 		<span class="empty-badge" aria-hidden="true">{@render icon(glyph)}</span>
@@ -323,10 +301,14 @@
 	</div>
 {/snippet}
 
-<div class="page" use:fillScroller>
+<div class={['page', adding && 'adding']} bind:this={root} use:fillScroller>
 	{#if loaded && !playlist}
 		<section class="panel missing">
-			{@render blank(ICONS.note, 'Playlist not found', 'It may have been deleted from this device.')}
+			{@render blank(
+				ICONS.note,
+				'Playlist not found',
+				'It may have been deleted from this device.'
+			)}
 		</section>
 	{:else}
 		<div class="layout">
@@ -385,12 +367,11 @@
 						{/if}
 						<p class="meta">
 							{plural(items.length)}{totalSeconds ? ` · ${formatTotal(totalSeconds)}` : ''}
-							{#if updated}<span class="updated">Updated {updated}</span>{/if}
 						</p>
 					{/if}
 				</div>
 
-				<div class="hero-actions">
+				<div class={['hero-actions', (expanded || editing) && 'open']}>
 					{#if editing}
 						<div class="group">
 							<button
@@ -439,8 +420,19 @@
 							>
 								{@render icon(ICONS.shuffle)} Shuffle
 							</button>
+							<button
+								type="button"
+								use:press
+								class="expand tonal focus-none"
+								aria-label={expanded ? 'Fewer options' : 'More options'}
+								aria-expanded={expanded}
+								aria-controls="playlist-tools"
+								onclick={() => (expanded = !expanded)}
+							>
+								{@render icon(ICONS.chevronDown)}
+							</button>
 						</div>
-						<div class="tools">
+						<div class="tools" id="playlist-tools">
 							<button
 								type="button"
 								use:press
@@ -482,7 +474,7 @@
 						class="mode"
 						in:fly={{ x: 24, duration: 320, easing: easeEmphasizedDecel }}
 						role="presentation"
-						onkeydown={(e) => e.key === 'Escape' && (adding = false)}
+						onkeydown={(e) => e.key === 'Escape' && closeAdd()}
 					>
 						<header class="head">
 							<button
@@ -491,7 +483,7 @@
 								class="round focus-none"
 								aria-label="Back to playlist"
 								title="Back to playlist"
-								onclick={() => (adding = false)}
+								onclick={closeAdd}
 							>
 								{@render icon(ICONS.back)}
 							</button>
@@ -513,9 +505,17 @@
 
 						{#if !addable.length}
 							{#if addNeedle}
-								{@render blank(ICONS.search, 'No matches', `Nothing in your library matches “${addQuery.trim()}”.`)}
+								{@render blank(
+									ICONS.search,
+									'No matches',
+									`Nothing in your library matches “${addQuery.trim()}”.`
+								)}
 							{:else}
-								{@render blank(ICONS.check, 'Nothing left to add', 'Every track in your library is already here.')}
+								{@render blank(
+									ICONS.check,
+									'Nothing left to add',
+									'Every track in your library is already here.'
+								)}
 							{/if}
 						{:else}
 							<ul class="scroll picking">
@@ -557,7 +557,12 @@
 								transition:fly={{ y: 24, duration: 280, easing: easeEmphasizedDecel }}
 							>
 								<p aria-live="polite">{plural(picked.size)} selected</p>
-								<button type="button" use:press class="text-btn focus-none" onclick={() => picked.clear()}>
+								<button
+									type="button"
+									use:press
+									class="text-btn focus-none"
+									onclick={() => picked.clear()}
+								>
 									Clear
 								</button>
 								<button type="button" use:press class="pill primary focus-none" onclick={addPicked}>
@@ -634,28 +639,31 @@
 						{:else}
 							<ul
 								class="scroll"
-								ondragover={(e) => dragIndex !== null && e.preventDefault()}
-								ondrop={onDrop}
-								ondragleave={onListLeave}
+								ondragover={reorder.allow}
+								ondrop={reorder.drop}
+								ondragleave={reorder.leave}
 							>
 								{#each shown as song, i (song.id)}
 									{@const index = song.playlistIndex - 1}
 									{@const current = $viewSong.id === song.id}
 									{@const active = current && $viewPlaying}
 									<li
+										data-index={index}
 										animate:visibleFlip={{ duration: 300, easing: cubicOut }}
 										class={[
-											dragIndex === index && 'dragging',
-											dropAt === index && 'drop-before',
-											dropAt === index + 1 && i === shown.length - 1 && 'drop-after'
+											reorder.from === index && 'dragging',
+											reorder.to === index && 'drop-before',
+											reorder.to === index + 1 && i === shown.length - 1 && 'drop-after'
 										]}
 									>
 										<div
 											class={['item', current && 'current', menu?.id === song.id && 'menu-open']}
 											role="button"
 											tabindex="0"
-											draggable={canReorder}
-											aria-label="{active && isSource ? 'Pause' : 'Play'} {song.title} by {song.artist}"
+											draggable={canReorder && !touch.current}
+											aria-label="{active && isSource
+												? 'Pause'
+												: 'Play'} {song.title} by {song.artist}"
 											onclick={() => playTrack(song)}
 											onkeydown={(e) => {
 												if (e.target !== e.currentTarget) return;
@@ -666,15 +674,13 @@
 												}
 											}}
 											oncontextmenu={(e) => openContextMenu(e, song.id)}
-											ondragstart={(e) => onDragStart(e, index)}
-											ondragover={(e) => onDragOver(e, index)}
-											ondragend={onDragEnd}
+											ondragstart={(e) => reorder.start(e, index)}
+											ondragover={(e) => reorder.over(e, index)}
+											ondragend={reorder.end}
 										>
 											<span class="number">
 												{#if current}
-													<span class={['eq', !active && 'paused']} aria-hidden="true">
-														<span></span><span></span><span></span>
-													</span>
+													{@render equalizer(active)}
 												{:else}
 													{song.playlistIndex}
 												{/if}
@@ -687,7 +693,11 @@
 													class="thumb-img"
 												/>
 												<span class="thumb-over" aria-hidden="true">
-													{@render icon(active && isSource ? ICONS.pause : ICONS.play)}
+													{#if current && touch.current}
+														{@render equalizer(active)}
+													{:else}
+														{@render icon(active && isSource ? ICONS.pause : ICONS.play)}
+													{/if}
 												</span>
 											</span>
 											<span class="text">
@@ -695,34 +705,65 @@
 												<span class="sub" title={song.artist}>{song.artist}</span>
 											</span>
 											<span class="album" title={song.album}>{song.album}</span>
-											<div class="trail">
-												<span class="dur">{formatTime(song.duration)}</span>
-												<div class="actions">
-													<button
-														type="button"
-														use:press
-														class="round focus-none"
-														aria-label="Remove {song.title} from playlist"
-														title="Remove from playlist"
-														onclick={(e) => {
-															e.stopPropagation();
-															void onRemove(index);
-														}}
-													>
-														{@render icon(ICONS.remove)}
-													</button>
+											{#if touch.current}
+												<div class="touch-trail">
 													<button
 														type="button"
 														use:press
 														class="round focus-none"
 														aria-label="More options for {song.title}"
-														title="More options"
 														onclick={(e) => openMenu(e, song.id)}
 													>
 														{@render icon(ICONS.more)}
 													</button>
+													{#if canReorder}
+														<span
+															class="grip"
+															role="presentation"
+															onpointerdown={(e) => reorder.gripDown(e, index)}
+															onpointermove={reorder.gripMove}
+															onpointerup={reorder.gripUp}
+															onpointercancel={reorder.gripUp}
+															onclick={(e) => e.stopPropagation()}
+															oncontextmenu={(e) => {
+																e.preventDefault();
+																e.stopPropagation();
+															}}
+														>
+															{@render icon(ICONS.grip)}
+														</span>
+													{/if}
 												</div>
-											</div>
+											{:else}
+												<div class="trail">
+													<span class="dur">{formatTime(song.duration)}</span>
+													<div class="actions">
+														<button
+															type="button"
+															use:press
+															class="round focus-none"
+															aria-label="Remove {song.title} from playlist"
+															title="Remove from playlist"
+															onclick={(e) => {
+																e.stopPropagation();
+																void onRemove(index);
+															}}
+														>
+															{@render icon(ICONS.remove)}
+														</button>
+														<button
+															type="button"
+															use:press
+															class="round focus-none"
+															aria-label="More options for {song.title}"
+															title="More options"
+															onclick={(e) => openMenu(e, song.id)}
+														>
+															{@render icon(ICONS.more)}
+														</button>
+													</div>
+												</div>
+											{/if}
 										</div>
 									</li>
 								{/each}
@@ -809,8 +850,36 @@
 		transition: opacity var(--m3-util-easing);
 	}
 
-	button:hover::before {
-		opacity: 0.08;
+	@media (hover: hover) {
+		button:hover::before {
+			opacity: 0.08;
+		}
+
+		.cover-edit:hover .cover-edit-chip {
+			border-radius: 0.75rem;
+		}
+
+		.lead:hover,
+		.tail:hover {
+			border-radius: 1.75rem;
+		}
+
+		.tool:hover {
+			border-radius: 1.375rem;
+		}
+
+		.item:hover {
+			background: rgb(var(--m3-scheme-surface-container-high));
+		}
+
+		.item.current:hover,
+		.item.chosen:hover {
+			background: rgb(var(--m3-scheme-secondary-container));
+		}
+
+		.item:hover .thumb-over {
+			opacity: 1;
+		}
 	}
 
 	button:global([data-pressed])::before {
@@ -886,10 +955,6 @@
 		transition: border-radius var(--m3-util-easing-fast-spatial);
 	}
 
-	.cover-edit:hover .cover-edit-chip {
-		border-radius: 0.75rem;
-	}
-
 	.about {
 		display: flex;
 		flex: none;
@@ -952,11 +1017,6 @@
 		line-height: 1.25rem;
 		font-weight: 500;
 		font-variant-numeric: tabular-nums;
-	}
-
-	.updated {
-		display: block;
-		font-weight: 400;
 	}
 
 	.field {
@@ -1039,11 +1099,6 @@
 		border-radius: 0.5rem 1.75rem 1.75rem 0.5rem;
 	}
 
-	.lead:hover,
-	.tail:hover {
-		border-radius: 1.75rem;
-	}
-
 	.lead.playing {
 		border-radius: 1rem;
 	}
@@ -1062,6 +1117,10 @@
 	.tonal {
 		background: rgb(var(--m3-scheme-secondary-container));
 		color: rgb(var(--m3-scheme-on-secondary-container));
+	}
+
+	.expand {
+		display: none;
 	}
 
 	.play-icon {
@@ -1114,10 +1173,6 @@
 	.tool:last-child {
 		border-start-end-radius: 1.375rem;
 		border-end-end-radius: 1.375rem;
-	}
-
-	.tool:hover {
-		border-radius: 1.375rem;
 	}
 
 	.tool:global([data-pressed]) {
@@ -1346,7 +1401,7 @@
 		content: none;
 	}
 
-	.item:hover,
+	.item:active,
 	.item.menu-open,
 	.item:focus-visible {
 		background: rgb(var(--m3-scheme-surface-container-high));
@@ -1362,9 +1417,8 @@
 		background: rgb(var(--m3-scheme-secondary-container) / 0.6);
 	}
 
-	.item.current:hover,
-	.item.current.menu-open,
-	.item.chosen:hover {
+	.item.current:active,
+	.item.current.menu-open {
 		background: rgb(var(--m3-scheme-secondary-container));
 	}
 
@@ -1446,7 +1500,6 @@
 		transition: opacity var(--m3-util-easing);
 	}
 
-	.item:hover .thumb-over,
 	.item:focus-visible .thumb-over,
 	.chosen .thumb-over {
 		opacity: 1;
@@ -1502,6 +1555,28 @@
 
 	.trail > * {
 		grid-area: 1 / 1;
+	}
+
+	.touch-trail {
+		display: flex;
+		align-items: center;
+		justify-content: flex-end;
+	}
+
+	.touch-trail .round {
+		width: 2.5rem;
+		height: 2.5rem;
+		border-radius: 1.25rem;
+	}
+
+	.grip {
+		display: grid;
+		width: 2.5rem;
+		height: 3rem;
+		place-items: center;
+		color: rgb(var(--m3-scheme-on-surface-variant));
+		cursor: grab;
+		touch-action: none;
 	}
 
 	.dur {
@@ -1637,55 +1712,226 @@
 		}
 	}
 
-	@container playlist (max-width: 46rem) {
+	@media (width >= 48rem) {
+		@container playlist (max-width: 46rem) {
+			.layout {
+				grid-template-columns: minmax(0, 1fr);
+				grid-template-rows: auto minmax(0, 1fr);
+			}
+
+			.hero {
+				display: grid;
+				container-type: inline-size;
+				grid-template-columns: 11rem minmax(0, 1fr);
+				grid-template-rows: 1fr auto;
+				gap: 0.5rem 1rem;
+			}
+
+			.cover {
+				width: 11rem;
+				grid-row: 1 / 3;
+				align-self: start;
+			}
+
+			.about {
+				gap: 0.125rem;
+				padding-top: 0.25rem;
+			}
+
+			.title,
+			.title.long {
+				font-size: 1.375rem;
+				-webkit-line-clamp: 1;
+				line-clamp: 1;
+			}
+
+			.description {
+				-webkit-line-clamp: 1;
+				line-clamp: 1;
+			}
+
+			.lead,
+			.tail {
+				height: 2.75rem;
+				font-size: 0.875rem;
+			}
+
+			.tool {
+				height: 2.25rem;
+			}
+		}
+	}
+
+	@media (width < 48rem) {
+		.page:not(.adding) {
+			height: auto !important;
+		}
+
+		.page:not(.adding) .layout {
+			height: auto;
+		}
+
 		.layout {
-			grid-template-columns: minmax(0, 1fr);
-			grid-template-rows: auto minmax(0, 1fr);
+			display: flex;
+			flex-direction: column;
 		}
 
-		.hero {
-			display: grid;
-			container-type: inline-size;
-			grid-template-columns: 11rem minmax(0, 1fr);
-			grid-template-rows: 1fr auto;
-			gap: 0.5rem 1rem;
-		}
-
-		.cover {
-			width: 11rem;
-			grid-row: 1 / 3;
-			align-self: start;
-		}
-
-		.about {
-			gap: 0.125rem;
-			padding-top: 0.25rem;
-		}
-
-		.title,
-		.title.long {
-			font-size: 1.375rem;
-			-webkit-line-clamp: 1;
-			line-clamp: 1;
-		}
-
-		.description {
-			-webkit-line-clamp: 1;
-			line-clamp: 1;
-		}
-
-		.updated {
+		.adding .hero {
 			display: none;
 		}
 
-		.lead,
-		.tail {
-			height: 2.75rem;
-			font-size: 0.875rem;
+		.adding .tracks {
+			flex: 1;
 		}
 
-		.tool {
-			height: 2.25rem;
+		.hero {
+			container-type: inline-size;
+			gap: 0.75rem;
+			overflow: visible;
+		}
+
+		.cover {
+			width: min(72%, 18rem);
+			margin-top: 0.5rem;
+			border-radius: 1.5rem;
+		}
+
+		.editing .cover {
+			width: 10rem;
+		}
+
+		.hero:not(.editing) .about {
+			align-items: center;
+			gap: 0.125rem;
+			text-align: center;
+		}
+
+		.description {
+			font-size: 0.875rem;
+			line-height: 1.25rem;
+			-webkit-line-clamp: 1;
+			line-clamp: 1;
+		}
+
+		.meta {
+			overflow: hidden;
+			max-width: 100%;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+
+		.hero-actions {
+			gap: 0;
+		}
+
+		.lead,
+		.tail,
+		.expand {
+			height: 3rem;
+		}
+
+		.tail:not(:last-child) {
+			border-radius: 0.5rem;
+		}
+
+		.expand {
+			display: grid;
+			width: 3rem;
+			border-radius: 0.5rem 1.5rem 1.5rem 0.5rem;
+			transition: border-radius var(--m3-util-easing-fast-spatial);
+		}
+
+		.expand svg {
+			width: 1.5rem;
+			height: 1.5rem;
+			transition: rotate var(--m3-util-easing-fast-spatial);
+		}
+
+		.open .expand {
+			border-radius: 1.5rem;
+		}
+
+		.open .expand svg {
+			rotate: 180deg;
+		}
+
+		.tools {
+			height: 0;
+			overflow: clip;
+			opacity: 0;
+			visibility: hidden;
+			transition:
+				height var(--m3-util-easing-fast-spatial),
+				margin-top var(--m3-util-easing-fast-spatial),
+				opacity var(--m3-util-easing),
+				visibility var(--m3-util-easing);
+		}
+
+		.open .tools {
+			height: 2.75rem;
+			margin-top: 0.5rem;
+			opacity: 1;
+			visibility: visible;
+		}
+
+		.field textarea,
+		.search input {
+			font-size: 1rem;
+		}
+
+		.tracks {
+			overflow: clip;
+		}
+
+		.head {
+			position: sticky;
+			top: -3.5rem;
+			z-index: 4;
+			padding: 0.875rem 0.75rem 0.625rem 1.25rem;
+			background: rgb(var(--m3-scheme-surface-container));
+		}
+
+		.filters {
+			margin-left: -0.5rem;
+			flex-basis: calc(100% + 0.5rem);
+		}
+
+		.search.wide {
+			width: 100%;
+			margin-left: 0;
+		}
+
+		.scroll:not(.picking) {
+			margin: 0;
+			padding: 0 0.5rem 0.75rem;
+			overflow: visible;
+			mask-image: none;
+		}
+
+		.item {
+			grid-template-columns: 3.25rem minmax(0, 1fr) auto;
+			padding: 0.4375rem 0 0.4375rem 0.5rem;
+			-webkit-tap-highlight-color: transparent;
+		}
+
+		.item.pick {
+			padding-inline: 0.5rem;
+		}
+
+		.number {
+			display: none;
+		}
+
+		.current .thumb-over {
+			opacity: 1;
+		}
+
+		.current .eq {
+			color: inherit;
+		}
+
+		.empty {
+			padding-block: 3rem;
 		}
 	}
 </style>
