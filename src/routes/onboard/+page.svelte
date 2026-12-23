@@ -1,92 +1,206 @@
 <script lang="ts">
-	import { Button, Card } from 'm3-svelte';
-	import { goto } from '$app/navigation';
-	import { createLibrary } from '$lib/library';
-	import { onMount } from 'svelte';
-	import { browser } from '$app/environment';
-	import { title } from '$lib/store';
+	import '$lib/components/wrapped/wrapped.css';
+	import '$lib/components/onboarding/onboarding.css';
+	import { onMount, tick, type Component } from 'svelte';
+	import { cubicOut, quintInOut } from 'svelte/easing';
+	import { beforeNavigate, goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
+	import Account from '$lib/components/onboarding/Account.svelte';
+	import Backdrop from '$lib/components/onboarding/Backdrop.svelte';
+	import Dock from '$lib/components/onboarding/Dock.svelte';
+	import Look from '$lib/components/onboarding/Look.svelte';
+	import Music from '$lib/components/onboarding/Music.svelte';
+	import Ready from '$lib/components/onboarding/Ready.svelte';
+	import Welcome from '$lib/components/onboarding/Welcome.svelte';
+	import { ICONS, STEP_IDS, type StepId } from '$lib/components/onboarding/types';
+	import { tracks } from '$lib/global.svelte';
+	import { importNotices, importProgress } from '$lib/library';
+	import { PLAYER_ICONS } from '$lib/playerUi';
+	import { isLoggedIn, title } from '$lib/store';
+
+	type Step = {
+		id: StepId;
+		label: string;
+		theme: string;
+		icon: string;
+		component: Component<any>;
+	};
+
+	const DETAILS: Record<StepId, Omit<Step, 'id'>> = {
+		welcome: { label: 'Welcome', theme: 'primary', icon: ICONS.note, component: Welcome },
+		look: { label: 'Theme', theme: 'primary-container', icon: ICONS.palette, component: Look },
+		music: {
+			label: 'Music',
+			theme: 'tertiary-container',
+			icon: ICONS.folder,
+			component: Music
+		},
+		account: { label: 'Account', theme: 'inverse', icon: ICONS.people, component: Account },
+		ready: { label: 'All set', theme: 'primary', icon: PLAYER_ICONS.check, component: Ready }
+	};
+	const STEPS: Step[] = STEP_IDS.map((id) => ({ id, ...DETAILS[id] }));
+
+	const stepIndex = (url: URL) =>
+		Math.max(
+			0,
+			STEPS.findIndex((step) => step.id === url.searchParams.get('step'))
+		);
+
+	const index = $derived(stepIndex(page.url));
+	const current = $derived(STEPS[index]);
+	const last = $derived(index === STEPS.length - 1);
+	const importing = $derived($importProgress?.running ?? false);
+	const status = $derived(
+		importing
+			? `Adding music, ${$importProgress?.processed.toLocaleString()} so far`
+			: `Step ${index + 1} of ${STEPS.length}`
+	);
+	const action = $derived.by(() => {
+		switch (current.id) {
+			case 'welcome':
+				return 'Get started';
+			case 'look':
+				return 'Continue';
+			case 'music':
+				return importing || tracks().length > 0 ? 'Continue' : 'Add music later';
+			case 'account':
+				return $isLoggedIn ? 'Continue' : 'Not now';
+			default:
+				return 'Start listening';
+		}
+	});
+
+	let direction = $state<1 | -1>(1);
+	let stage: HTMLElement;
+
+	const navigate = (path: string, replaceState = false) =>
+		goto(resolve(...([path] as Parameters<typeof resolve>)), {
+			replaceState,
+			keepFocus: path.startsWith('/onboard')
+		});
+	const stepPath = (id: StepId) => (id === 'welcome' ? '/onboard' : `/onboard?step=${id}`);
+
+	beforeNavigate(({ from, to }) => {
+		if (!from || to?.url.pathname !== from.url.pathname) return;
+		direction = stepIndex(to.url) >= stepIndex(from.url) ? 1 : -1;
+	});
+
+	async function go(target: number, replaceState = false) {
+		await navigate(stepPath(STEPS[target].id), replaceState);
+		await tick();
+		stage
+			.querySelector<HTMLElement>(`[data-step="${STEPS[target].id}"] h1`)
+			?.focus({ preventScroll: true });
+	}
+
+	const complete = () => localStorage.setItem('hasOnboarded', 'true');
+
+	function finish() {
+		complete();
+		void navigate(tracks().length > 0 ? '/tracks' : '/', true);
+	}
+
+	function onAuth(path: '/login' | '/register', returnTo: StepId) {
+		complete();
+		void navigate(`${path}?next=${encodeURIComponent(stepPath(returnTo))}`);
+	}
+
+	function enter(_node: Element, { dir }: { dir: 1 | -1 }) {
+		if (dir > 0) {
+			return {
+				duration: 850,
+				easing: quintInOut,
+				css: (t: number) => `z-index: 2; clip-path: circle(${t * 150}% at 50% 100%);`
+			};
+		}
+		return {
+			duration: 700,
+			easing: cubicOut,
+			css: (t: number) => `z-index: 1; transform: scale(${1.08 - 0.08 * t});`
+		};
+	}
+
+	function leave(_node: Element, { dir }: { dir: 1 | -1 }) {
+		if (dir > 0) {
+			return {
+				duration: 850,
+				easing: quintInOut,
+				css: (_t: number, u: number) =>
+					`z-index: 1; transform: scale(${1 + 0.08 * u}); filter: brightness(${1 - 0.35 * u});`
+			};
+		}
+		return {
+			duration: 700,
+			easing: quintInOut,
+			css: (t: number) => `z-index: 2; clip-path: circle(${t * 150}% at 50% 100%);`
+		};
+	}
 
 	onMount(() => {
 		title.set('Welcome');
-		if (browser) {
-			localStorage.setItem('hasOnboarded', 'true');
-		}
+		importNotices.set(false);
+		return () => importNotices.set(true);
 	});
 </script>
 
-<div class="flex min-h-[70vh] flex-col items-center justify-center px-6 py-8">
-	<div class="w-full max-w-3xl space-y-10">
-		<div class="flex flex-col items-center gap-6">
-			<div class="bg-primary-container text-on-primary-container rounded-[2rem] p-6">
-				<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 24 24">
-					<path
-						fill="currentColor"
-						d="M12 3v10.55c-.59-.34-1.27-.55-2-.55c-2.21 0-4 1.79-4 4s1.79 4 4 4s4-1.79 4-4V7h4V3z"
-					/>
-				</svg>
-			</div>
-			<h1 class="text-center text-4xl font-bold tracking-tight">Welcome to Maple</h1>
-			<p class="text-on-surface-variant max-w-xl text-center text-lg leading-relaxed">
-				Your personal music library, beautifully organized. Upload your collection and let Maple
-				sort everything into albums, artists, and playlists.
-			</p>
-			<Button variant="filled" onclick={() => createLibrary()}>
-				<svg
-					xmlns="http://www.w3.org/2000/svg"
-					width="20"
-					height="20"
-					viewBox="0 0 24 24"
-					class="mr-2"
-				>
-					<path
-						fill="currentColor"
-						d="M6 20q-.825 0-1.412-.587T4 18v-2q0-.425.288-.712T5 15t.713.288T6 16v2h12v-2q0-.425.288-.712T19 15t.713.288T20 16v2q0 .825-.587 1.413T18 20zm5-12.15L9.125 9.725q-.3.3-.712.288T7.7 9.7q-.275-.3-.288-.7t.288-.7l3.6-3.6q.15-.15.325-.212T12 4.425t.375.063t.325.212l3.6 3.6q.3.3.288.7t-.288.7q-.3.3-.712.313t-.713-.288L13 7.85V15q0 .425-.288.713T12 16t-.712-.288T11 15z"
-					/>
-				</svg>
-				Upload Your Library
-			</Button>
-		</div>
-
-		<div class="grid grid-cols-1 gap-6 md:grid-cols-2">
-			<Card variant="filled">
-				<div class="flex h-full flex-col items-center gap-4 px-4 py-6">
-					<div class="bg-primary-container text-on-primary-container rounded-2xl p-3">
-						<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24">
-							<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
-								><path
-									fill="currentColor"
-									d="M18 11h-2q-.425 0-.712-.288T15 10t.288-.712T16 9h2V7q0-.425.288-.712T19 6t.713.288T20 7v2h2q.425 0 .713.288T23 10t-.288.713T22 11h-2v2q0 .425-.288.713T19 14t-.712-.288T18 13zm-9 1q-1.65 0-2.825-1.175T5 8t1.175-2.825T9 4t2.825 1.175T13 8t-1.175 2.825T9 12m-8 6v-.8q0-.85.438-1.562T2.6 14.55q1.55-.775 3.15-1.162T9 13t3.25.388t3.15 1.162q.725.375 1.163 1.088T17 17.2v.8q0 .825-.587 1.413T15 20H3q-.825 0-1.412-.587T1 18"
-								/></svg
-							>
-						</svg>
-					</div>
-					<h2 class="text-center text-xl font-semibold">Create Account</h2>
-					<p class="text-on-surface-variant flex-grow text-center text-sm">
-						Track your listening history, connect with friends, and sync across devices.
-					</p>
-					<Button variant="tonal" onclick={() => goto('/register')}>Get Started</Button>
+<div class="onboard">
+	<main class="stage" bind:this={stage}>
+		{#each [current] as step (step.id)}
+			<section
+				class="step wt-{step.theme}"
+				data-step={step.id}
+				aria-label={step.label}
+				in:enter={{ dir: direction }}
+				out:leave={{ dir: direction }}
+			>
+				<Backdrop step={step.id} />
+				<div class="ob-scroll">
+					<step.component {onAuth} />
 				</div>
-			</Card>
+			</section>
+		{/each}
+	</main>
 
-			<Card variant="outlined">
-				<div class="flex h-full flex-col items-center gap-4 px-4 py-6">
-					<div class="bg-secondary-container text-on-secondary-container rounded-2xl p-3">
-						<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
-							><path
-								fill="currentColor"
-								d="M12 21v-2h7V5h-7V3h7q.825 0 1.413.588T21 5v14q0 .825-.587 1.413T19 21zm-2-4l-1.375-1.45l2.55-2.55H3v-2h8.175l-2.55-2.55L10 7l5 5z"
-							/></svg
-						>
-					</div>
-					<h2 class="text-center text-xl font-semibold">Sign In</h2>
-					<p class="text-on-surface-variant flex-grow text-center text-sm">
-						Already have an account? Pick up right where you left off.
-					</p>
-					<Button variant="outlined" onclick={() => goto('/login')}>Login</Button>
-				</div>
-			</Card>
-		</div>
-	</div>
+	<Dock
+		{index}
+		total={STEPS.length}
+		title={current.label}
+		{status}
+		icon={current.icon}
+		{action}
+		{last}
+		onBack={() => go(index - 1, true)}
+		onNext={() => (last ? finish() : go(index + 1))}
+		onSkip={finish}
+	/>
 </div>
 
-<style></style>
+<style>
+	.onboard {
+		--dock-space: calc(12.5rem + env(safe-area-inset-bottom, 0px));
+		position: relative;
+		height: 100dvh;
+		overflow: hidden;
+		isolation: isolate;
+		background: rgb(var(--m3-scheme-surface));
+	}
+
+	.stage,
+	.step {
+		position: absolute;
+		inset: 0;
+		overflow: hidden;
+	}
+
+	.step {
+		background: rgb(var(--bg));
+		color: rgb(var(--fg));
+	}
+
+	@media (min-width: 48rem) {
+		.onboard {
+			--dock-space: 8.5rem;
+		}
+	}
+</style>
