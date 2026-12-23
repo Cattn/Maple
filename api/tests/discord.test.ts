@@ -16,7 +16,15 @@ const png = Buffer.from(
 );
 const realFetch = globalThis.fetch;
 const sessions = new Map<string, Shown>();
-const discord = { answer: 'authorization_pending', issued: 0, posts: 0, revoked: '', refusals: 0 };
+const users = new Map<string, string>();
+const discord = {
+	answer: 'authorization_pending',
+	issued: 0,
+	posts: 0,
+	revoked: '',
+	refusals: 0,
+	user: 'listener'
+};
 let harness: Harness;
 
 function shown() {
@@ -38,15 +46,18 @@ function answer(path: string, init: RequestInit): [number, unknown] {
 	}
 	if (path === '/oauth2/token') {
 		const renewing = form.get('grant_type') === 'refresh_token';
-		if (renewing ? form.get('refresh_token') !== `refresh-${discord.issued}` : discord.answer) {
+		const user = renewing ? users.get(form.get('refresh_token') ?? '') : discord.user;
+		if (!user || (!renewing && discord.answer)) {
 			return [400, { error: renewing ? 'invalid_grant' : discord.answer }];
 		}
 		const issued = ++discord.issued;
 		const tokens = { access_token: `access-${issued}`, refresh_token: `refresh-${issued}` };
+		for (const token of Object.values(tokens)) users.set(token, user);
 		return [200, { ...tokens, expires_in: 604800 }];
 	}
-	if (authorization !== `Bearer access-${discord.issued}`) return [401, {}];
-	if (path === '/users/@me') return [200, { username: 'listener' }];
+	const user = users.get(authorization?.slice('Bearer '.length) ?? '');
+	if (!user) return [401, {}];
+	if (path === '/users/@me') return [200, { id: `id-${user}`, username: user }];
 	const body = JSON.parse(String(init.body)) as { token?: string; activities: Shown[] };
 	if (path.endsWith('/delete')) {
 		sessions.delete(body.token ?? '');
@@ -60,7 +71,7 @@ function answer(path: string, init: RequestInit): [number, unknown] {
 		discord.refusals--;
 		return [429, { retry_after: 0.1 }];
 	}
-	const token = body.token ?? `session-${discord.posts}`;
+	const token = body.token ?? `${user}-${discord.posts}`;
 	sessions.set(token, activity);
 	return [200, { token }];
 }
@@ -91,26 +102,33 @@ after(async () => {
 test('shows playback on a connected Discord profile until it is disconnected', async () => {
 	const { client, id } = await verifiedAccount(harness, 'sharer', 'sharer@example.test');
 	const path = '/user/manage/me/discord';
-	const name = async () => (await json(await client.request(path))).name;
+	const names = async () => {
+		const { accounts } = await json(await client.request(path));
+		return (accounts as { name: string }[]).map(({ name }) => name);
+	};
 	const socket = client.socket();
 	await next(socket, 'connect');
 	const track = { playbackId: 'one', title: 'A', artist: 'Artist', album: 'Album', duration: 180 };
 	const update = { playbackId: 'one', playing: true, position: 1 };
 	assert.deepEqual(await socket.emitWithAck('playbackStart', track), { ok: true });
-	assert.equal(await name(), null);
+	assert.deepEqual(await names(), []);
 	assert.equal((await harness.client().request(path)).status, 401);
 
 	const denied = next(socket, 'discord');
 	const signIn = await json(await client.post(path));
 	assert.deepEqual(signIn, { url: 'https://discord.com/activate?user_code=ABCD', code: 'ABCD' });
 	discord.answer = 'access_denied';
-	assert.deepEqual(await denied, { name: null, error: 'Discord wasn’t connected. Try again.' });
+	assert.deepEqual(await denied, {
+		accounts: [],
+		error: 'Discord wasn’t connected. Try again.'
+	});
 
 	discord.answer = '';
 	const connected = next(socket, 'discord');
 	await client.post(path);
-	assert.deepEqual(await connected, { name: 'listener' });
-	assert.equal(await name(), 'listener');
+	const listener = { id: 'id-listener', name: 'listener' };
+	assert.deepEqual(await connected, { accounts: [listener] });
+	assert.deepEqual(await names(), ['listener']);
 	const stored = () => String(harness.db.all('SELECT tokens FROM discord_accounts')[0]?.tokens);
 	assert.equal(stored().includes('refresh-1'), false);
 
@@ -151,22 +169,49 @@ test('shows playback on a connected Discord profile until it is disconnected', a
 	await socket.emitWithAck('playbackUpdate', { ...update, playing: false });
 	await until(() => sessions.size === 0);
 
-	discord.issued++;
+	users.clear();
 	const lost = next(socket, 'discord');
 	await socket.emitWithAck('playbackStart', { ...track, playbackId: 'two', title: 'Second' });
-	assert.deepEqual(await lost, { name: null });
-	assert.equal(await name(), null);
+	assert.deepEqual(await lost, { accounts: [] });
+	assert.deepEqual(await names(), []);
 
 	const again = next(socket, 'discord');
 	await client.post(path);
 	await again;
 	await until(() => shown()[0]?.details === 'Second');
-	assert.equal((await client.request(path, { method: 'DELETE' })).status, 200);
-	assert.equal(await name(), null);
-	await until(() => sessions.size === 0 && discord.revoked === `refresh-${discord.issued}`);
 
+	harness.db.run('UPDATE discord_accounts SET "discordId" = name');
+	const repeated = next(socket, 'discord');
 	await client.post(path);
-	await until(() => sessions.size === 1);
+	assert.deepEqual(await repeated, {
+		accounts: [listener],
+		error: '@listener is already connected. To add another, switch accounts on Discord first.'
+	});
+	await until(() => harness.db.all('SELECT session FROM discord_accounts')[0]?.session);
+	assert.equal(sessions.size, 1);
+	const listenerToken = `refresh-${discord.issued}`;
+	discord.user = 'second';
+	const added = next(socket, 'discord');
+	await client.post(path);
+	assert.deepEqual(await added, { accounts: [listener, { id: 'id-second', name: 'second' }] });
+	await until(() => sessions.size === 2);
+	await socket.emitWithAck('playbackStart', { ...track, playbackId: 'three', title: 'Third' });
+	await until(() => shown().every(({ details }) => details === 'Third'));
+	assert.equal(sessions.size, 2);
+
+	const removed = await client.request(`${path}/id-listener`, { method: 'DELETE' });
+	assert.equal(removed.status, 200);
+	assert.deepEqual(await names(), ['second']);
+	await until(() => sessions.size === 1 && discord.revoked === listenerToken);
+	assert.ok([...sessions.keys()][0]?.startsWith('second-'));
+
+	for (const number of [1, 2, 3, 4]) {
+		harness.db.run(
+			'INSERT INTO discord_accounts ("userId", "discordId", name, tokens) VALUES (?, ?, ?, ?)',
+			[id, String(number), String(number), 'unreadable']
+		);
+	}
+	assert.equal((await client.post(path)).status, 409);
 	assert.equal((await client.request('/user/manage/me', { method: 'DELETE' })).status, 200);
 	await until(() => sessions.size === 0);
 	assert.equal(harness.db.all('SELECT 1 FROM discord_accounts WHERE "userId" = ?', [id]).length, 0);

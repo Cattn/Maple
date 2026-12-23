@@ -225,7 +225,7 @@ test('signed artwork links are scoped, tamper-proof and expiring', async (contex
 	const now = Date.now();
 	const link = links.url(alice.id, artwork, now);
 	assert.equal((await fetch(link)).status, 404);
-	context.mock.method(harness.maple.discord, 'name', () => 'listener');
+	context.mock.method(harness.maple.discord, 'accounts', () => [{ id: '1', name: 'listener' }]);
 
 	const response = await fetch(link);
 	assert.equal(response.status, 200);

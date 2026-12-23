@@ -2,7 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto';
 import { accountRoom } from '../iomanager/io.js';
 import type { Database } from '../storage/sqlite.js';
-import type { DiscordSignIn } from '../types/discord.js';
+import type { DiscordAccount, DiscordSignIn } from '../types/discord.js';
 import { field } from '../types/record.js';
 import type { MapleServer } from '../types/socket.js';
 
@@ -15,6 +15,7 @@ const EXPIRY_MARGIN_MS = 60 * 1000;
 const TIMESTAMP_SLACK_MS = 2000;
 
 export const DISCORD_APP = '1360456499263963156';
+export const MAX_DISCORD_ACCOUNTS = 5;
 
 export interface Activity {
 	details: string;
@@ -29,8 +30,12 @@ interface Tokens {
 	expiresAt: number;
 }
 
+interface Account extends DiscordAccount {
+	tokens: string;
+	session: string | null;
+}
+
 interface Share {
-	activity: Activity | null;
 	sent?: Activity;
 	sentAt: number;
 	running: boolean;
@@ -82,6 +87,7 @@ function changed({ timestamps: a, ...before }: Activity, { timestamps: b, ...aft
 
 export class DiscordManager {
 	private readonly signIns = new Map<string, symbol>();
+	private readonly activities = new Map<string, Activity>();
 	private readonly shares = new Map<string, Share>();
 
 	constructor(
@@ -90,64 +96,63 @@ export class DiscordManager {
 		private readonly secret: string
 	) {}
 
-	name(id: string) {
-		return this.row(id)?.name ?? null;
+	accounts(userId: string): DiscordAccount[] {
+		return this.rows(userId).map(({ id, name }) => ({ id, name }));
 	}
 
-	async connect(id: string): Promise<DiscordSignIn | undefined> {
+	async connect(userId: string): Promise<DiscordSignIn | undefined> {
 		const scope = 'openid sdk.social_layer_presence';
 		const { reply } = await oauth('/device/authorize', { scope });
 		const device = field(reply, 'device_code');
 		const url = field(reply, 'verification_uri_complete');
 		if (typeof device !== 'string' || typeof url !== 'string') return undefined;
-		const signIn = Symbol(id);
-		this.signIns.set(id, signIn);
+		const signIn = Symbol(userId);
+		this.signIns.set(userId, signIn);
 		const interval = Number(field(reply, 'interval') ?? 5) * 1000;
 		const expiresAt = Date.now() + Number(field(reply, 'expires_in')) * 1000;
-		void this.finish(id, signIn, device, interval, expiresAt).catch((error: unknown) => {
+		void this.finish(userId, signIn, device, interval, expiresAt).catch((error: unknown) => {
 			console.error('[DISCORD] Sign-in failed:', error);
-			this.notify(id, 'Could not connect Discord. Try again.');
+			this.notify(userId, 'Could not connect Discord. Try again.');
 		});
 		return { url, code: String(field(reply, 'user_code')) };
 	}
 
-	disconnect(id: string) {
-		this.signIns.delete(id);
-		const row = this.row(id);
-		this.db.run('DELETE FROM discord_accounts WHERE "userId" = ?', [id]);
-		this.notify(id);
-		if (row) void this.revoke(row).catch(() => console.error('[DISCORD] Revoking access failed'));
+	disconnect(userId: string, id?: string) {
+		if (!id) this.signIns.delete(userId);
+		for (const account of this.rows(userId)) {
+			if (id && account.id !== id) continue;
+			this.db.run('DELETE FROM discord_accounts WHERE "userId" = ? AND "discordId" = ?', [
+				userId,
+				account.id
+			]);
+			void this.revoke(account).catch(() => console.error('[DISCORD] Revoking access failed'));
+		}
+		this.notify(userId);
 	}
 
-	show(id: string, activity: Activity | null) {
-		const share = this.shares.get(id) ?? {
-			activity,
-			sentAt: 0,
-			running: false,
-			buttons: 0,
-			failures: 0
-		};
-		share.activity = activity;
-		this.shares.set(id, share);
-		void this.sync(id, share);
+	show(userId: string, activity: Activity | null) {
+		if (activity) this.activities.set(userId, activity);
+		else this.activities.delete(userId);
+		for (const { id } of this.rows(userId)) void this.sync(userId, id);
 	}
 
-	private row(id: string) {
-		const row = this.db.all(
-			'SELECT name, tokens, session FROM discord_accounts WHERE "userId" = ?',
-			[id]
-		)[0];
-		return (
-			row && {
+	private rows(userId: string): Account[] {
+		return this.db
+			.all('SELECT * FROM discord_accounts WHERE "userId" = ? ORDER BY rowid', [userId])
+			.map((row) => ({
+				id: String(row.discordId),
 				name: String(row.name),
 				tokens: String(row.tokens),
 				session: typeof row.session === 'string' ? row.session : null
-			}
-		);
+			}));
 	}
 
-	private notify(id: string, error?: string) {
-		this.io.to(accountRoom(id)).emit('discord', { name: this.name(id), error });
+	private account(userId: string, id: string) {
+		return this.rows(userId).find((account) => account.id === id);
+	}
+
+	private notify(userId: string, error?: string) {
+		this.io.to(accountRoom(userId)).emit('discord', { accounts: this.accounts(userId), error });
 	}
 
 	private encrypt(tokens: Tokens) {
@@ -159,7 +164,7 @@ export class DiscordManager {
 	}
 
 	private async finish(
-		id: string,
+		userId: string,
 		signIn: symbol,
 		device: string,
 		interval: number,
@@ -167,42 +172,50 @@ export class DiscordManager {
 	) {
 		while (Date.now() < expiresAt) {
 			await sleep(interval, undefined, { ref: false });
-			if (this.signIns.get(id) !== signIn) return;
+			if (this.signIns.get(userId) !== signIn) return;
 			const { reply } = await oauth('/token', { grant_type: DEVICE_GRANT, device_code: device });
 			const tokens = toTokens(reply);
 			if (tokens) {
 				const { reply: user } = await call('/users/@me', undefined, tokens.access);
 				const encrypted = await this.encrypt(tokens);
-				if (this.signIns.get(id) !== signIn) return;
-				this.signIns.delete(id);
-				this.db.run('INSERT OR REPLACE INTO discord_accounts VALUES (?, ?, ?, NULL)', [
-					id,
-					String(field(user, 'username')),
-					encrypted
-				]);
-				this.notify(id);
-				const share = this.shares.get(id);
-				if (share) {
-					share.sent = undefined;
-					void this.sync(id, share);
-				}
+				if (this.signIns.get(userId) !== signIn) return;
+				this.signIns.delete(userId);
+				const id = field(user, 'id');
+				const name = field(user, 'username');
+				if (typeof id !== 'string' || typeof name !== 'string') break;
+				this.db.run(
+					'UPDATE discord_accounts SET "discordId" = ? WHERE "userId" = ? AND "discordId" = ?',
+					[id, userId, name]
+				);
+				const known = this.account(userId, id);
+				this.db.run(
+					'INSERT INTO discord_accounts ("userId", "discordId", name, tokens) VALUES (?, ?, ?, ?) ' +
+						'ON CONFLICT DO UPDATE SET name = excluded.name, tokens = excluded.tokens',
+					[userId, id, name, encrypted]
+				);
+				this.notify(
+					userId,
+					known &&
+						`@${name} is already connected. To add another, switch accounts on Discord first.`
+				);
+				void this.sync(userId, id);
 				return;
 			}
 			const error = field(reply, 'error');
 			if (error === 'slow_down') interval += 5000;
 			else if (error !== 'authorization_pending') break;
 		}
-		this.signIns.delete(id);
-		this.notify(id, 'Discord wasn’t connected. Try again.');
+		this.signIns.delete(userId);
+		this.notify(userId, 'Discord wasn’t connected. Try again.');
 	}
 
-	private async revoke({ tokens, session }: { tokens: string; session: string | null }) {
+	private async revoke({ tokens, session }: Account) {
 		const { access, refresh } = await this.decrypt(tokens);
 		if (session) await call('/users/@me/headless-sessions/delete', { token: session }, access);
 		await oauth('/token/revoke', { token: refresh, token_type_hint: 'refresh_token' });
 	}
 
-	private async accessToken(id: string, encrypted: string) {
+	private async accessToken(userId: string, { id, tokens: encrypted }: Account) {
 		const tokens = await this.decrypt(encrypted);
 		if (tokens.expiresAt - EXPIRY_MARGIN_MS > Date.now()) return tokens.access;
 		const { reply } = await oauth('/token', {
@@ -211,34 +224,44 @@ export class DiscordManager {
 		});
 		const renewed = toTokens(reply);
 		if (renewed) {
-			this.db.run('UPDATE discord_accounts SET tokens = ? WHERE "userId" = ? AND tokens = ?', [
-				await this.encrypt(renewed),
-				id,
-				encrypted
-			]);
+			await this.replaceTokens(userId, id, encrypted, renewed);
 			return renewed.access;
 		}
 		if (field(reply, 'error') !== 'invalid_grant') throw new Error('Refreshing access failed');
-		this.db.run('DELETE FROM discord_accounts WHERE "userId" = ? AND tokens = ?', [id, encrypted]);
-		this.notify(id);
+		this.db.run(
+			'DELETE FROM discord_accounts WHERE "userId" = ? AND "discordId" = ? AND tokens = ?',
+			[userId, id, encrypted]
+		);
+		this.notify(userId);
 	}
 
-	private due(id: string, { activity, sent, sentAt }: Share) {
-		const row = this.row(id);
-		if (!row) return false;
-		if (!activity) return row.session !== null;
+	private async replaceTokens(userId: string, id: string, previous: string, tokens: Tokens) {
+		this.db.run(
+			'UPDATE discord_accounts SET tokens = ? WHERE "userId" = ? AND "discordId" = ? AND tokens = ?',
+			[await this.encrypt(tokens), userId, id, previous]
+		);
+	}
+
+	private due(userId: string, id: string, { sent, sentAt }: Share) {
+		const account = this.account(userId, id);
+		if (!account) return false;
+		const activity = this.activities.get(userId);
+		if (!activity) return account.session !== null;
 		return !sent || changed(sent, activity) || Date.now() - sentAt > RENEW_MS;
 	}
 
-	private async sync(id: string, share: Share) {
+	private async sync(userId: string, id: string) {
+		const key = `${userId}:${id}`;
+		const share = this.shares.get(key) ?? { sentAt: 0, running: false, buttons: 0, failures: 0 };
 		if (share.running) return;
 		share.running = true;
+		this.shares.set(key, share);
 		try {
 			let wait = SETTLE_MS;
-			while (this.due(id, share)) {
+			while (this.due(userId, id, share)) {
 				await sleep(wait, undefined, { ref: false });
-				if (!this.due(id, share)) break;
-				const retryAfter = await this.push(id, share).catch((error: unknown) => {
+				if (!this.due(userId, id, share)) break;
+				const retryAfter = await this.push(userId, id, share).catch((error: unknown) => {
 					console.error('[DISCORD] Updating a profile failed:', error);
 					return Math.min(MAX_BACKOFF_MS, 5000 * 2 ** Math.min(share.failures++, 4));
 				});
@@ -248,21 +271,24 @@ export class DiscordManager {
 			console.error('[DISCORD] Sharing playback failed:', error);
 		} finally {
 			share.running = false;
-			if (!share.activity) this.shares.delete(id);
+			if (!this.activities.has(userId) || !this.account(userId, id)) this.shares.delete(key);
 		}
 	}
 
-	private async push(id: string, share: Share) {
-		const { activity } = share;
-		const row = this.row(id);
-		const token = row && (await this.accessToken(id, row.tokens));
-		if (!row || !token) return;
+	private async push(userId: string, id: string, share: Share) {
+		const activity = this.activities.get(userId);
+		const account = this.account(userId, id);
+		const token = account && (await this.accessToken(userId, account));
+		if (!account || !token) return;
 		const save = (session: string | null) =>
-			this.db.run('UPDATE discord_accounts SET session = ? WHERE "userId" = ?', [session, id]);
+			this.db.run(
+				'UPDATE discord_accounts SET session = ? WHERE "userId" = ? AND "discordId" = ?',
+				[session, userId, id]
+			);
 		if (!activity) {
 			save(null);
 			share.sent = undefined;
-			await call('/users/@me/headless-sessions/delete', { token: row.session }, token);
+			await call('/users/@me/headless-sessions/delete', { token: account.session }, token);
 			return;
 		}
 		const { timestamps, ...shown } = activity;
@@ -284,7 +310,7 @@ export class DiscordManager {
 						}
 					}
 				],
-				token: row.session ?? undefined
+				token: account.session ?? undefined
 			},
 			token
 		);
@@ -294,18 +320,14 @@ export class DiscordManager {
 			share.failures = 0;
 		} else if (status === 429) return Number(field(reply, 'retry_after') ?? 5) * 1000;
 		else if (status === 401) {
-			const tokens = await this.decrypt(row.tokens);
-			this.db.run('UPDATE discord_accounts SET tokens = ? WHERE "userId" = ? AND tokens = ?', [
-				await this.encrypt({ ...tokens, expiresAt: 0 }),
-				id,
-				row.tokens
-			]);
+			const tokens = await this.decrypt(account.tokens);
+			await this.replaceTokens(userId, id, account.tokens, { ...tokens, expiresAt: 0 });
 			throw new Error('Access was refused');
 		} else if (status < 400 || status >= 500) throw new Error(`Discord answered ${status}`);
 		else if (status === 400 && share.buttons < buttonFormats.length - 1) {
 			share.buttons++;
 			return;
-		} else if (row.session) {
+		} else if (account.session) {
 			save(null);
 			return;
 		} else console.warn(`[DISCORD] An activity was refused (${status}):`, reply);
