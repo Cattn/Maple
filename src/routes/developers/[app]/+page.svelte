@@ -6,12 +6,14 @@
 	import { loadSession } from '$lib/api/auth';
 	import {
 		createOwnApp,
+		createToken,
 		deleteOwnApp,
 		getOwnApp,
+		removeToken,
 		setOwnAppIcon,
 		updateOwnApp
 	} from '$lib/api/ownApps';
-	import { linkedBy, people, SCOPES } from '$lib/apps';
+	import { day, lastUsed, linkedBy, people, SCOPES } from '$lib/apps';
 	import AppIcon from '$lib/components/AppIcon.svelte';
 	import { confirmDialog } from '$lib/confirm.svelte';
 	import { prepareProfilePhoto } from '$lib/profilePhoto';
@@ -43,7 +45,8 @@
 	let tried = $state(false);
 	let message = $state('');
 	let busy = $state(false);
-	let copied = $state(false);
+	let copied = $state('');
+	let token = $state('');
 
 	const nameIssue = $derived(tried || name ? firstIssue(appNameSchema.safeParse(name)) : undefined);
 	const websiteIssue = $derived(
@@ -77,6 +80,7 @@
 		loadedId = wanted;
 		ready = false;
 		missing = '';
+		token = '';
 		void (async () => {
 			if (!(await loadSession())) {
 				const login = `/login?next=${encodeURIComponent(page.url.pathname)}`;
@@ -153,7 +157,9 @@
 			headline: `Delete ${app.name}?`,
 			message: app.users
 				? `${people(app.users)} will be unlinked, and the client ID stops working. This can’t be undone.`
-				: 'The client ID stops working. This can’t be undone.',
+				: app.token
+					? 'The client ID and your personal token stop working. This can’t be undone.'
+					: 'The client ID stops working. This can’t be undone.',
 			confirmLabel: 'Delete'
 		});
 		if (!confirmed) return;
@@ -164,15 +170,48 @@
 		else await goto(resolve('/developers'));
 	}
 
-	async function copyId() {
-		if (!app) return;
+	async function copy(value: string) {
 		try {
-			await navigator.clipboard.writeText(app.clientId);
-			copied = true;
-			setTimeout(() => (copied = false), 2000);
+			await navigator.clipboard.writeText(value);
+			copied = value;
+			setTimeout(() => (copied = ''), 2000);
 		} catch {
-			toast.error('Could not copy the client ID.');
+			toast.error('Could not copy it. Select it and copy it yourself.');
 		}
+	}
+
+	async function makeToken() {
+		if (!app || busy) return;
+		if (app.token) {
+			const confirmed = await confirmDialog({
+				headline: 'Replace your personal token?',
+				message: 'Anything using the old one stops working right away.',
+				confirmLabel: 'Replace'
+			});
+			if (!confirmed) return;
+		}
+		busy = true;
+		const { data, error } = await createToken(app.clientId);
+		busy = false;
+		if (!data) return toast.error(error);
+		token = data.token;
+		app = { ...app, token: { createdAt: new Date().toISOString(), lastUsedAt: null } };
+	}
+
+	async function dropToken() {
+		if (!app || busy) return;
+		const confirmed = await confirmDialog({
+			headline: 'Remove your personal token?',
+			message: 'Anything using it stops working right away.',
+			confirmLabel: 'Remove'
+		});
+		if (!confirmed) return;
+		busy = true;
+		const { error } = await removeToken(app.clientId);
+		busy = false;
+		if (error) return toast.error(error);
+		token = '';
+		app = { ...app, token: null };
 	}
 </script>
 
@@ -197,19 +236,65 @@
 	{:else if ready}
 		<form class="flex flex-col gap-5" onsubmit={save}>
 			{#if app}
-				<section class={cardClass}>
+				<section class={[cardClass, 'divide-outline-variant/40 divide-y']}>
 					<div class="flex items-center justify-between gap-4 px-5 py-4">
 						<div class="min-w-0">
 							<h2 class="text-on-surface text-sm font-semibold">Client ID</h2>
 							<p class="text-on-surface mt-1 font-mono text-sm break-all">{app.clientId}</p>
 							<p class="text-on-surface-variant mt-1 text-xs">
-								Use this in your code. It doesn’t need to be kept secret.
+								For linking any account. It doesn’t need to be kept secret.
+								<a
+									href="https://docs.maple.music/quick-start"
+									target="_blank"
+									rel="external noopener"
+									class="text-primary font-semibold">Quick start</a
+								>
 							</p>
 						</div>
-						<Button variant="tonal" type="button" onclick={copyId}
-							>{copied ? 'Copied' : 'Copy'}</Button
+						<Button variant="tonal" type="button" onclick={() => app && copy(app.clientId)}
+							>{copied === app.clientId ? 'Copied' : 'Copy'}</Button
 						>
 					</div>
+					{#if !app.blocked}
+						<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-5 py-4">
+							<div class="min-w-0 flex-1 basis-60">
+								<h2 class="text-on-surface text-sm font-semibold">Personal token</h2>
+								{#if token}
+									<p class="text-on-surface mt-1 font-mono text-sm break-all">{token}</p>
+									<p class="text-on-surface-variant mt-1 text-xs">
+										Copy it now, because you won’t see it again. Keep it private: anyone who has it
+										can use this app as you.
+									</p>
+								{:else}
+									<p class="text-on-surface-variant mt-1 text-xs">
+										{#if app.token}
+											Created {day(app.token.createdAt)} · {lastUsed(app.token.lastUsedAt)}
+										{:else}
+											For your own account only, without linking. Good for scripts.
+										{/if}
+									</p>
+								{/if}
+							</div>
+							<div class="flex items-center gap-2">
+								{#if token}
+									<Button variant="filled" type="button" onclick={() => copy(token)}
+										>{copied === token ? 'Copied' : 'Copy'}</Button
+									>
+								{:else if app.token}
+									<Button variant="text" type="button" disabled={busy} onclick={dropToken}
+										>Remove</Button
+									>
+									<Button variant="tonal" type="button" disabled={busy} onclick={makeToken}
+										>Replace</Button
+									>
+								{:else}
+									<Button variant="tonal" type="button" disabled={busy} onclick={makeToken}
+										>Create token</Button
+									>
+								{/if}
+							</div>
+						</div>
+					{/if}
 				</section>
 			{/if}
 

@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { errorMessage } from '$lib/api/auth';
-	import { listLinkedApps, removeLinkedApp, type LinkedApp } from '$lib/apps';
+	import { day, lastUsed, listLinkedApps, removeLinkedApp, type LinkedApp } from '$lib/apps';
 	import { confirmDialog } from '$lib/confirm.svelte';
 	import { accountDevices } from '$lib/devices';
 	import { toast } from '$lib/toast';
@@ -34,23 +34,20 @@
 		void load();
 	});
 
-	function day(value: string) {
-		const date = new Date(value);
-		if (date.toDateString() === new Date().toDateString()) return 'today';
-		return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-	}
-
 	function usage(app: LinkedApp) {
-		const used = app.lastUsedAt ? `Last used ${day(app.lastUsedAt)}` : 'Not used yet';
-		const installs = apps?.filter(({ clientId }) => clientId === app.clientId).length ?? 0;
+		const used = lastUsed(app.lastUsedAt);
+		if (app.personal) return `Personal token · ${used}`;
+		const installs =
+			apps?.filter(({ clientId, personal }) => clientId === app.clientId && !personal).length ?? 0;
 		return installs > 1 ? `Linked ${day(app.createdAt)} · ${used}` : used;
 	}
 
 	async function remove(app: LinkedApp) {
 		const confirmed = await confirmDialog({
 			headline: `Remove ${app.name}?`,
-			message:
-				'It loses access to your Maple account right away. To use it again, link it with a new code.',
+			message: app.personal
+				? 'Anything using this personal token stops working right away.'
+				: 'It loses access to your Maple account right away. To use it again, link it with a new code.',
 			confirmLabel: 'Remove'
 		});
 		if (!confirmed) return;

@@ -14,4 +14,5 @@ export interface OwnApp extends AppIdentity {
 	users: number;
 	blocked: boolean;
 	createdAt: string;
+	token: { createdAt: string; lastUsedAt: string | null } | null;
 }

@@ -12,6 +12,7 @@ export interface AppDetails extends AppIdentity {
 export interface LinkedApp extends AppIdentity {
 	id: string;
 	website: string | null;
+	personal: boolean;
 	scopes: Scope[];
 	createdAt: string;
 	lastUsedAt: string | null;
@@ -36,6 +37,16 @@ export const SCOPES: Record<Scope, Permission> = {
 	'connect:device': { title: 'Appear in Maple Connect' },
 	'connect:remote': { title: 'See and control your Maple devices' }
 };
+
+export function day(value: string) {
+	const date = new Date(value);
+	if (date.toDateString() === new Date().toDateString()) return 'today';
+	return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+export function lastUsed(value: string | null) {
+	return value ? `Last used ${day(value)}` : 'Not used yet';
+}
 
 export function people(count: number) {
 	return count === 1 ? '1 person' : `${count} people`;

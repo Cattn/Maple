@@ -30,7 +30,15 @@
 	<header class="mb-6 flex items-center justify-between gap-4">
 		<div class="min-w-0">
 			<h1 class="text-on-surface text-3xl font-black tracking-tight sm:text-4xl">Your apps</h1>
-			<p class="text-on-surface-variant mt-1 text-sm">Apps you’ve made that work with Maple.</p>
+			<p class="text-on-surface-variant mt-1 text-sm">
+				Apps you’ve made that work with Maple.
+				<a
+					href="https://docs.maple.music"
+					target="_blank"
+					rel="external noopener"
+					class="text-primary font-semibold">Read the docs</a
+				>
+			</p>
 		</div>
 		{#if apps?.length}
 			<Button variant="filled" onclick={() => goto(resolve('/developers/[app]', { app: 'new' }))}

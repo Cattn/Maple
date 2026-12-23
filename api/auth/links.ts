@@ -1,11 +1,12 @@
-import { createHash } from 'node:crypto';
-import type { Database, Row } from '../storage/sqlite.js';
+import { createHash, randomBytes } from 'node:crypto';
+import type { Database, Row, Statements } from '../storage/sqlite.js';
 import type { AppIdentity } from '../types/app.js';
 import type { AppUser } from '../types/auth.js';
 import { toScopes } from './scopes.js';
 
 const USED_INTERVAL_MS = 5 * 60 * 1000;
 const ROTATED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const PERSONAL_PREFIX = 'maple_';
 
 const activeSql =
 	'JOIN auth_oauth_client client ON client."clientId" = link."clientId" AND client.disabled IS NOT 1 ' +
@@ -42,8 +43,18 @@ export function appDetails(db: Database, clientId: string) {
 	);
 }
 
-export function appUser(db: Database, token: string): AppUser | undefined {
-	const row = db.all(
+function personalRow(db: Database, token: string) {
+	return db.all(
+		'SELECT link.id, link."userId", link."clientId", client.name, client.icon, client.scopes ' +
+			'FROM auth_app_link link ' +
+			activeSql +
+			'WHERE link."tokenHash" = ? AND client."userId" = link."userId"',
+		[hashToken(token)]
+	)[0];
+}
+
+function linkedRow(db: Database, token: string) {
+	return db.all(
 		'SELECT link.id, link."userId", link."clientId", client.name, client.icon, access.scopes FROM auth_oauth_access_token access ' +
 			'JOIN auth_oauth_refresh_token refresh ON refresh.id = access."refreshId" ' +
 			'JOIN auth_app_link link ON link.id = refresh."referenceId" ' +
@@ -51,6 +62,10 @@ export function appUser(db: Database, token: string): AppUser | undefined {
 			'WHERE access.token = ? AND access."expiresAt" > ? AND access.revoked IS NULL',
 		[hashToken(token), new Date().toISOString()]
 	)[0];
+}
+
+export function appUser(db: Database, token: string): AppUser | undefined {
+	const row = token.startsWith(PERSONAL_PREFIX) ? personalRow(db, token) : linkedRow(db, token);
 	if (!row) return undefined;
 	const linkId = String(row.id);
 	markUsed(db, linkId);
@@ -65,13 +80,13 @@ export function appUser(db: Database, token: string): AppUser | undefined {
 
 export function linkExpiry(db: Database, { id, linkId }: AppUser) {
 	const row = db.all(
-		'SELECT MAX(refresh."expiresAt") AS "expiresAt" FROM auth_app_link link ' +
-			'JOIN auth_oauth_refresh_token refresh ON refresh."referenceId" = link.id ' +
+		'SELECT link."tokenHash", MAX(refresh."expiresAt") AS "expiresAt" FROM auth_app_link link ' +
+			'LEFT JOIN auth_oauth_refresh_token refresh ON refresh."referenceId" = link.id ' +
 			activeSql +
-			'WHERE link.id = ? AND link."userId" = ?',
+			'WHERE link.id = ? AND link."userId" = ? GROUP BY link.id',
 		[linkId, id]
 	)[0];
-	return Date.parse(String(row?.expiresAt));
+	return row?.tokenHash ? Infinity : Date.parse(String(row?.expiresAt));
 }
 
 function markUsed(db: Database, linkId: string) {
@@ -86,22 +101,43 @@ export function linkedApps(db: Database, userId: string) {
 	const now = new Date().toISOString();
 	return db
 		.all(
-			'SELECT link.id, link."clientId", client.name, client.uri, client.icon, refresh.scopes, ' +
-				'link."createdAt", link."lastUsedAt" FROM auth_app_link link ' +
+			'SELECT link.id, link."clientId", client.name, client.uri, client.icon, link."tokenHash", ' +
+				'COALESCE(refresh.scopes, client.scopes) AS scopes, link."createdAt", link."lastUsedAt" FROM auth_app_link link ' +
 				'JOIN auth_oauth_client client ON client."clientId" = link."clientId" ' +
-				'JOIN auth_oauth_refresh_token refresh ON refresh."referenceId" = link.id ' +
+				'LEFT JOIN auth_oauth_refresh_token refresh ON refresh."referenceId" = link.id ' +
 				'AND refresh.revoked IS NULL AND refresh."expiresAt" > ? ' +
-				'WHERE link."userId" = ? ORDER BY COALESCE(link."lastUsedAt", link."createdAt") DESC',
+				'WHERE link."userId" = ? AND (refresh.id IS NOT NULL OR link."tokenHash" IS NOT NULL) ' +
+				'ORDER BY COALESCE(link."lastUsedAt", link."createdAt") DESC',
 			[now, userId]
 		)
 		.map((row) => ({
 			id: String(row.id),
 			...identity(row),
 			website: text(row.uri),
+			personal: row.tokenHash !== null,
 			scopes: [...toScopes(row.scopes)],
 			createdAt: String(row.createdAt),
 			lastUsedAt: text(row.lastUsedAt)
 		}));
+}
+
+export function createPersonalToken(transaction: Statements, userId: string, clientId: string) {
+	const token = PERSONAL_PREFIX + randomBytes(32).toString('base64url');
+	removePersonalToken(transaction, userId, clientId);
+	transaction.run(
+		'INSERT INTO auth_app_link (id, "clientId", "userId", "createdAt", "tokenHash") VALUES (?, ?, ?, ?, ?)',
+		[randomBytes(16).toString('hex'), clientId, userId, new Date().toISOString(), hashToken(token)]
+	);
+	return token;
+}
+
+export function removePersonalToken(db: Statements, userId: string, clientId: string) {
+	return (
+		db.run(
+			'DELETE FROM auth_app_link WHERE "clientId" = ? AND "userId" = ? AND "tokenHash" IS NOT NULL',
+			[clientId, userId]
+		) > 0
+	);
 }
 
 export function removeLink(db: Database, userId: string, linkId: string) {

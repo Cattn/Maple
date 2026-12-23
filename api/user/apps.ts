@@ -58,6 +58,21 @@ export function createAppsRouter({ io, auth, db, ownApps }: Services) {
 		return res.status(200).json({ message: 'App deleted.' });
 	});
 
+	router.post('/:clientId/token', (req, res) => {
+		const token = ownApps.createToken(accountId(req), req.params.clientId);
+		if (!token) return res.status(404).json(missing);
+		disconnectRemovedApps(io, db);
+		return res.status(201).json({ token });
+	});
+
+	router.delete('/:clientId/token', (req, res) => {
+		if (!ownApps.removeToken(accountId(req), req.params.clientId)) {
+			return res.status(404).json({ error: 'That token no longer exists.' });
+		}
+		disconnectRemovedApps(io, db);
+		return res.status(200).json({ message: 'Token removed.' });
+	});
+
 	router.put('/:clientId/icon', upload.single('icon'), (req, res) => {
 		const format = req.file && imageFormat(req.file.buffer);
 		if (!req.file || !format || format.type === 'image/gif') {

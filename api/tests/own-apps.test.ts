@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import { io as connect } from 'socket.io-client';
+import { pruneTokens } from '../auth/links.js';
 import { json, next, startMaple, testEnv, verifiedAccount, type Harness } from './harness.js';
 
 const run = promisify(execFile);
@@ -95,7 +96,8 @@ test('lets a user make an app that others can link', async () => {
 				scopes: ['connect:device'],
 				users: 1,
 				blocked: false,
-				createdAt: ''
+				createdAt: '',
+				token: null
 			}
 		);
 		const refused = await post(harness, '/api/auth/device/code', {
@@ -228,6 +230,117 @@ test('stores icons and unlinks everyone when an app is deleted', async () => {
 	}
 });
 
+test('gives the owner a personal token with the permissions the app has now', async () => {
+	const harness = await start();
+	try {
+		const maker = await verifiedAccount(harness, 'self', 'self@example.test');
+		const other = await verifiedAccount(harness, 'nosy', 'nosy@example.test');
+		const { clientId } = await create(maker);
+		const target = `/user/apps/${clientId}/token`;
+		const make = async () => {
+			const response = await maker.client.post(target);
+			assert.equal(response.status, 201);
+			return String((await json(response)).token);
+		};
+		const as = (token: string, path = '/get/me') =>
+			fetch(new URL(path, harness.base), { headers: { authorization: `Bearer ${token}` } });
+		assert.equal((await other.client.post(target)).status, 404);
+		assert.equal((await maker.client.post('/user/apps/maple-radio/token')).status, 404);
+
+		const token = await make();
+		assert.match(token, /^maple_[\w-]{43}$/);
+		const me = await json(await as(token));
+		assert.equal(me.id, maker.id);
+		assert.equal('listening' in me, false);
+		assert.equal((await as(token, '/user/apps')).status, 403);
+		assert.equal((await as(token, '/api/auth/list-sessions')).status, 401);
+		assert.equal((await as(`${token}x`)).status, 401);
+		assert.equal(
+			JSON.stringify(harness.db.all('SELECT * FROM auth_app_link')).includes(token),
+			false
+		);
+
+		const app = (await json(await maker.client.request(`/user/apps/${clientId}`))) as {
+			users: number;
+			token: { lastUsedAt: string | null };
+		};
+		assert.equal(app.users, 0);
+		assert.notEqual(app.token.lastUsedAt, null);
+		const [linked] = (await (await maker.client.request('/api/auth/linked-apps')).json()) as {
+			id: string;
+			personal: boolean;
+			scopes: string[];
+		}[];
+		assert.equal(linked?.personal, true);
+		assert.deepEqual(linked?.scopes, ['connect:device']);
+
+		const socket = appSocket(harness, token);
+		await next(socket, 'connect');
+		const registration = {
+			id: crypto.randomUUID(),
+			name: 'Script',
+			capabilities: { control: true }
+		};
+		assert.equal((await socket.emitWithAck('peer:register', registration)).ok, true);
+		const narrowed = next(socket, 'disconnect');
+		const scopes = ['listening:read'];
+		await put(maker, `/user/apps/${clientId}`, { name: 'Renamed', website: null, scopes });
+		await narrowed;
+		assert.equal('listening' in (await json(await as(token))), true);
+
+		const again = appSocket(harness, token);
+		await next(again, 'connect');
+		const replaced = next(again, 'disconnect');
+		const second = await make();
+		await replaced;
+		assert.equal((await as(token)).status, 401);
+		assert.equal((await as(second)).status, 200);
+		assert.equal(harness.db.all('SELECT id FROM auth_app_link').length, 1);
+
+		const removed = await maker.client.request(target, { method: 'DELETE' });
+		assert.equal(removed.status, 200);
+		assert.equal((await maker.client.request(target, { method: 'DELETE' })).status, 404);
+		assert.equal((await as(second)).status, 401);
+	} finally {
+		await harness.close();
+	}
+});
+
+test('keeps personal tokens and links apart', async () => {
+	const harness = await start();
+	try {
+		const maker = await verifiedAccount(harness, 'both', 'both@example.test');
+		const { clientId } = await create(maker);
+		const created = await maker.client.post(`/user/apps/${clientId}/token`);
+		const token = String((await json(created)).token);
+		const linked = await link(harness, maker, clientId, 'offline_access connect:device');
+		const as = async (value: string) =>
+			(
+				await fetch(new URL('/get/me', harness.base), {
+					headers: { authorization: `Bearer ${value}` }
+				})
+			).status;
+		pruneTokens(harness.db);
+		const list = async () =>
+			(await (await maker.client.request('/api/auth/linked-apps')).json()) as {
+				id: string;
+				personal: boolean;
+			}[];
+		assert.deepEqual((await list()).map(({ personal }) => personal).sort(), [false, true]);
+		const personal = (await list()).find((entry) => entry.personal);
+		await maker.client.post('/api/auth/linked-apps/remove', { id: personal?.id });
+		assert.deepEqual([await as(token), await as(linked.access_token)], [401, 200]);
+
+		const next = String(
+			(await json(await maker.client.post(`/user/apps/${clientId}/token`))).token
+		);
+		await maker.client.request(`/user/apps/${clientId}`, { method: 'DELETE' });
+		assert.deepEqual([await as(next), await as(linked.access_token)], [401, 401]);
+	} finally {
+		await harness.close();
+	}
+});
+
 test('blocks and verifies apps from the command line', async () => {
 	const harness = await start();
 	try {
@@ -245,14 +358,19 @@ test('blocks and verifies apps from the command line', async () => {
 			maker.client.request(`/api/auth/linked-apps/details?client_id=${clientId}`);
 		assert.equal((await json(await details())).verified, true);
 
+		const own = String((await json(await maker.client.post(`/user/apps/${clientId}/token`))).token);
 		await apps('block', clientId);
 		assert.equal((await details()).status, 404);
+		const blocked = await fetch(new URL('/get/me', harness.base), {
+			headers: { authorization: `Bearer ${own}` }
+		});
+		assert.equal(blocked.status, 401);
 		const me = await fetch(new URL('/get/me', harness.base), {
 			headers: { authorization: `Bearer ${tokens.access_token}` }
 		});
 		assert.equal(me.status, 401);
-		const own = await json(await maker.client.request(`/user/apps/${clientId}`));
-		assert.equal(own.blocked, true);
+		const app = await json(await maker.client.request(`/user/apps/${clientId}`));
+		assert.equal(app.blocked, true);
 		const code = { client_id: clientId, scope: 'offline_access' };
 		assert.equal((await post(harness, '/api/auth/device/code', code)).status, 400);
 		await apps('unblock', clientId);

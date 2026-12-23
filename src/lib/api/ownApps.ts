@@ -32,6 +32,12 @@ export const updateOwnApp = (clientId: string, input: AppInput) =>
 
 export const deleteOwnApp = (clientId: string) => call(at(clientId), { method: 'DELETE' });
 
+export const createToken = (clientId: string) =>
+	call<{ token: string }>(`${at(clientId)}/token`, { method: 'POST' });
+
+export const removeToken = (clientId: string) =>
+	call(`${at(clientId)}/token`, { method: 'DELETE' });
+
 export function setOwnAppIcon(clientId: string, icon: File | null) {
 	if (!icon) return call(`${at(clientId)}/icon`, { method: 'DELETE' });
 	const body = new FormData();

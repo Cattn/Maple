@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { clientColumns } from '../auth/clients.js';
+import { createPersonalToken, removePersonalToken } from '../auth/links.js';
 import { refreshScope, toScopes, type Scope } from '../auth/scopes.js';
 import type { Database, Row, Statements } from '../storage/sqlite.js';
 import type { OwnApp } from '../types/app.js';
@@ -7,8 +8,12 @@ import { MAX_APPS, type AppInput } from '../validation/app.js';
 
 const listSql =
 	'SELECT client."clientId", client.name, client.icon, client.uri, client.scopes, client.disabled, ' +
-	'client."createdAt", COUNT(DISTINCT link."userId") AS users FROM auth_oauth_client client ' +
-	'LEFT JOIN auth_app_link link ON link."clientId" = client."clientId" WHERE client."userId" = ?';
+	'client."createdAt", COUNT(DISTINCT link."userId") AS users, ' +
+	'personal."createdAt" AS "tokenCreatedAt", personal."lastUsedAt" AS "tokenUsedAt" ' +
+	'FROM auth_oauth_client client ' +
+	'LEFT JOIN auth_app_link link ON link."clientId" = client."clientId" AND link."tokenHash" IS NULL ' +
+	'LEFT JOIN auth_app_link personal ON personal."clientId" = client."clientId" ' +
+	'AND personal."tokenHash" IS NOT NULL WHERE client."userId" = ?';
 
 function toOwnApp(row: Row): OwnApp {
 	return {
@@ -19,7 +24,14 @@ function toOwnApp(row: Row): OwnApp {
 		scopes: [...toScopes(row.scopes)],
 		users: Number(row.users),
 		blocked: row.disabled === 1,
-		createdAt: String(row.createdAt)
+		createdAt: String(row.createdAt),
+		token:
+			typeof row.tokenCreatedAt === 'string'
+				? {
+						createdAt: row.tokenCreatedAt,
+						lastUsedAt: typeof row.tokenUsedAt === 'string' ? row.tokenUsedAt : null
+					}
+				: null
 	};
 }
 
@@ -103,6 +115,15 @@ export class OwnAppManager {
 				userId
 			]) > 0
 		);
+	}
+
+	createToken(userId: string, clientId: string) {
+		if (!this.get(userId, clientId)) return undefined;
+		return this.db.transaction((transaction) => createPersonalToken(transaction, userId, clientId));
+	}
+
+	removeToken(userId: string, clientId: string) {
+		return removePersonalToken(this.db, userId, clientId);
 	}
 
 	setIcon(userId: string, clientId: string, image: Buffer | null) {

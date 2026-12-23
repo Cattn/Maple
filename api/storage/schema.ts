@@ -154,7 +154,8 @@ const upgrades = [
 		"clientId" text not null references auth_oauth_client ("clientId") on delete cascade,
 		"userId" text not null references auth_user ("id") on delete cascade,
 		"createdAt" date not null,
-		"lastUsedAt" date
+		"lastUsedAt" date,
+		"tokenHash" text
 	);
 	CREATE TABLE auth_oauth_resource (
 		"id" text not null primary key,
@@ -265,6 +266,8 @@ const upgrades = [
 	CREATE UNIQUE INDEX auth_device_code_userCode_uidx ON auth_device_code ("userCode");
 	CREATE INDEX auth_app_link_clientId_idx ON auth_app_link ("clientId");
 	CREATE INDEX auth_app_link_userId_idx ON auth_app_link ("userId");
+	CREATE UNIQUE INDEX auth_app_link_tokenHash_uidx ON auth_app_link ("tokenHash");
+	CREATE UNIQUE INDEX auth_app_link_personal_uidx ON auth_app_link ("clientId") WHERE "tokenHash" IS NOT NULL;
 	CREATE INDEX auth_oauth_refresh_token_referenceId_idx ON auth_oauth_refresh_token ("referenceId");
 	CREATE TRIGGER auth_app_link_created AFTER INSERT ON auth_oauth_refresh_token
 	WHEN NEW."referenceId" IS NULL
