@@ -58,6 +58,7 @@ export interface TransferOffer {
     friendId?: string
     file: TransferFile
     batch?: TransferBatch
+    automatic?: boolean
 }
 
 export interface TransferDecision {
@@ -107,6 +108,17 @@ export interface ManifestRequest {
 
 export type ManifestReply = | { ok: true; tracks: ManifestTrack[] } | { ok: false; error: string};
 
+export interface TrackRequest {
+    trackIds: string[];
+}
+
+export interface AppTrackRequest extends TrackRequest {
+    targetDeviceId: string;
+    automatic: boolean;
+}
+
+export type TrackRequestReply = { ok: true } | { ok: false; error: string; missing?: boolean };
+
 export type TransferReply = | { ok: true; transferId: string } | { ok: false; error: string};
 
 export interface PeerClientEvents {
@@ -135,6 +147,10 @@ export interface PeerClientEvents {
         request: ManifestRequest,
         reply: (result: ManifestReply) => void
     ) => void
+    'peer:request': (
+        request: TrackRequest,
+        reply: (result: TrackRequestReply) => void
+    ) => void
 }
 
 export interface PeerServerEvents {
@@ -146,4 +162,8 @@ export interface PeerServerEvents {
     'peer:answered': (event: TransferCancel) => void;
     'peer:friends': (ids: string[]) => void;
     'peer:manifest': (reply: (tracks: ManifestTrack[] | null) => void) => void;
+    'peer:request': (
+        request: AppTrackRequest,
+        reply: (result: TrackRequestReply) => void
+    ) => void;
 }

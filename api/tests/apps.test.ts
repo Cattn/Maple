@@ -6,7 +6,8 @@ import { pruneTokens } from '../auth/links.js';
 import { json, next, startMaple, verifiedAccount, type Harness } from './harness.js';
 
 const deviceGrant = 'urn:ietf:params:oauth:grant-type:device_code';
-const everything = 'offline_access listening:read listening:write connect:device connect:remote';
+const everything =
+	'offline_access listening:read listening:write connect:device connect:remote transfer:receive transfer:automatic transfer:send transfer:add';
 const track = { id: 'a', title: 'Song', artist: 'Artist', album: 'Album', duration: 60 };
 
 type Account = Awaited<ReturnType<typeof verifiedAccount>>;
@@ -427,6 +428,220 @@ test('only sends an app the controls it declared', async () => {
 		const query = { targetDeviceId: id, query: { type: 'library' } };
 		assert.equal((await ask(web, 'connect:query', query)).ok, false);
 		assert.deepEqual(received, ['volume']);
+	} finally {
+		await harness.close();
+	}
+});
+
+test('lets an app receive songs but not send or list them', async () => {
+	const harness = await start();
+	try {
+		registerApp(harness, 'backup', 'offline_access transfer:receive');
+		const account = await verifiedAccount(harness, 'owner', 'owner@example.test');
+		const friend = await verifiedAccount(harness, 'friend', 'friend@example.test');
+		const befriend = `/user/friends/me/requests/${friend.id}`;
+		assert.equal((await account.client.request(befriend, { method: 'POST' })).status, 200);
+		const accept = `/user/friends/me/requests/${account.id}/accept`;
+		assert.equal((await friend.client.request(accept, { method: 'POST' })).status, 200);
+
+		const backup = await link(harness, account, 'backup', 'offline_access transfer:receive');
+		const radio = await link(harness, account, 'maple-radio', 'offline_access connect:device');
+		const web = await open(account.client.socket());
+		const laptop = await ask(web, 'peer:register', device(randomUUID(), 'Laptop', 'desktop'));
+		const app = await open(appSocket(harness, backup.access_token));
+		const speaker = await open(appSocket(harness, radio.access_token));
+		const devices = next(web, 'peer:devices');
+		const { id } = await ask(app, 'peer:register', device(randomUUID(), 'Backup'));
+		const listed = (await devices) as { id: string; capabilities: Record<string, unknown> }[];
+		const shown = listed.find((entry) => entry.id === id)?.capabilities;
+		assert.deepEqual([shown?.receive, shown?.control], [true, false]);
+		const { id: speakerId } = await ask(speaker, 'peer:register', device(randomUUID(), 'Speaker'));
+
+		const file = { name: 'song.mp3', size: 10, type: 'audio/mpeg' };
+		const offer = (targetDeviceId: unknown) => ask(web, 'peer:offer', { targetDeviceId, file });
+		assert.equal((await offer(speakerId)).ok, false);
+		for (const [event, body] of [
+			['peer:offer', { targetDeviceId: laptop.id, file }],
+			['peer:manifest', { targetDeviceId: laptop.id }],
+			['connect:command', { targetDeviceId: laptop.id, command: { type: 'play' } }]
+		] as const) {
+			assert.equal((await ask(app, event, body)).ok, false, event);
+		}
+		assert.equal((await ask(speaker, 'peer:request', { trackIds: ['a'] })).ok, false);
+
+		const incoming = next(app, 'peer:incoming') as Promise<{ id: string }>;
+		const { transferId } = await offer(id);
+		assert.equal((await incoming).id, transferId);
+		const decision = next(web, 'peer:decision');
+		assert.equal((await ask(app, 'peer:respond', { transferId, accepted: true })).ok, true);
+		assert.deepEqual(await decision, { transferId, accepted: true });
+		const connecting = next(web, 'peer:connect');
+		assert.equal((await ask(app, 'peer:ready', { transferId, peerId: 'peer-1' })).ok, true);
+		assert.deepEqual(await connecting, { transferId, peerId: 'peer-1' });
+		const ended = next(web, 'peer:ended');
+		assert.equal((await ask(app, 'peer:finish', { transferId, outcome: 'completed' })).ok, true);
+		assert.deepEqual(await ended, { transferId, reason: 'completed' });
+
+		const friendSocket = await open(friend.client.socket());
+		await ask(friendSocket, 'peer:register', device(randomUUID(), 'Phone', 'mobile'));
+		const heard = collect(app);
+		const received = next(web, 'peer:incoming');
+		assert.equal((await ask(friendSocket, 'peer:offer', { friendId: account.id, file })).ok, true);
+		await received;
+		assert.deepEqual(heard, []);
+	} finally {
+		await harness.close();
+	}
+});
+
+test('only sends songs without asking from a queue played on the app', async () => {
+	const harness = await start();
+	try {
+		const player = 'offline_access connect:device connect:remote transfer:receive';
+		registerApp(harness, 'player', `${player} transfer:automatic`);
+		const account = await verifiedAccount(harness, 'queue', 'queue@example.test');
+		const both = await link(harness, account, 'player', `${player} transfer:automatic`);
+		const asks = await link(harness, account, 'player', player);
+		const web = await open(account.client.socket());
+		await ask(web, 'peer:register', device(randomUUID(), 'Laptop', 'desktop'));
+		const phone = await open(account.client.socket());
+		await ask(phone, 'peer:register', device(randomUUID(), 'Phone', 'mobile'));
+
+		const requests: { from: string; automatic: boolean; trackIds: string[] }[] = [];
+		let answer: Record<string, unknown> = { ok: true };
+		for (const [from, socket] of [
+			['web', web],
+			['phone', phone]
+		] as const) {
+			socket.on('peer:request', ({ automatic, trackIds }, reply) => {
+				requests.push({ from, automatic, trackIds });
+				reply(from === 'web' ? answer : { ok: false, error: 'Not here.', missing: true });
+			});
+		}
+
+		const capabilities = { receive: true, control: true, commands: ['continue'] };
+		const connectPlayer = async ({ access_token }: Tokens) => {
+			const socket = await open(appSocket(harness, access_token));
+			socket.on('connect:command', (_request, reply) => reply({ ok: true }));
+			const registration = { id: randomUUID(), name: 'Player', capabilities };
+			const { id } = await ask(socket, 'peer:register', registration);
+			return { socket, id };
+		};
+		const play = (from: Socket, targetDeviceId: unknown, ids: string[]) => {
+			const [current, ...queue] = ids.map((id) => ({ ...track, id }));
+			const { playing, position, shuffle, loop, source } = state;
+			const snapshot = { current, queue, playing, position, shuffle, loop, source };
+			return ask(from, 'connect:command', { targetDeviceId, command: { type: 'continue', snapshot } });
+		};
+		const request = async (socket: Socket, trackIds: string[]) => {
+			requests.length = 0;
+			const reply = await ask(socket, 'peer:request', { trackIds });
+			return { reply, requests: requests.map(({ from, automatic }) => [from, automatic]) };
+		};
+
+		const quiet = await connectPlayer(both);
+		const prompting = await connectPlayer(asks);
+		assert.deepEqual(await request(quiet.socket, ['a']), {
+			reply: { ok: true },
+			requests: [
+				['phone', false],
+				['web', false]
+			]
+		});
+
+		for (const { id } of [quiet, prompting]) {
+			assert.deepEqual(await play(web, id, ['a', 'b']), { ok: true });
+		}
+		assert.deepEqual((await request(quiet.socket, ['a', 'b'])).requests, [['web', true]]);
+		assert.deepEqual((await request(quiet.socket, ['a', 'c'])).requests, [['web', false]]);
+		assert.deepEqual((await request(prompting.socket, ['a'])).requests, [['web', false]]);
+
+		assert.equal((await play(prompting.socket, quiet.id, ['c'])).ok, true);
+		assert.deepEqual((await request(quiet.socket, ['c'])).requests, [['web', false]]);
+
+		answer = { ok: false, error: 'The request was declined.' };
+		assert.deepEqual(await request(quiet.socket, ['c']), {
+			reply: answer,
+			requests: [['web', false]]
+		});
+		answer = { ok: false, error: 'Not here.', missing: true };
+		assert.deepEqual(await request(quiet.socket, ['a']), {
+			reply: { ok: false, error: 'No device with these songs is online.' },
+			requests: [
+				['web', true],
+				['phone', true]
+			]
+		});
+		assert.equal((await ask(quiet.socket, 'peer:request', { trackIds: [] })).ok, false);
+	} finally {
+		await harness.close();
+	}
+});
+
+test('lets an app send songs to Maple, asking unless it may add them', async () => {
+	const harness = await start();
+	try {
+		const send = 'offline_access connect:remote transfer:send';
+		registerApp(harness, 'sender', `${send} transfer:add transfer:receive`);
+		const account = await verifiedAccount(harness, 'inbox', 'inbox@example.test');
+		const connectApp = async (scope: string, name: string) => {
+			const { access_token } = await link(harness, account, 'sender', scope);
+			const socket = await open(appSocket(harness, access_token));
+			const { id } = await ask(socket, 'peer:register', device(randomUUID(), name));
+			return { socket, id };
+		};
+		const asking = await connectApp(send, 'Asking');
+		const adding = await connectApp(`${send} transfer:add`, 'Adding');
+		const speaker = await connectApp('offline_access transfer:receive', 'Speaker');
+		const file = { name: 'song.mp3', size: 10, type: 'audio/mpeg' };
+		assert.equal((await ask(asking.socket, 'peer:offer', { file })).ok, false);
+
+		const web = await open(account.client.socket());
+		const laptop = await ask(web, 'peer:register', device(randomUUID(), 'Laptop', 'desktop'));
+		const phone = await open(account.client.socket());
+		await ask(phone, 'peer:register', device(randomUUID(), 'Phone', 'mobile'));
+		const offers: [string, unknown][] = [];
+		web.on('peer:incoming', ({ automatic }) => offers.push(['web', automatic]));
+		phone.on('peer:incoming', ({ automatic }) => offers.push(['phone', automatic]));
+		const speakerHeard = collect(speaker.socket);
+
+		const offer = async (from: Socket, body: Record<string, unknown> = {}) => {
+			offers.length = 0;
+			const reply = await ask(from, 'peer:offer', { file, ...body });
+			await Promise.all([ask(web, 'connect:sync'), ask(phone, 'connect:sync')]);
+			return { reply, offers: [...offers].sort() };
+		};
+		const cancel = (from: Socket, { transferId }: Record<string, unknown>) =>
+			ask(from, 'peer:cancel', { transferId });
+
+		const everywhere = await offer(asking.socket);
+		assert.deepEqual(everywhere.offers, [
+			['phone', undefined],
+			['web', undefined]
+		]);
+		const { transferId } = everywhere.reply;
+		const answered = next(phone, 'peer:answered');
+		const decision = next(asking.socket, 'peer:decision');
+		assert.equal((await ask(web, 'peer:respond', { transferId, accepted: true })).ok, true);
+		assert.deepEqual(await answered, { transferId });
+		assert.deepEqual(await decision, { transferId, accepted: true });
+		const connecting = next(asking.socket, 'peer:connect');
+		await ask(web, 'peer:ready', { transferId, peerId: 'peer-1' });
+		assert.deepEqual(await connecting, { transferId, peerId: 'peer-1' });
+		assert.equal((await cancel(asking.socket, everywhere.reply)).ok, true);
+
+		const added = await offer(adding.socket);
+		assert.deepEqual(added.offers, [['phone', true]]);
+		await cancel(adding.socket, added.reply);
+		const chosen = await offer(adding.socket, { targetDeviceId: laptop.id });
+		assert.deepEqual(chosen.offers, [['web', true]]);
+		await cancel(adding.socket, chosen.reply);
+
+		for (const body of [{ friendId: account.id }, { targetDeviceId: speaker.id }]) {
+			const refused = await offer(adding.socket, body);
+			assert.deepEqual([refused.reply.ok, refused.offers], [false, []]);
+		}
+		assert.deepEqual(speakerHeard, []);
 	} finally {
 		await harness.close();
 	}

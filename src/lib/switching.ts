@@ -1,6 +1,6 @@
 import { get } from 'svelte/store';
 import { toast } from '$lib/toast';
-import type { ContinueResult, ContinueSnapshot } from '$shared/types/connect';
+import type { ConnectCommand, ContinueResult, ContinueSnapshot } from '$shared/types/connect';
 import type { ConnectTrack } from '$shared/types/connect';
 import type { Song } from './types';
 import { accountDevices, expectOfferFrom, selfId, sendSongsTo } from './devices';
@@ -216,7 +216,7 @@ async function collectionGap(from: Place, to: Place, snapshot: ContinueSnapshot)
 			label: name,
 			send: async (context) => {
 				const expect = { type: 'expectFrom' as const, deviceId: self, ...(context ? { context } : {}) };
-				if (!(await commandDevice(to, expect))) return false;
+				if (!(await expectOn(to, expect))) return false;
 				const sent = await sendSongsTo(to, missing, { kind, id });
 				if (!sent.ok) toast.error(sent.error);
 				return sent.ok;
@@ -389,7 +389,7 @@ async function sendAndContinue(from: Place, to: Place, snapshot: ContinueSnapsho
 	const self = get(selfId);
 	if (!from && to) {
 		const song = get(activeSong);
-		const expected = await commandDevice(to, { type: 'expectFrom', deviceId: self });
+		const expected = await expectOn(to, { type: 'expectFrom', deviceId: self });
 		if (!expected) return;
 		const sent = await sendSongsTo(to, [song]);
 		if (!sent.ok) return void toast.error(sent.error);
@@ -436,6 +436,11 @@ function askMissing(from: Place, to: Place, snapshot: ContinueSnapshot) {
 				: [])
 		]
 	});
+}
+
+async function expectOn(to: string, command: Extract<ConnectCommand, { type: 'expectFrom' }>) {
+	const device = deviceOf(to);
+	return (device && !supports(device, 'expectFrom')) || !!(await commandDevice(to, command));
 }
 
 function canContinue(place: Place) {

@@ -1,17 +1,20 @@
 import type { Database } from "../storage/sqlite.js";
-import type { DeviceRegistration, OwnDevice, RegisterReply, TransferOffer, TransferEnded, TransferFile } from "../types/peer.js";
+import type { ConnectCommand } from "../types/connect.js";
+import type { DeviceRegistration, OwnDevice, RegisterReply, TrackRequestReply, TransferOffer, TransferEnded, TransferFile } from "../types/peer.js";
 import type { SessionUser } from "../types/auth.js";
 import type { MapleServer, MapleSocket } from "../types/socket.js";
 import type { FriendshipManager } from "../user/friendships.js";
 import type { ProfileManager } from "../user/profiles.js";
-import { activeSession } from "../auth/session.js";
+import { activeSession, allows } from "../auth/session.js";
 import { toAppDevice } from "./apps.js";
 import { accountRoom, audience } from "./io.js";
 import { randomUUID } from "node:crypto";
-import { transferRequestSchema, deviceRegistrationSchema, transferDecisionSchema, transferCancelSchema, transferReadySchema, transferFinishSchema, manifestRequestSchema, manifestSchema } from "../validation/peer.js";
+import { transferRequestSchema, deviceRegistrationSchema, transferDecisionSchema, transferCancelSchema, transferReadySchema, transferFinishSchema, manifestRequestSchema, manifestSchema, trackRequestSchema } from "../validation/peer.js";
 
 const OFFER_EXPIRY_MS = 300_000; // 5 minutes until expiration
 const MANIFEST_TIMEOUT_MS = 10_000; // 10 seconds until timeout
+const REQUEST_TIMEOUT_MS = 75_000;
+const SHARED_QUEUE_MS = 24 * 60 * 60_000;
 
 interface ConnectedDevice {
 	device: OwnDevice;
@@ -27,6 +30,12 @@ interface PendingOffer {
 	targetPeerId?: string;
 	status: 'pending' | 'accepted';
 	expiryTimer: ReturnType<typeof setTimeout>;
+}
+
+interface SharedQueue {
+	senderId: string;
+	trackIds: Set<string>;
+	expiresAt: number;
 }
 
 interface ApprovedBatch {
@@ -64,6 +73,7 @@ export class PeerManager {
 	private deviceListeners: ((accountId: string, deviceId: string, device: OwnDevice | undefined) => void)[] = [];
 	private offers = new Map<string, PendingOffer>();
 	private approvedBatches = new Map<string, ApprovedBatch>();
+	private sharedQueues = new Map<string, SharedQueue>();
 
 	constructor(
 		private io: MapleServer,
@@ -84,6 +94,35 @@ export class PeerManager {
 	deviceOf(client: MapleSocket): OwnDevice | undefined {
 		const deviceId = this.socketDevices.get(client.id);
 		return deviceId === undefined ? undefined : this.accounts.get(client.data.user.id)?.get(deviceId)?.device;
+	}
+
+	shareQueue(sender: OwnDevice, target: OwnDevice, command: ConnectCommand): void {
+		if (command.type !== 'continue') return;
+		const now = Date.now();
+		for (const [id, { expiresAt }] of this.sharedQueues) {
+			if (expiresAt <= now) this.sharedQueues.delete(id);
+		}
+		if (!target.app || !target.capabilities.receive) return;
+		const { before = [], current, queue } = command.snapshot;
+		const trackIds = new Set([...before, current, ...queue].map(({ id }) => id));
+		this.sharedQueues.set(target.id, { senderId: sender.id, trackIds, expiresAt: now + SHARED_QUEUE_MS });
+	}
+
+	private queueFor(deviceId: string): SharedQueue | undefined {
+		const shared = this.sharedQueues.get(deviceId);
+		return shared && shared.expiresAt > Date.now() ? shared : undefined;
+	}
+
+	private songSources(accountId: string, senderId?: string): MapleSocket[] {
+		const devices = [...(this.accounts.get(accountId)?.values() ?? [])]
+			.filter(({ device }) => !device.app && device.capabilities.receive)
+			.reverse()
+			.sort((a, b) => Number(b.device.id === senderId) - Number(a.device.id === senderId));
+		return devices.flatMap((entry) => {
+			const socketId = newestSocket(entry);
+			const socket = socketId === undefined ? undefined : this.io.sockets.sockets.get(socketId);
+			return socket ? [socket] : [];
+		});
 	}
 
 	private changed(accountId: string, deviceId: string, device: OwnDevice | undefined): void {
@@ -290,6 +329,65 @@ export class PeerManager {
 			reply({ ok: true, tracks: tracks.data });
 		});
 
+		client.on('peer:request', async (request, reply) => {
+			if (typeof reply !== 'function') {
+				return;
+			}
+
+			if (activeSession(this.db, user) === undefined) {
+				reply({ ok: false, error: 'Your session has expired.' });
+				client.disconnect(true);
+				return;
+			}
+
+			const parsed = trackRequestSchema.safeParse(request);
+			if (!parsed.success) {
+				reply({ ok: false, error: 'Invalid song request.' });
+				return;
+			}
+
+			const device = this.deviceOf(client);
+			if (!device) {
+				reply({ ok: false, error: 'Register this device first.' });
+				return;
+			}
+
+			if (!device.capabilities.receive) {
+				reply({ ok: false, error: 'Register this device with receive turned on.' });
+				return;
+			}
+
+			const { trackIds } = parsed.data;
+			const shared = this.queueFor(device.id);
+			const automatic =
+				allows(user, 'transfer:automatic') && !!shared && trackIds.every((id) => shared.trackIds.has(id));
+
+			for (const source of this.songSources(user.id, shared?.senderId)) {
+				let answer: TrackRequestReply;
+				try {
+					answer = await source
+						.timeout(REQUEST_TIMEOUT_MS)
+						.emitWithAck('peer:request', { targetDeviceId: device.id, trackIds, automatic });
+				} catch {
+					reply({ ok: false, error: "The other device didn't answer." });
+					return;
+				}
+
+				if (answer?.ok === true) {
+					reply({ ok: true });
+					return;
+				}
+
+				if (answer?.missing !== true) {
+					const error = typeof answer?.error === 'string' ? answer.error.slice(0, 200) : 'The device refused.';
+					reply({ ok: false, error });
+					return;
+				}
+			}
+
+			reply({ ok: false, error: 'No device with these songs is online.' });
+		});
+
         client.on('peer:offer', (request, reply) => {
 			if (typeof reply !== 'function') {
 				return;
@@ -314,6 +412,12 @@ export class PeerManager {
 			}
 
 			const { file, batch, friendId, targetDeviceId } = parsed.data;
+			const fromApp = user.kind === 'app';
+			if (fromApp && friendId) {
+				reply({ ok: false, error: 'Apps cannot send songs to friends.' });
+				return;
+			}
+
 			if (friendId && !this.friendships.friendIds(user.id).includes(friendId)) {
 				reply({ ok: false, error: 'You can only send tracks to friends.' });
 				return;
@@ -325,7 +429,7 @@ export class PeerManager {
 				return;
 			}
 
-			if (!sender.device.capabilities.receive) {
+			if (!fromApp && !sender.device.capabilities.receive) {
 				reply({ ok: false, error: 'Turn on peer-to-peer transfers first.' });
 				return;
 			}
@@ -334,7 +438,13 @@ export class PeerManager {
 			const targetDevices = this.accounts.get(targetAccountId);
 			const target = friendId ? undefined : targetDevices?.get(targetDeviceId ?? '');
 
-			if (!targetDevices || (!friendId && !target?.device.capabilities.receive)) {
+			const anyDevice = !!friendId || (fromApp && !targetDeviceId);
+			if (fromApp && target?.device.app) {
+				reply({ ok: false, error: 'Apps can only send songs to Maple.' });
+				return;
+			}
+
+			if (!targetDevices || (!anyDevice && !target?.device.capabilities.receive)) {
 				reply({ ok: false, error: friendId ? 'Your friend is offline.' : 'The target device is unavailable.' });
 				return;
 			}
@@ -356,8 +466,10 @@ export class PeerManager {
 
 			const receivers = target
 				? [target]
-				: [...targetDevices.values()].filter((device) => device.device.capabilities.receive);
+				: [...targetDevices.values()].filter(({ device }) => !device.app && device.capabilities.receive);
 			let targetSocketIds = receivers.map(newestSocket).filter((id) => id !== undefined);
+			const automatic = fromApp && allows(user, 'transfer:add');
+			if (automatic) targetSocketIds = targetSocketIds.slice(-1);
 
 			if (batch?.index === 0) {
 				if (this.approvedBatches.has(batchKey(client.id, batch.id))) {
@@ -414,9 +526,11 @@ export class PeerManager {
 				sender: profile
 					? { ...sender.device, name: profile.name?.trim() || profile.username }
 					: { ...sender.device },
-				...(target ? { targetDeviceId: target.device.id } : { friendId: user.id }),
+				...(target ? { targetDeviceId: target.device.id } : {}),
+				...(friendId ? { friendId: user.id } : {}),
 				file,
-				...(batch ? { batch } : {})
+				...(batch ? { batch } : {}),
+				...(automatic ? { automatic } : {})
 			};
 
 			const expiryTimer = setTimeout(() => {
