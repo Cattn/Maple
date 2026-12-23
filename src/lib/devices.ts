@@ -465,6 +465,12 @@ export async function sendSongsTo(
 	return sendSync(target, songs, from);
 }
 
+export function isSendingTo(deviceId: string) {
+	const batch = get(outgoingBatch);
+	if (batch?.target.id === deviceId && !isBatchOver(batch)) return true;
+	return get(outgoingOffers).some((offer) => offer.target.id === deviceId);
+}
+
 const asking = new Set<string>();
 
 function askToSend({ id, name }: OwnDevice, songs: Song[]) {

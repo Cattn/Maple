@@ -3,7 +3,16 @@ import { toast } from '$lib/toast';
 import type { ConnectCommand, ContinueResult, ContinueSnapshot } from '$shared/types/connect';
 import type { ConnectTrack } from '$shared/types/connect';
 import type { Song } from './types';
-import { accountDevices, expectOfferFrom, selfId, sendSongsTo } from './devices';
+import {
+	accountDevices,
+	countTracks,
+	expectOfferFrom,
+	isSendingTo,
+	selfId,
+	sendSongsTo
+} from './devices';
+import { setRemoteQueuer } from './remote';
+import type { OwnDevice } from '$shared/types/peer';
 import {
 	commandDevice,
 	connectTarget,
@@ -33,6 +42,9 @@ const ASKED_ALWAYS_KEY = 'maple.connect.askedAlways';
 const SEND_POLL_MS = 2_000;
 const SEND_WAIT_MS = 120_000;
 const DECIDE_MS = 12_000;
+const MAX_ENQUEUE = 300;
+const QUEUE_POLL_MS = 1_000;
+const QUEUE_GRACE_POLLS = 3;
 
 const preferences = new Settings('preferences');
 
@@ -353,6 +365,8 @@ async function finishMove(from: Place, to: Place, result: ContinueResult, snapsh
 	});
 }
 
+let justControlling: Place = null;
+
 function controlOnly(from: Place, to: Place) {
 	setTarget(to);
 	void pause(from);
@@ -430,7 +444,15 @@ function askMissing(from: Place, to: Place, snapshot: ContinueSnapshot) {
 		description: blocker,
 		duration: DECIDE_MS,
 		actions: [
-			{ label: 'Control only', quiet: sendable, onClick: () => settle(() => controlOnly(from, to)) },
+			{
+				label: 'Control only',
+				quiet: sendable,
+				onClick: () =>
+					settle(() => {
+						controlOnly(from, to);
+						justControlling = to;
+					})
+			},
 			...(sendable
 				? [{ label: 'Send it', onClick: () => settle(() => void sendAndContinue(from, to, snapshot)) }]
 				: [])
@@ -452,6 +474,7 @@ export async function switchDevice(to: Place) {
 	const from = get(connectTarget);
 	if (to === from) return;
 	sending = null;
+	justControlling = null;
 	if (!canContinue(from) || !canContinue(to)) return setTarget(to);
 	const snapshot = isPlaying(from) ? await snapshotOf(from) : null;
 	if (!snapshot || get(switchMode) === 'control') return setTarget(to);
@@ -460,3 +483,75 @@ export async function switchDevice(to: Place) {
 	if (result.matched) return finishMove(from, to, result, snapshot);
 	askMissing(from, to, snapshot);
 }
+
+async function enqueueOn(to: string, tracks: ConnectTrack[]) {
+	const reply = await commandDevice(to, { type: 'enqueue', tracks });
+	return reply?.ok ? (reply.result?.missing ?? 0) : null;
+}
+
+async function absentOn(to: string, tracks: ConnectTrack[]) {
+	const reply = await queryDevice(to, { type: 'match', tracks });
+	return reply.type === 'match' ? reply.missing : [];
+}
+
+async function sendAndEnqueue(to: string, songs: Song[], absent: number[]) {
+	let pending = songs.map((song) => trackOf(song));
+	let missing = 0;
+	const sent =
+		(await expectOn(to, { type: 'expectFrom', deviceId: get(selfId) })) &&
+		(await sendSongsTo(to, absent.map((index) => songs[index])));
+	if (sent && !sent.ok) toast.error(sent.error);
+	let polls = sent && sent.ok ? QUEUE_GRACE_POLLS : 0;
+	const until = Date.now() + ARRIVAL_WAIT_MS;
+	while (pending.length && polls > 0 && Date.now() < until) {
+		if (!isSendingTo(to)) polls--;
+		await new Promise((resolve) => setTimeout(resolve, QUEUE_POLL_MS));
+		const [ready = pending.length] = await absentOn(to, pending).catch(() => [0]);
+		if (!ready) continue;
+		const left = await enqueueOn(to, pending.slice(0, ready));
+		if (left === null) return null;
+		missing += left;
+		pending = pending.slice(ready);
+	}
+	if (!pending.length) return missing;
+	const left = await enqueueOn(to, pending);
+	return left === null ? null : missing + left;
+}
+
+async function queueOn(device: OwnDevice, songs: Song[], transfer: boolean) {
+	if (!supports(device, 'enqueue')) {
+		toast.error(`${device.name} can't add songs to its queue.`);
+		return false;
+	}
+	let missing = 0;
+	for (let at = 0; at < songs.length; at += MAX_ENQUEUE) {
+		const part = songs.slice(at, at + MAX_ENQUEUE);
+		const tracks = part.map((song) => trackOf(song));
+		const absent =
+			transfer && !device.app && !sendBlocker(null, device.id)
+				? await absentOn(device.id, tracks).catch(() => [])
+				: [];
+		const left = absent.length
+			? await sendAndEnqueue(device.id, part, absent)
+			: await enqueueOn(device.id, tracks);
+		if (left === null) return false;
+		missing += left;
+	}
+	if (!missing) return true;
+	const skipped = `${countTracks(missing)} ${missing === 1 ? 'isn’t' : 'aren’t'} on it, skipped`;
+	if (missing >= songs.length) toast.error(`${device.name} doesn’t have ${missing === 1 ? 'that song' : 'those songs'}`);
+	else toast(`Added ${countTracks(songs.length - missing)} to ${device.name}`, { description: skipped });
+	return false;
+}
+
+let queueing: Promise<unknown> = Promise.resolve();
+
+setRemoteQueuer((songs) => {
+	const to = get(connectTarget);
+	const device = to ? deviceOf(to) : undefined;
+	if (!device) return Promise.resolve(false);
+	const transfer = get(switchMode) === 'continue' && justControlling !== to;
+	const added = queueing.then(() => queueOn(device, songs, transfer));
+	queueing = added.catch(() => {});
+	return added;
+});

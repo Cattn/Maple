@@ -97,14 +97,20 @@ export class PeerManager {
 	}
 
 	shareQueue(sender: OwnDevice, target: OwnDevice, command: ConnectCommand): void {
-		if (command.type !== 'continue') return;
+		if (command.type !== 'continue' && command.type !== 'enqueue') return;
 		const now = Date.now();
 		for (const [id, { expiresAt }] of this.sharedQueues) {
 			if (expiresAt <= now) this.sharedQueues.delete(id);
 		}
 		if (!target.app || !target.capabilities.receive) return;
-		const { before = [], current, queue } = command.snapshot;
-		const trackIds = new Set([...before, current, ...queue].map(({ id }) => id));
+		const trackIds = new Set<string>();
+		if (command.type === 'continue') {
+			const { before = [], current, queue } = command.snapshot;
+			for (const { id } of [...before, current, ...queue]) trackIds.add(id);
+		} else {
+			for (const id of this.queueFor(target.id)?.trackIds ?? []) trackIds.add(id);
+			for (const { id } of command.tracks) trackIds.add(id);
+		}
 		this.sharedQueues.set(target.id, { senderId: sender.id, trackIds, expiresAt: now + SHARED_QUEUE_MS });
 	}
 

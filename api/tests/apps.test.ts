@@ -519,7 +519,7 @@ test('only sends songs without asking from a queue played on the app', async () 
 			});
 		}
 
-		const capabilities = { receive: true, control: true, commands: ['continue'] };
+		const capabilities = { receive: true, control: true, commands: ['continue', 'enqueue'] };
 		const connectPlayer = async ({ access_token }: Tokens) => {
 			const socket = await open(appSocket(harness, access_token));
 			socket.on('connect:command', (_request, reply) => reply({ ok: true }));
@@ -558,6 +558,21 @@ test('only sends songs without asking from a queue played on the app', async () 
 
 		assert.equal((await play(prompting.socket, quiet.id, ['c'])).ok, true);
 		assert.deepEqual((await request(quiet.socket, ['c'])).requests, [['web', false]]);
+
+		const enqueue = (from: Socket, ids: string[]) => {
+			const tracks = ids.map((id) => ({ ...track, id }));
+			return ask(from, 'connect:command', {
+				targetDeviceId: quiet.id,
+				command: { type: 'enqueue', tracks }
+			});
+		};
+		assert.equal((await enqueue(web, [])).ok, false);
+		assert.deepEqual(await enqueue(web, ['d']), { ok: true });
+		assert.deepEqual((await request(quiet.socket, ['a', 'd'])).requests, [['web', true]]);
+		assert.equal((await enqueue(prompting.socket, ['c'])).ok, true);
+		assert.deepEqual((await request(quiet.socket, ['c'])).requests, [['web', false]]);
+		assert.deepEqual(await play(web, quiet.id, ['a', 'b']), { ok: true });
+		assert.deepEqual((await request(quiet.socket, ['d'])).requests, [['web', false]]);
 
 		answer = { ok: false, error: 'The request was declined.' };
 		assert.deepEqual(await request(quiet.socket, ['c']), {

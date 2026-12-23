@@ -200,7 +200,7 @@
 	}
 
 	async function queueAll() {
-		await addToQueue(sorted, collection?.name ?? kindName);
+		if (!(await addToQueue(sorted, collection?.name ?? kindName))) return;
 		toast.success(`Added ${plural(sorted.length)} to the queue`);
 	}
 
