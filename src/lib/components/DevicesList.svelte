@@ -165,7 +165,7 @@
 		<div class="mt-5">
 			<Button
 				variant="filled"
-				onclick={() => goto(resolve('/settings'), { state: { settingsSection: 'app' } })}
+				onclick={() => goto(resolve('/settings'), { state: { settingsSection: 'network' } })}
 			>
 				Open settings
 			</Button>

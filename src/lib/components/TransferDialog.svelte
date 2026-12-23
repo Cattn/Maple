@@ -388,7 +388,7 @@
 
 	function openSettings() {
 		tracksToSend.set(null);
-		goto(resolve('/settings'), { state: { settingsSection: 'app' } });
+		goto(resolve('/settings'), { state: { settingsSection: 'network' } });
 	}
 
 	function startRename() {

@@ -319,8 +319,13 @@ async function finishMove(from: Place, to: Place, result: ContinueResult, snapsh
 	setTarget(to);
 	void pause(from);
 	const showSwitch = get(switchToasts);
-	const gap = await withTimeout(collectionGap(from, to, snapshot), GAP_TIMEOUT_MS);
-	if (gap) {
+	const { missingOnSwitch } = UserSettings.preferences;
+	const gap =
+		missingOnSwitch === 'never'
+			? null
+			: await withTimeout(collectionGap(from, to, snapshot), GAP_TIMEOUT_MS);
+	if (gap && missingOnSwitch === 'send') void sendGap(from, to, gap);
+	else if (gap) {
 		const songs = `${gap.count} ${gap.count === 1 ? 'song' : 'songs'}`;
 		const where = `${songs} from “${gap.label}” ${gap.count === 1 ? 'isn’t' : 'aren’t'} on ${nameOf(to)} yet`;
 		const send: Action = { label: `Send ${gap.count === 1 ? 'it' : 'them'}`, onClick: () => void sendGap(from, to, gap) };
@@ -434,6 +439,9 @@ async function sendAndContinue(from: Place, to: Place, snapshot: ContinueSnapsho
 function askMissing(from: Place, to: Place, snapshot: ContinueSnapshot) {
 	const blocker = sendBlocker(from, to);
 	const sendable = !blocker;
+	const { missingOnSwitch } = UserSettings.preferences;
+	if (missingOnSwitch === 'never') return controlOnly(from, to);
+	if (missingOnSwitch === 'send' && sendable) return void sendAndContinue(from, to, snapshot);
 	let settled = false;
 	const settle = (choice: () => void) => {
 		if (settled) return;
@@ -518,6 +526,20 @@ async function sendAndEnqueue(to: string, songs: Song[], absent: number[]) {
 	return left === null ? null : missing + left;
 }
 
+function askToSend(device: OwnDevice, songs: Song[]) {
+	return new Promise<boolean>((resolve) => {
+		const what = songs.length === 1 ? `“${songs[0].title}”` : countTracks(songs.length);
+		notify(`${device.name} doesn’t have ${what}`, {
+			duration: DECIDE_MS,
+			onClose: () => resolve(false),
+			actions: [
+				{ label: 'Skip', quiet: true, onClick: () => resolve(false) },
+				{ label: songs.length === 1 ? 'Send it' : 'Send them', onClick: () => resolve(true) }
+			]
+		});
+	});
+}
+
 async function queueOn(device: OwnDevice, songs: Song[], transfer: boolean) {
 	if (!supports(device, 'enqueue')) {
 		toast.error(`${device.name} can't add songs to its queue.`);
@@ -531,7 +553,11 @@ async function queueOn(device: OwnDevice, songs: Song[], transfer: boolean) {
 			transfer && !device.app && !sendBlocker(null, device.id)
 				? await absentOn(device.id, tracks).catch(() => [])
 				: [];
-		const left = absent.length
+		const send =
+			absent.length > 0 &&
+			(UserSettings.preferences.missingInQueue === 'send' ||
+				(await askToSend(device, absent.map((index) => part[index]))));
+		const left = send
 			? await sendAndEnqueue(device.id, part, absent)
 			: await enqueueOn(device.id, tracks);
 		if (left === null) return false;
@@ -550,7 +576,10 @@ setRemoteQueuer((songs) => {
 	const to = get(connectTarget);
 	const device = to ? deviceOf(to) : undefined;
 	if (!device) return Promise.resolve(false);
-	const transfer = get(switchMode) === 'continue' && justControlling !== to;
+	const transfer =
+		get(switchMode) === 'continue' &&
+		justControlling !== to &&
+		UserSettings.preferences.missingInQueue !== 'never';
 	const added = queueing.then(() => queueOn(device, songs, transfer));
 	queueing = added.catch(() => {});
 	return added;

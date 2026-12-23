@@ -56,6 +56,10 @@ const UserSettings = {
 			| 'continue'
 			| 'control',
 		switchToasts: preferences.get('switchToasts') !== false,
+		missingOnSwitch: (preferences.get('missingOnSwitch') ?? 'ask') as 'ask' | 'send' | 'never',
+		missingInQueue: (preferences.get('missingInQueue') ?? 'send') as 'ask' | 'send' | 'never',
+		sendToApps: preferences.get('sendToApps') !== false,
+		addFromApps: preferences.get('addFromApps') !== false,
 		devMode,
 		showLogging,
 		socket,

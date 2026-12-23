@@ -492,7 +492,8 @@ function askToSend({ id, name }: OwnDevice, songs: Song[]) {
 }
 
 async function sendRequested(request: AppTrackRequest): Promise<TrackRequestReply> {
-	const { targetDeviceId, trackIds, automatic } = request;
+	const { targetDeviceId, trackIds } = request;
+	const automatic = request.automatic && UserSettings.preferences.sendToApps;
 	const target = get(accountDevices).find((device) => device.id === targetDeviceId);
 	if (!target?.capabilities.receive) return { ok: false, error: "That device can't receive songs." };
 	const byId = new Map((await OPFS.get().tracks()).map((song) => [song.id, song]));
@@ -557,7 +558,7 @@ export function watchDevices(client: MapleSocket) {
 		closeIncoming(transferId);
 	});
 	client.on('peer:incoming', (offer) => {
-		if (offer.automatic) return void receiveAutomatic(offer);
+		if (offer.automatic && UserSettings.preferences.addFromApps) return void receiveAutomatic(offer);
 		const expected = !offer.friendId && (expectedSenders.get(offer.sender.id) ?? 0) > Date.now();
 		if (offer.batch) {
 			const isNew = !batchesIn.find(offer.batch.id);
