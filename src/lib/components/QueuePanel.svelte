@@ -57,6 +57,14 @@
 	const current = $derived(currentIndex >= 0 ? items[currentIndex] : undefined);
 	const upcomingStart = $derived(currentIndex + 1);
 	const upcoming = $derived(items.slice(upcomingStart));
+	const upcomingRows = $derived.by(() => {
+		const seen: Record<string, number> = {};
+		return upcoming.map((item, i) => {
+			const count = seen[item.id] ?? 0;
+			seen[item.id] = count + 1;
+			return { item, index: upcomingStart + i, key: `${item.id}:${count}` };
+		});
+	});
 	const upcomingSeconds = $derived(upcoming.reduce((sum, song) => sum + (song.duration || 0), 0));
 	const source = $derived(
 		remoteDevice
@@ -75,7 +83,7 @@
 		id: string;
 		position: { top: number; left: number; above?: number };
 	} | null>(null);
-	const menuTrack = $derived(menu ? items.find((song) => song.id === menu!.id) : undefined);
+	const menuTrack = $derived(upcomingRows.find((row) => row.key === menu?.id)?.item);
 
 	function openMenu(event: MouseEvent, id: string, toggle = false) {
 		event.preventDefault();
@@ -93,9 +101,9 @@
 		};
 	}
 
-	function removeById(id: string) {
-		const index = $queueState.items.findIndex((song) => song.id === id);
-		if (index > currentIndex) removeQueueItem(index);
+	function removeByKey(key: string) {
+		const row = upcomingRows.find((entry) => entry.key === key);
+		if (row) removeQueueItem(row.index);
 	}
 </script>
 
@@ -198,8 +206,7 @@
 					ondrop={reorder.drop}
 					ondragleave={reorder.leave}
 				>
-					{#each upcoming as item, i (item.id)}
-						{@const index = upcomingStart + i}
+					{#each upcomingRows as { item, index, key }, i (key)}
 						<li
 							data-index={index}
 							animate:visibleFlip={{ duration: 300, easing: cubicOut }}
@@ -210,7 +217,7 @@
 							]}
 						>
 							<div
-								class={['item', menu?.id === item.id && 'menu-open']}
+								class={['item', menu?.id === key && 'menu-open']}
 								role="button"
 								tabindex="0"
 								draggable={!mobile && !remoteDevice}
@@ -223,7 +230,7 @@
 										playAt(index);
 									}
 								}}
-								oncontextmenu={(e) => (remoteDevice ? undefined : openMenu(e, item.id))}
+								oncontextmenu={(e) => (remoteDevice ? undefined : openMenu(e, key))}
 								ondragstart={(e) => reorder.start(e, index)}
 								ondragover={(e) => reorder.over(e, index)}
 								ondragend={reorder.end}
@@ -262,7 +269,7 @@
 											use:press
 											class="action focus-none"
 											aria-label="More options for {item.title}"
-											onclick={(e) => openMenu(e, item.id, true)}
+											onclick={(e) => openMenu(e, key, true)}
 										>
 											{@render icon(ICONS.more)}
 										</button>
@@ -301,7 +308,7 @@
 												class="action focus-none"
 												aria-label="More options for {item.title}"
 												title="More options"
-												onclick={(e) => openMenu(e, item.id, true)}
+												onclick={(e) => openMenu(e, key, true)}
 											>
 												{@render icon(ICONS.more)}
 											</button>
@@ -323,7 +330,7 @@
 		track={menuTrack}
 		position={menu.position}
 		onClose={() => (menu = null)}
-		onRemove={() => removeById(id)}
+		onRemove={() => removeByKey(id)}
 		queueable={false}
 	/>
 {/if}

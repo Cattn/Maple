@@ -83,17 +83,25 @@
 		if (isOutside) close();
 	}
 
+	function handleAddToQueue() {
+		const song = track;
+		close();
+		void addToQueue([song], song.title);
+	}
+
 	async function handleDelete() {
+		const song = track;
+		const deleted = onDelete;
 		close();
 		const confirmed = await confirmDialog({
 			headline: 'Delete track?',
-			message: `"${track.title}" will be permanently deleted from this device.`
+			message: `"${song.title}" will be permanently deleted from this device.`
 		});
 		if (!confirmed) return;
-		await OPFS.track().delete(track);
-		recentlyPlayedManager.remove(track.id);
+		await OPFS.track().delete(song);
+		recentlyPlayedManager.remove(song.id);
 		await refreshLibrary();
-		onDelete?.();
+		deleted?.();
 	}
 
 	function handleRemove() {
@@ -102,24 +110,30 @@
 	}
 
 	function handleAddToPlaylist(playlist?: any) {
+		const song = track;
 		close();
 		if (playlist === 'new') {
-			goto(`/playlists/create?addTrack=${track.id}`);
+			goto(`/playlists/create?addTrack=${song.id}`);
 			return;
 		}
 		if (playlist && typeof playlist === 'object') {
 			OPFS.track()
-				.addToPlaylist(track, playlist)
+				.addToPlaylist(song, playlist)
 				.then(() => refreshLibrary());
 		}
 	}
 
-	function handlePlaylistHover() {
+	function handlePlaylistHover(event: PointerEvent) {
+		if (event.pointerType === 'mouse') openPlaylistSubmenu();
+	}
+
+	function openPlaylistSubmenu() {
 		clearSubmenuTimeout();
 		showPlaylistSubmenu = true;
 	}
 
-	function handlePlaylistLeave() {
+	function handlePlaylistLeave(event: PointerEvent) {
+		if (event.pointerType !== 'mouse') return;
 		hideSubmenuTimeout = setTimeout(() => {
 			showPlaylistSubmenu = false;
 			hideSubmenuTimeout = null;
@@ -144,10 +158,7 @@
 	<div class="bg-surface border-outline min-w-48 rounded-xl border py-2 shadow-2xl">
 		{#if queueable}
 			<button
-				onclick={() => {
-					close();
-					void addToQueue([track], track.title);
-				}}
+				onclick={handleAddToQueue}
 				class="text-on-surface hover:bg-surface-container-high flex w-full items-center px-4 py-3 text-left transition-colors duration-150"
 			>
 				<svg class="mr-3 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
@@ -158,8 +169,9 @@
 		{/if}
 		<div class="relative">
 			<button
-				onmouseenter={handlePlaylistHover}
-				onmouseleave={handlePlaylistLeave}
+				onpointerenter={handlePlaylistHover}
+				onpointerleave={handlePlaylistLeave}
+				onclick={openPlaylistSubmenu}
 				class="text-on-surface hover:bg-surface-container-high flex w-full items-center justify-between px-4 py-3 text-left transition-colors duration-150"
 			>
 				<div class="flex items-center">
@@ -190,8 +202,8 @@
 				<div
 					role="menu"
 					tabindex="-1"
-					onmouseenter={handlePlaylistHover}
-					onmouseleave={handlePlaylistLeave}
+					onpointerenter={handlePlaylistHover}
+					onpointerleave={handlePlaylistLeave}
 					class="bg-surface border-outline absolute top-0 mr-1 min-w-40 rounded-xl border py-2 shadow-2xl"
 					style:right={'100%'}
 					style="z-index: 2100;"
