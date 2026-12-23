@@ -1,7 +1,7 @@
 <script lang="ts">
 	import ExternalLyrics from './ExternalLyrics.svelte';
 	import UserSettings from '$lib/preferences/usersettings';
-	import { onMount } from 'svelte';
+	import { onMount, type Snippet } from 'svelte';
 	import type { Song, Playlist, Album, Artist } from '$lib/types';
 	import { playlists } from '$lib/global.svelte';
 	import { OPFS } from '$lib/opfs';
@@ -36,7 +36,8 @@
 		type = 'track',
 		queue = [],
 		queueSource,
-		onDelete
+		onDelete,
+		card: customCard
 	}: {
 		track?: Song;
 		playlist?: Playlist;
@@ -46,17 +47,16 @@
 		queue?: Song[];
 		queueSource?: { type?: QueueSource; id?: string; label?: string };
 		onDelete?: () => void;
+		card?: Snippet<[(e: MouseEvent) => void]>;
 	} = $props();
 
-	const coverPath = $derived(track?.image ?? playlist?.image ?? album?.image ?? artist?.image);
+	const coverPath = $derived(track?.image ?? album?.image ?? artist?.image);
 	const coverLabel = $derived(
-		track ? track.album || track.title : (playlist?.name ?? album?.name ?? artist?.name ?? '')
+		track ? track.album || track.title : (album?.name ?? artist?.name ?? '')
 	);
-	const coverKind: 'artist' | 'playlist' | 'album' = $derived(
-		type === 'artist' ? 'artist' : type === 'playlist' ? 'playlist' : 'album'
-	);
+	const coverKind = $derived(type === 'artist' ? 'artist' : 'album');
 	const coverAlt = $derived(
-		[track?.title || playlist?.name || album?.name || artist?.name, track?.artist || album?.artist]
+		[track?.title || album?.name || artist?.name, track?.artist || album?.artist]
 			.filter(Boolean)
 			.join(' - ')
 	);
@@ -166,6 +166,10 @@
 		menu = {
 			h: node.offsetHeight,
 			w: node.offsetWidth
+		};
+		pos = {
+			x: Math.max(8, Math.min(pos.x, window.innerWidth - menu.w - 8)),
+			y: Math.max(8, Math.min(pos.y, window.innerHeight - menu.h - 8))
 		};
 		content = node;
 		node.querySelector('button')?.focus({ preventScroll: true });
@@ -550,41 +554,56 @@
 
 <svelte:window on:click={onPageClick} on:keydown={onPageKeydown} />
 
-<div
-	bind:this={card}
-	class="track-card focus-none mt-4 ml-4 flex w-full min-w-0 flex-col md:mt-5 md:ml-0"
-	role="button"
-	tabindex="0"
-	onkeydown={handleCardKeydown}
-	oncontextmenu={rightClickContextMenu}
->
-	<button
-		type="button"
-		tabindex="-1"
-		class="cover-button h-44 w-44 shrink-0 cursor-pointer overflow-hidden rounded-lg border-none bg-transparent p-0 transition-all duration-300 ease-in-out select-none hover:scale-102 hover:shadow-lg active:scale-98 md:aspect-square md:h-auto md:w-full md:max-w-60 lg:max-w-64"
+{#if customCard}
+	<div
+		bind:this={card}
+		class="custom-card focus-none"
+		role="button"
+		tabindex="0"
+		aria-label={playlist?.name}
 		onclick={handleTrackClick}
-		aria-label={coverAlt}
+		onkeydown={handleCardKeydown}
+		oncontextmenu={rightClickContextMenu}
 	>
-		<Artwork
-			path={coverPath}
-			label={coverLabel}
-			kind={coverKind}
-			alt={coverAlt}
-			class="h-full w-full"
-		/>
-	</button>
-	<div class="flex w-44 flex-col select-none md:w-full md:max-w-60 lg:max-w-64">
-		<p
-			class="song-titles mt-2"
-			title={track?.title || playlist?.name || album?.name || artist?.name || ''}
-		>
-			{track?.title || playlist?.name || album?.name || artist?.name}
-		</p>
-		<p class="song-artists" title={track?.artist || '' || album?.artist || ''}>
-			{track?.artist || '' || album?.artist || ''}
-		</p>
+		{@render customCard(rightClickContextMenu)}
 	</div>
-</div>
+{:else}
+	<div
+		bind:this={card}
+		class="track-card focus-none mt-4 ml-4 flex w-full min-w-0 flex-col md:mt-5 md:ml-0"
+		role="button"
+		tabindex="0"
+		onkeydown={handleCardKeydown}
+		oncontextmenu={rightClickContextMenu}
+	>
+		<button
+			type="button"
+			tabindex="-1"
+			class="cover-button h-44 w-44 shrink-0 cursor-pointer overflow-hidden rounded-lg border-none bg-transparent p-0 transition-all duration-300 ease-in-out select-none hover:scale-102 hover:shadow-lg active:scale-98 md:aspect-square md:h-auto md:w-full md:max-w-60 lg:max-w-64"
+			onclick={handleTrackClick}
+			aria-label={coverAlt}
+		>
+			<Artwork
+				path={coverPath}
+				label={coverLabel}
+				kind={coverKind}
+				alt={coverAlt}
+				class="h-full w-full"
+			/>
+		</button>
+		<div class="flex w-44 flex-col select-none md:w-full md:max-w-60 lg:max-w-64">
+			<p
+				class="song-titles mt-2"
+				title={track?.title || album?.name || artist?.name || ''}
+			>
+				{track?.title || album?.name || artist?.name}
+			</p>
+			<p class="song-artists" title={track?.artist || '' || album?.artist || ''}>
+				{track?.artist || '' || album?.artist || ''}
+			</p>
+		</div>
+	</div>
+{/if}
 
 <style>
 	.song-titles {
@@ -635,6 +654,17 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		width: 100%;
+	}
+
+	.custom-card {
+		border-radius: 1.5rem;
+		cursor: pointer;
+		user-select: none;
+	}
+
+	.custom-card:focus-visible {
+		outline: 3px solid rgb(var(--m3-scheme-primary));
+		outline-offset: -3px;
 	}
 
 	.track-card:focus-visible .cover-button {
