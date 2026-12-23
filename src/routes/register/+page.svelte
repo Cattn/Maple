@@ -1,15 +1,19 @@
 <script lang="ts">
-	import { Button, TextFieldOutlined } from 'm3-svelte';
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import type { ZodType } from 'zod';
 	import { isLoggedIn, title } from '$lib/store';
 	import { resolve } from '$app/paths';
 	import { authClient, errorMessage, verifiedURL } from '$lib/api/auth';
+	import AuthField from '$lib/components/auth/AuthField.svelte';
+	import AuthShell from '$lib/components/auth/AuthShell.svelte';
+	import { AUTH_ICONS } from '$lib/components/auth/icons';
 	import VerifyEmail from '$lib/components/VerifyEmail.svelte';
+	import { PLAYER_ICONS, press } from '$lib/playerUi';
 	import {
 		emailSchema,
 		firstIssue,
+		passwordLength,
 		passwordSchema,
 		usernameSchema
 	} from '$shared/validation/account';
@@ -29,6 +33,12 @@
 	let valid = $derived(
 		!!email && !!username && !!password && !emailIssue && !usernameIssue && !passwordIssue
 	);
+
+	const rules = $derived([
+		{ label: `${passwordLength.min}+ characters`, met: password.length >= passwordLength.min },
+		{ label: 'Uppercase letter', met: /[A-Z]/.test(password) },
+		{ label: 'Lowercase letter', met: /[a-z]/.test(password) }
+	]);
 
 	async function onSubmit(event: SubmitEvent) {
 		event.preventDefault();
@@ -64,69 +74,114 @@
 	});
 </script>
 
-<div class="flex h-full w-full items-center justify-center p-4">
-	<div
-		class="bg-surface-container-high mt-10 flex w-full max-w-md flex-col gap-8 rounded-3xl p-8 shadow-md"
-	>
-		{#if sentTo}
-			<VerifyEmail bind:email={sentTo} {username} {password} {resend} />
-		{:else}
-			<div class="flex flex-col gap-2 text-center">
-				<h1 class="text-on-surface text-4xl font-medium tracking-tight">Create an account</h1>
-				<p class="text-on-surface-variant text-base">Join Maple to start listening with friends.</p>
+<AuthShell
+	title={sentTo ? 'Check your email' : 'Join Maple'}
+	lead={sentTo
+		? 'Open the link we sent you to finish signing in.'
+		: 'Add your friends and use Maple across your devices.'}
+	icon={sentTo ? AUTH_ICONS.mail : AUTH_ICONS.people}
+	theme="tertiary-container"
+	tabs={!sentTo}
+>
+	{#if sentTo}
+		<VerifyEmail
+			bind:email={sentTo}
+			{username}
+			{password}
+			{resend}
+			onBack={() => goto(resolve('/login'))}
+		/>
+	{:else}
+		<form onsubmit={onSubmit}>
+			<AuthField
+				label="Email"
+				type="email"
+				autocomplete="email"
+				error={emailIssue}
+				bind:value={email}
+			/>
+			<AuthField
+				label="Username"
+				autocomplete="username"
+				autocapitalize="none"
+				spellcheck={false}
+				error={usernameIssue}
+				bind:value={username}
+			/>
+			<AuthField
+				label="Password"
+				type="password"
+				autocomplete="new-password"
+				error={password.length > passwordLength.max ? passwordIssue : undefined}
+				describedBy="password-rules"
+				bind:value={password}
+			/>
+			<ul id="password-rules" class="rules" aria-label="Password requirements">
+				{#each rules as rule (rule.label)}
+					<li class={[rule.met && 'met']}>
+						<span class="tick" aria-hidden="true">
+							<svg viewBox="0 0 24 24"><path fill="currentColor" d={PLAYER_ICONS.check} /></svg>
+						</span>
+						{rule.label}
+						{#if rule.met}<span class="sr-only">(done)</span>{/if}
+					</li>
+				{/each}
+			</ul>
+			{#if message}<p class="auth-problem" role="alert">{message}</p>{/if}
+			<div class="auth-actions">
+				<button type="submit" use:press class="ob-btn primary focus-none" disabled={busy || !valid}>
+					Create account
+				</button>
 			</div>
+		</form>
+	{/if}
+</AuthShell>
 
-			<form onsubmit={onSubmit} class="flex flex-col gap-6">
-				<div class="flex flex-col gap-1">
-					<TextFieldOutlined
-						label="Email"
-						type="email"
-						autocomplete="email"
-						bind:value={email}
-						error={!!emailIssue}
-					/>
-					{#if emailIssue}<p class="text-error text-sm">{emailIssue}</p>{/if}
-				</div>
-				<div class="flex flex-col gap-1">
-					<TextFieldOutlined
-						label="Username"
-						autocomplete="username"
-						bind:value={username}
-						error={!!usernameIssue}
-					/>
-					<p class="text-sm {usernameIssue ? 'text-error' : 'text-on-surface-variant'}">
-						{usernameIssue ?? '2-32 letters, digits, dots, dashes or underscores.'}
-					</p>
-				</div>
-				<div class="flex flex-col gap-1">
-					<TextFieldOutlined
-						label="Password"
-						type="password"
-						autocomplete="new-password"
-						bind:value={password}
-						error={!!passwordIssue}
-					/>
-					<p class="text-sm {passwordIssue ? 'text-error' : 'text-on-surface-variant'}">
-						{passwordIssue ?? '8-128 characters with an uppercase and a lowercase letter.'}
-					</p>
-				</div>
-				{#if message}<p class="text-error text-sm" role="alert">{message}</p>{/if}
-				<div class="flex flex-col gap-3 pt-2">
-					<Button variant="filled" type="submit" disabled={busy || !valid}>Sign up</Button>
-				</div>
-			</form>
-		{/if}
+<style>
+	.rules {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.375rem;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
 
-		<div class="flex items-center gap-4">
-			<div class="bg-outline-variant h-px flex-1"></div>
-			<span class="text-on-surface-variant text-sm">or</span>
-			<div class="bg-outline-variant h-px flex-1"></div>
-		</div>
+	.rules li {
+		display: flex;
+		height: 2rem;
+		align-items: center;
+		padding-inline: 0.75rem;
+		border-radius: 0.625rem;
+		background: rgb(var(--m3-scheme-surface-container-highest));
+		color: rgb(var(--m3-scheme-on-surface-variant));
+		font-size: 0.8125rem;
+		font-weight: 600;
+		transition:
+			border-radius var(--m3-util-easing-spatial),
+			background-color var(--m3-util-easing),
+			color var(--m3-util-easing);
+	}
 
-		<div class="flex flex-col gap-3">
-			<Button variant="outlined" onclick={() => goto('/login')}
-				>Already have an account? Sign in</Button
-			>
-		</div>
-	</div>
-</div>
+	.rules li.met {
+		border-radius: 1rem;
+		background: rgb(var(--m3-scheme-primary-container));
+		color: rgb(var(--m3-scheme-on-primary-container));
+	}
+
+	.tick {
+		display: grid;
+		width: 0;
+		overflow: hidden;
+		transition: width var(--m3-util-easing-spatial);
+	}
+
+	.tick svg {
+		width: 1rem;
+		height: 1rem;
+	}
+
+	.met .tick {
+		width: 1.25rem;
+	}
+</style>

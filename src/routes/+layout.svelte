@@ -35,10 +35,13 @@
 	let queueOpen = $state(false);
 	let connectOpen = $state(false);
 	const showLyrics = $derived(lyricsOpen && hasLyrics($activeSong));
-	const showSidePanel = $derived(queueOpen || showLyrics || connectOpen);
-	const immersiveMobile = $derived($page.url.pathname === '/wrapped');
+	const onboarding = $derived($page.url.pathname === '/onboard');
+	const showSidePanel = $derived(!onboarding && (queueOpen || showLyrics || connectOpen));
+	const immersiveMobile = $derived(onboarding || $page.url.pathname === '/wrapped');
 	const desktopLayout = new MediaQuery('min-width: 768px');
-	const mobileToastOffset = $derived({ bottom: immersiveMobile ? '1rem' : '10.25rem' });
+	const mobileToastOffset = $derived({
+		bottom: immersiveMobile && !onboarding ? '1rem' : '10.25rem'
+	});
 	const toastOffset = $derived(
 		desktopLayout.current ? { bottom: '8rem', right: '2rem' } : mobileToastOffset
 	);
@@ -147,7 +150,7 @@
 		const hasOnboarded = localStorage.getItem('hasOnboarded');
 		const currentPath = $page.url.pathname;
 		if (!hasOnboarded && !transientPaths.includes(currentPath)) {
-			goto('/onboard');
+			goto(resolve('/onboard'));
 		}
 
 		await loadSession();
@@ -187,10 +190,13 @@
 	<title>{$title}</title>
 </svelte:head>
 
-<SideBar />
+<div class={onboarding ? 'hidden' : 'contents'}>
+	<SideBar />
+</div>
 <div
 	class={[
-		'fixed inset-0 md:bottom-28 md:left-23 md:grid',
+		'fixed inset-0 md:grid',
+		!onboarding && 'md:bottom-28 md:left-23',
 		immersiveMobile ? 'bottom-0' : 'bottom-[calc(10rem+env(safe-area-inset-bottom))]',
 		showSidePanel &&
 			'md:bg-surface md:grid-cols-[minmax(0,1fr)_minmax(15rem,32%)] md:grid-rows-1 md:gap-4 md:p-4 md:pb-0'
@@ -214,7 +220,7 @@
 			</div>
 		</div>
 	</div>
-	<div class="hidden md:contents">
+	<div class={['hidden', !onboarding && 'md:contents']}>
 		{#if showLyrics}
 			<LyricsPanel onClose={() => (lyricsOpen = false)} />
 		{/if}
@@ -226,7 +232,7 @@
 	</div>
 </div>
 
-<div class="hidden md:block">
+<div class={['hidden', !onboarding && 'md:block']}>
 	<BottomBar bind:lyricsOpen bind:queueOpen bind:connectOpen />
 </div>
 

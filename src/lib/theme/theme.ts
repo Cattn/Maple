@@ -15,6 +15,18 @@ type ThemeSettings = {
 };
 
 export const DEFAULT_SOURCE_COLOR = '#8f4a4c';
+
+export const THEME_PRESETS: { name: string; hex: string }[] = [
+	{ name: 'Maple Rose', hex: '#8f4a4c' },
+	{ name: 'Terracotta', hex: '#b85d3b' },
+	{ name: 'Amber Gold', hex: '#a67c2e' },
+	{ name: 'Forest Sage', hex: '#3b7a57' },
+	{ name: 'Ocean Teal', hex: '#2b7a82' },
+	{ name: 'Cobalt Blue', hex: '#3d63a8' },
+	{ name: 'Indigo Iris', hex: '#6152a8' },
+	{ name: 'Plum Violet', hex: '#8e4a85' }
+];
+
 const themeStorage = new Settings('theme');
 
 const getStoredTheme = () => {

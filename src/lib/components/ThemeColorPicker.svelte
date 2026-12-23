@@ -1,23 +1,7 @@
 <script lang="ts">
 	import { browser } from '$app/environment';
 	import { onDestroy } from 'svelte';
-	import { DEFAULT_SOURCE_COLOR } from '$lib/theme/theme';
-
-	type Preset = {
-		name: string;
-		hex: string;
-	};
-
-	const PRESETS: Preset[] = [
-		{ name: 'Maple Rose', hex: '#8f4a4c' },
-		{ name: 'Terracotta', hex: '#b85d3b' },
-		{ name: 'Amber Gold', hex: '#a67c2e' },
-		{ name: 'Forest Sage', hex: '#3b7a57' },
-		{ name: 'Ocean Teal', hex: '#2b7a82' },
-		{ name: 'Cobalt Blue', hex: '#3d63a8' },
-		{ name: 'Indigo Iris', hex: '#6152a8' },
-		{ name: 'Plum Violet', hex: '#8e4a85' }
-	];
+	import { DEFAULT_SOURCE_COLOR, THEME_PRESETS } from '$lib/theme/theme';
 
 	let {
 		value,
@@ -358,7 +342,7 @@
 		</div>
 
 		<div class="flex flex-wrap gap-2.5" role="group" aria-label="Theme color presets">
-			{#each PRESETS as preset (preset.hex)}
+			{#each THEME_PRESETS as preset (preset.hex)}
 				{@const selected = normalizedValue === preset.hex}
 				<button
 					type="button"

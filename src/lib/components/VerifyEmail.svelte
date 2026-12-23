@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { Button, TextFieldOutlined } from 'm3-svelte';
+	import AuthField from '$lib/components/auth/AuthField.svelte';
 	import { enrollLegacyAccount, errorMessage, loadSession, type AuthError } from '$lib/api/auth';
+	import { press } from '$lib/playerUi';
 	import { onMount } from 'svelte';
 	import { emailSchema, firstIssue } from '$shared/validation/account';
 
@@ -8,18 +9,21 @@
 		email = $bindable(),
 		username,
 		password,
-		resend
+		resend,
+		onBack
 	}: {
 		email: string;
 		username: string;
 		password: string;
 		resend: () => Promise<AuthError>;
+		onBack: () => void;
 	} = $props();
 
 	let changing = $state(false);
 	let newEmail = $state('');
 	let busy = $state(false);
 	let message = $state('');
+	let failed = $state(false);
 	let emailIssue = $derived(
 		newEmail ? firstIssue(emailSchema.safeParse(newEmail.trim())) : undefined
 	);
@@ -38,6 +42,7 @@
 		message = '';
 		const error = await action();
 		busy = false;
+		failed = !!error;
 		message = error ? errorMessage(error) : success;
 		return error;
 	}
@@ -57,45 +62,83 @@
 	}
 </script>
 
-<div class="flex flex-col gap-6">
-	<div class="flex flex-col gap-2 text-center">
-		<h1 class="text-on-surface text-4xl font-medium tracking-tight">Check your email</h1>
-		<p class="text-on-surface-variant text-base">
-			{#if email}
-				We sent a verification link to <span class="text-on-surface font-medium">{email}</span>.
-			{:else}
-				We sent a verification link to your email address.
-			{/if}
-			Open it to finish signing in.
-		</p>
+{#if email}
+	<div class="address">
+		<span>Sent to</span>
+		<strong>{email}</strong>
 	</div>
+{/if}
 
-	{#if changing}
-		<form onsubmit={changeEmail} class="flex flex-col gap-3">
-			<TextFieldOutlined
-				label="Email"
-				type="email"
-				autocomplete="email"
-				bind:value={newEmail}
-				error={!!emailIssue}
-			/>
-			{#if emailIssue}<p class="text-error text-sm">{emailIssue}</p>{/if}
-			<Button variant="filled" type="submit" disabled={busy || !newEmail || !!emailIssue}
-				>Send link</Button
+{#if changing}
+	<form onsubmit={changeEmail}>
+		<AuthField
+			label="New email"
+			type="email"
+			autocomplete="email"
+			error={emailIssue}
+			bind:value={newEmail}
+		/>
+		<div class="auth-actions">
+			<button type="button" use:press class="ob-btn focus-none" onclick={() => (changing = false)}>
+				Cancel
+			</button>
+			<button
+				type="submit"
+				use:press
+				class="ob-btn primary focus-none"
+				disabled={busy || !newEmail || !!emailIssue}
 			>
-		</form>
-	{/if}
+				Send link
+			</button>
+		</div>
+	</form>
+{/if}
 
-	{#if message}<p class="text-on-surface-variant text-center text-sm" role="status">
-			{message}
-		</p>{/if}
+{#if message}
+	<p class={failed ? 'auth-problem' : 'auth-status'} role="status">{message}</p>
+{/if}
 
-	<div class="flex flex-col gap-3">
-		<Button variant="outlined" disabled={busy} onclick={() => run(resend, 'We sent another link.')}>
+{#if !changing}
+	<div class="auth-actions">
+		<button type="button" use:press class="ob-btn focus-none" onclick={onBack}>Sign in</button>
+		<button
+			type="button"
+			use:press
+			class="ob-btn primary focus-none"
+			disabled={busy}
+			onclick={() => run(resend, 'We sent another link.')}
+		>
 			Resend email
-		</Button>
-		{#if !changing && username}
-			<Button variant="text" onclick={() => (changing = true)}>Use a different email</Button>
-		{/if}
+		</button>
 	</div>
-</div>
+	{#if username}
+		<button type="button" class="auth-link focus-none" onclick={() => (changing = true)}>
+			Use a different email
+		</button>
+	{/if}
+{/if}
+
+<style>
+	.address {
+		display: flex;
+		min-width: 0;
+		flex-direction: column;
+		padding: 1rem 1.25rem;
+		border-radius: 1.25rem;
+		background: rgb(var(--m3-scheme-primary-container));
+		color: rgb(var(--m3-scheme-on-primary-container));
+	}
+
+	.address span {
+		font-size: 0.8125rem;
+		line-height: 1.125rem;
+		font-weight: 600;
+	}
+
+	.address strong {
+		font-size: 1.125rem;
+		line-height: 1.5rem;
+		font-weight: 800;
+		overflow-wrap: anywhere;
+	}
+</style>
