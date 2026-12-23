@@ -1,48 +1,5 @@
 <script lang="ts">
-	import type { Song } from '$lib/types';
-	import Track from '$lib/components/Track.svelte';
-	import Filters from '$lib/components/Filters.svelte';
-	import { tracks } from '$lib/global.svelte';
-	import { visibleFlip } from '$lib/animate';
-	import { cubicOut } from 'svelte/easing';
-	import { title } from '$lib/store';
-	import { onMount } from 'svelte';
-
-	let sortedTracks: Song[] = $state([]);
-
-	function handleFiltersChange(payload: { sorted: Song[]; sortKey: string; descending: boolean }) {
-		sortedTracks = payload.sorted;
-	}
-
-	onMount(() => {
-		title.set('Tracks');
-	});
+	import CollectionGrid from '$lib/components/CollectionGrid.svelte';
 </script>
 
-<Filters
-	items={tracks()}
-	sortOptions={[
-		{ key: 'title', label: 'Title' },
-		{ key: 'artist', label: 'Artist' },
-		{ key: 'album', label: 'Album' },
-		{ key: 'year', label: 'Year' },
-		{ key: 'duration', label: 'Duration' }
-	]}
-	initialSortKey="title"
-	idPrefix="tracks"
-	onChange={handleFiltersChange}
-/>
-
-<div
-	class="mr-8 ml-2 mb-10 grid grid-cols-2 gap-x-2 gap-y-2 sm:gap-x-3 md:mx-8 md:mb-0 md:grid-cols-library md:gap-x-4 @4xl:gap-x-6 @4xl:mx-16"
->
-	{#each sortedTracks as track (track.id)}
-		<div class="min-w-0" animate:visibleFlip={{ duration: 300, easing: cubicOut }}>
-			<Track
-				track={track as Song}
-				queue={sortedTracks}
-				queueSource={{ type: 'tracks', label: 'Tracks' }}
-			/>
-		</div>
-	{/each}
-</div>
+<CollectionGrid kind="track" />
