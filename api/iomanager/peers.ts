@@ -1,5 +1,6 @@
 import type { Database } from "../storage/sqlite.js";
 import type { ConnectCommand } from "../types/connect.js";
+import { senderPeerId } from "../types/peer.js";
 import type { DeviceRegistration, OwnDevice, RegisterReply, TrackRequestReply, TransferOffer, TransferEnded, TransferFile } from "../types/peer.js";
 import type { SessionUser } from "../types/auth.js";
 import type { MapleServer, MapleSocket } from "../types/socket.js";
@@ -9,8 +10,9 @@ import { activeSession, allows } from "../auth/session.js";
 import { toAppDevice } from "./apps.js";
 import { accountRoom, audience } from "./io.js";
 import { randomUUID } from "node:crypto";
-import { transferRequestSchema, deviceRegistrationSchema, transferDecisionSchema, transferCancelSchema, transferReadySchema, transferFinishSchema, manifestRequestSchema, manifestSchema, trackRequestSchema } from "../validation/peer.js";
+import { transferRequestSchema, deviceRegistrationSchema, transferDecisionSchema, transferCancelSchema, transferFinishSchema, manifestRequestSchema, manifestSchema, trackRequestSchema } from "../validation/peer.js";
 
+const UUID_LENGTH = 36;
 const OFFER_EXPIRY_MS = 300_000; // 5 minutes until expiration
 const MANIFEST_TIMEOUT_MS = 10_000; // 10 seconds until timeout
 const REQUEST_TIMEOUT_MS = 75_000;
@@ -27,7 +29,7 @@ interface PendingOffer {
 	offer: TransferOffer;
 	senderSocketId: string;
 	targetSocketIds: string[];
-	targetPeerId?: string;
+	connected?: boolean;
 	status: 'pending' | 'accepted';
 	expiryTimer: ReturnType<typeof setTimeout>;
 }
@@ -147,6 +149,31 @@ export class PeerManager {
 		for (const id of ids) {
 			if (this.accounts.has(id)) this.io.to(accountRoom(id)).emit('peer:friends', this.onlineFriends(id));
 		}
+	}
+
+	acceptsPeer(peerId: string): boolean {
+		const transferId = peerId.slice(0, UUID_LENGTH);
+		const known = peerId === transferId || peerId === senderPeerId(transferId);
+		return known && this.offers.get(transferId)?.status === 'accepted';
+	}
+
+	peerOpened(peerId: string): void {
+		const pending = this.offers.get(peerId);
+		if (pending?.status !== 'accepted' || pending.connected) return;
+
+		const sender = this.io.sockets.sockets.get(pending.senderSocketId);
+		if (!sender?.connected) {
+			this.endTransfer(peerId, 'disconnected');
+			return;
+		}
+
+		if (sender.data.user.id !== pending.senderAccountId || activeSession(this.db, sender.data.user) === undefined) {
+			this.endTransfer(peerId, 'unauthorized');
+			return;
+		}
+
+		pending.connected = true;
+		sender.emit('peer:connect', { transferId: peerId });
 	}
 
 	private involves(pending: PendingOffer, id: string): boolean {
@@ -644,63 +671,6 @@ export class PeerManager {
 			reply({ ok: true, transferId });
 		})
 
-		client.on('peer:ready', (request, reply) => {
-			if (typeof reply !== 'function') {
-				return;
-			}
-
-			if (activeSession(this.db, user) === undefined) {
-				reply({ ok: false, error: 'Your session has expired.' });
-				client.disconnect(true);
-				return;
-			}
-
-			const parsed = transferReadySchema.safeParse(request);
-			if (!parsed.success) {
-				reply({ ok: false, error: 'Invalid transfer readiness request.' });
-				return;
-			}
-
-			const { transferId, peerId } = parsed.data;
-			const pending = this.offers.get(transferId);
-
-			if (!pending || !this.involves(pending, user.id)) {
-				reply({ ok: false, error: 'Transfer offer not found.' });
-				return;
-			}
-		
-			if (!pending.targetSocketIds.includes(client.id) || pending.status !== 'accepted') {
-				reply({ ok: false, error: 'Only the tab that accepted can mark this transfer ready.' });
-				return;
-			}
-		
-			if (pending.targetPeerId !== undefined) {
-				if (pending.targetPeerId === peerId) {
-					reply({ ok: true, transferId });
-				} else {
-					reply({ ok: false, error: 'This transfer already has a receiving peer.' });
-				}
-				return;
-			}
-
-			const sender = this.io.sockets.sockets.get(pending.senderSocketId);
-			if (!sender?.connected) {
-				this.endTransfer(transferId, 'disconnected');
-				reply({ ok: false, error: 'The sender is offline.' });
-				return;
-			}
-
-			if (sender.data.user.id !== pending.senderAccountId || activeSession(this.db, sender.data.user) === undefined) {
-				this.endTransfer(transferId, 'unauthorized');
-				reply({ ok: false, error: 'The sender is no longer authorized.' });
-				return;
-			}
-
-			pending.targetPeerId = peerId;
-			sender.emit('peer:connect', { transferId, peerId });
-			reply({ ok: true, transferId });
-		});
-
 		client.on('peer:finish', (request, reply) => {
 			if (typeof reply !== 'function') {
 				return;
@@ -739,8 +709,8 @@ export class PeerManager {
 				return;
 			}
 
-			if (outcome === 'completed' && (!isRecipient || pending.targetPeerId === undefined)) {
-				reply({ ok: false, error: 'Only the ready receiving tab can report completion.' });
+			if (outcome === 'completed' && (!isRecipient || !pending.connected)) {
+				reply({ ok: false, error: 'Only the connected receiving tab can report completion.' });
 				return;
 			}
 

@@ -115,7 +115,7 @@ export function createMaple(
 	app.use('/public/artwork', createArtworkRouter(services));
 	app.use('/user/friends', createFriendsRouter(services));
 	app.use('/user/apps', createAppsRouter(services));
-	mountPeerServer(app, server, config.corsOrigins);
+	mountPeerServer(app, server, config.corsOrigins, peers);
 
 	setupSocket(services, config.corsOrigins);
 

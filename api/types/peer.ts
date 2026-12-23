@@ -5,6 +5,10 @@ export type DeviceType = 'desktop' | 'mobile' | 'app';
 
 export const DEVICE_PROTOCOL = 1;
 
+export function senderPeerId(transferId: string) {
+	return `${transferId}-sender`;
+}
+
 export interface DeviceCapabilities {
 	receive: boolean;
 	control: boolean;
@@ -71,9 +75,8 @@ export interface TransferFinish {
     outcome: 'completed' | 'failed'
 }
 
-export interface TransferReady {
+export interface TransferConnect {
     transferId: string
-    peerId: string
 }
 
 export interface TransferCancel {
@@ -135,10 +138,6 @@ export interface PeerClientEvents {
         request: TransferCancel,
         reply: (result: TransferReply) => void
     ) => void;
-    'peer:ready': (
-        request: TransferReady,
-        reply: (result: TransferReply) => void
-    ) => void
     'peer:finish': (
         request: TransferFinish,
         reply: (result: TransferReply) => void
@@ -158,7 +157,7 @@ export interface PeerServerEvents {
     'peer:incoming': (offer: TransferOffer) => void;
     'peer:decision': (decision: TransferDecision) => void;
     'peer:ended': (event: TransferEnded) => void;
-    'peer:connect': (event: TransferReady) => void;
+    'peer:connect': (event: TransferConnect) => void;
     'peer:answered': (event: TransferCancel) => void;
     'peer:friends': (ids: string[]) => void;
     'peer:manifest': (reply: (tracks: ManifestTrack[] | null) => void) => void;
