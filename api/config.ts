@@ -4,9 +4,6 @@ import { apiRoot, databasePath } from './storage/config.js';
 
 const productionOrigins = [
 	'https://api.maple.music',
-	'https://discord.com',
-	'https://canary.discord.com',
-	'https://ptb.discord.com',
 	'https://play.maple.music',
 	'https://beta.maple.music'
 ];

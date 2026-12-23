@@ -1,8 +1,7 @@
+import type { DiscordSignIn, DiscordStatus } from '$shared/types/discord';
 import { SERVER } from '$lib/api/server';
 import { accountRevision, clearAccount } from '$lib/store';
 import type { Friend, FriendRequests, ListeningVisibility, Profile, User } from '$lib/types';
-
-type Result = { success: true } | { error: string };
 
 export async function request(path: string, init: RequestInit = {}) {
 	const revision = accountRevision;
@@ -24,10 +23,15 @@ async function read<T>(path: string): Promise<T | undefined> {
 	}
 }
 
-async function send(path: string, init: RequestInit, fallback: string): Promise<Result> {
+async function send<T = { success: true }>(
+	path: string,
+	init: RequestInit,
+	fallback: string,
+	parse: (response: Response) => T | Promise<T> = () => ({ success: true }) as T
+): Promise<T | { error: string }> {
 	try {
 		const response = await request(path, init);
-		if (response.ok) return { success: true };
+		if (response.ok) return await parse(response);
 		const data: { error?: string } = await response.json().catch(() => ({}));
 		return { error: data.error || fallback };
 	} catch (e) {
@@ -78,6 +82,19 @@ export class UserManager {
 			{ ...form({ playbackId, albumArt: file }), signal: AbortSignal.timeout(15000) },
 			'Failed to update album art'
 		);
+
+	public static getDiscord = () => read<DiscordStatus>('/user/manage/me/discord');
+
+	public static connectDiscord = () =>
+		send<DiscordSignIn>(
+			'/user/manage/me/discord',
+			{ method: 'POST', signal: AbortSignal.timeout(20000) },
+			'Failed to connect Discord',
+			(response) => response.json()
+		);
+
+	public static disconnectDiscord = () =>
+		send('/user/manage/me/discord', { method: 'DELETE' }, 'Failed to disconnect Discord');
 
 	public static getFriends = () => read<Friend[]>('/user/friends/me');
 

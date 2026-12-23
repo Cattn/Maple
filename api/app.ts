@@ -21,6 +21,7 @@ import { createManageUserRouter } from './user/manageUser.js';
 import { createArtworkRouter } from './publicGet/artwork.js';
 import { createPublicGetRouter } from './publicGet/get.js';
 import { createAppsRouter } from './user/apps.js';
+import { DiscordManager } from './user/discord.js';
 import { createFriendsRouter } from './user/friends.js';
 import { FriendshipManager } from './user/friendships.js';
 import { OwnAppManager } from './user/ownApps.js';
@@ -62,7 +63,8 @@ export function createMaple(
 	const links = createArtworkLinks(config.authSecret, config.apiURL);
 	const profiles = new ProfileManager(db);
 	const friendships = new FriendshipManager(db, io);
-	const playback = new PlaybackManager(io, profiles, friendships, links);
+	const discord = new DiscordManager(db, io, config.authSecret);
+	const playback = new PlaybackManager(io, profiles, friendships, links, discord);
 	const peers = new PeerManager(io, db, friendships, profiles);
 	const connect = new ConnectManager(io, db, peers);
 	const ownApps = new OwnAppManager(db);
@@ -73,6 +75,7 @@ export function createMaple(
 		links,
 		profiles,
 		friendships,
+		discord,
 		playback,
 		peers,
 		connect,
@@ -119,5 +122,5 @@ export function createMaple(
 
 	setupSocket(services, config.corsOrigins);
 
-	return { app, server, io, auth };
+	return { app, server, io, auth, discord };
 }

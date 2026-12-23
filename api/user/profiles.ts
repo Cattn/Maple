@@ -139,12 +139,6 @@ export class ProfileManager {
 		return this.db.run(sql, [albumArt, artworkId, id]) > 0;
 	}
 
-	rekeyArtwork(id: string, artworkId: string) {
-		return (
-			this.db.run('UPDATE live_status SET artwork_id = ? WHERE user_id = ?', [artworkId, id]) > 0
-		);
-	}
-
 	delete(id: string) {
 		this.db.transaction((transaction) => {
 			transaction.run('DELETE FROM pending_requests WHERE user_id = ? OR friend_id = ?', [id, id]);

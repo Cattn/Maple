@@ -39,6 +39,7 @@ export function createManageUserRouter({
 	auth,
 	db,
 	profiles,
+	discord,
 	playback,
 	friendships
 }: Services) {
@@ -95,9 +96,26 @@ export function createManageUserRouter({
 		return res.status(200).json({ message: 'Profile picture updated successfully' });
 	});
 
+	router.get('/me/discord', (req, res) =>
+		res.status(200).json({ name: discord.name(accountId(req)) })
+	);
+
+	router.post('/me/discord', (req, res, next) => {
+		discord.connect(accountId(req)).then((signIn) => {
+			if (signIn) return res.status(200).json(signIn);
+			return res.status(502).json({ error: 'Discord couldn’t be reached. Try again.' });
+		}, next);
+	});
+
+	router.delete('/me/discord', (req, res) => {
+		discord.disconnect(accountId(req));
+		return res.status(200).json({ message: 'Discord disconnected.' });
+	});
+
 	router.delete('/me', (req, res) => {
 		const id = accountId(req);
 		const friends = friendships.friendIds(id);
+		discord.disconnect(id);
 		profiles.delete(id);
 		playback.end(id);
 		for (const friend of friends) io.to(accountRoom(friend)).emit('friendRemoved', { id });
