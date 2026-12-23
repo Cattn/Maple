@@ -12,12 +12,14 @@
 	import { addToQueue } from '$lib/queue';
 	import { sendPlaylist } from '$lib/devices';
 	import { toast } from '$lib/toast';
+	import { sortItems } from '$lib/sort';
 	import { visibleFlip } from '$lib/animate';
 	import { PLAYER_ICONS, formatTime, formatTotal, press } from '$lib/playerUi';
 	import { Reorder } from '$lib/reorder.svelte';
 	import { fillScroller, findScroller } from '$lib/scroller';
 	import Artwork from './Artwork.svelte';
-	import SelectMenu from './SelectMenu.svelte';
+	import SearchField from './SearchField.svelte';
+	import SortControls from './SortControls.svelte';
 	import TrackMenu from './TrackMenu.svelte';
 
 	type Item = Song & { playlistIndex: number };
@@ -46,20 +48,14 @@
 	const ICONS = {
 		...PLAYER_ICONS,
 		grip: 'M9 20q-.825 0-1.412-.587T7 18t.588-1.412T9 16t1.413.588T11 18t-.587 1.413T9 20m6 0q-.825 0-1.412-.587T13 18t.588-1.412T15 16t1.413.588T17 18t-.587 1.413T15 20m-6-6q-.825 0-1.412-.587T7 12t.588-1.412T9 10t1.413.588T11 12t-.587 1.413T9 14m6 0q-.825 0-1.412-.587T13 12t.588-1.412T15 10t1.413.588T17 12t-.587 1.413T15 14M9 8q-.825 0-1.412-.587T7 6t.588-1.412T9 4t1.413.588T11 6t-.587 1.413T9 8m6 0q-.825 0-1.412-.587T13 6t.588-1.412T15 4t1.413.588T17 6t-.587 1.413T15 8',
-		more: 'M12 20q-.825 0-1.412-.587T10 18t.588-1.412T12 16t1.413.588T14 18t-.587 1.413T12 20m0-6q-.825 0-1.412-.587T10 12t.588-1.412T12 10t1.413.588T14 12t-.587 1.413T12 14m0-6q-.825 0-1.412-.587T10 6t.588-1.412T12 4t1.413.588T14 6t-.587 1.413T12 8',
 		remove:
 			'M14.4 21L13 19.6l2.6-2.6l-2.6-2.6l1.4-1.4l2.6 2.6l2.6-2.6l1.4 1.4l-2.6 2.6l2.6 2.6l-1.4 1.4l-2.6-2.6zM3 16v-2h7v2zm0-4v-2h11v2zm0-4V6h11v2z',
 		edit: 'M5 19h1.425L16.2 9.225L14.775 7.8L5 17.575zm-2 2v-4.25L16.2 3.575q.3-.275.663-.425t.762-.15t.775.15t.65.45L20.425 5q.3.275.438.65T21 6.4q0 .4-.137.763t-.438.662L7.25 21zM19 6.4L17.6 5zm-3.525 2.125l-.7-.725L16.2 9.225z',
 		send: 'M7 23q-.825 0-1.412-.587T5 21V3q0-.825.588-1.412T7 1h10q.825 0 1.413.588T19 3v3.1q.45.175.725.55T20 7.5v2q0 .475-.275.85T19 10.9V21q0 .825-.587 1.413T17 23zm0-2h10V3H7zm1-10v2h4.15l-1.55 1.6L12 16l4-4l-4-4l-1.4 1.4l1.55 1.6z',
-		add: 'M11 13H5v-2h6V5h2v6h6v2h-6v6h-2z',
-		search:
-			'm19.6 21l-6.3-6.3q-.75.6-1.725.95T9.5 16q-2.725 0-4.612-1.888T3 9.5t1.888-4.612T9.5 3t4.613 1.888T16 9.5q0 1.1-.35 2.075T14.7 13.3l6.3 6.3zM9.5 14q1.875 0 3.188-1.312T14 9.5t-1.312-3.187T9.5 5T6.313 6.313T5 9.5t1.313 3.188T9.5 14',
-		arrowUp: 'M11 20V7.825l-5.6 5.6L4 12l8-8l8 8l-1.4 1.425l-5.6-5.6V20z',
 		trash:
 			'M7 21q-.825 0-1.412-.587T5 19V6H4V4h5V3h6v1h5v2h-1v13q0 .825-.587 1.413T17 21zM17 6H7v13h10zM9 17h2V8H9zm4 0h2V8h-2z',
 		photo:
-			'M5 21q-.825 0-1.412-.587T3 19V5q0-.825.588-1.412T5 3h8v2H5v14h14v-8h2v8q0 .825-.587 1.413T19 21zm1-4h12l-3.75-5l-3 4L9 13zm11-8V7h-2V5h2V3h2v2h2v2h-2v2z',
-		note: 'M10 21q-1.65 0-2.825-1.175T6 17t1.175-2.825T10 13q.575 0 1.063.138t.937.412V4q0-.425.288-.712T13 3h4q.425 0 .713.288T18 4v2q0 .425-.288.713T17 7h-3v10q0 1.65-1.175 2.825T10 21'
+			'M5 21q-.825 0-1.412-.587T3 19V5q0-.825.588-1.412T5 3h8v2H5v14h14v-8h2v8q0 .825-.587 1.413T19 21zm1-4h12l-3.75-5l-3 4L9 13zm11-8V7h-2V5h2V3h2v2h2v2h-2v2z'
 	};
 
 	const SORTS: { id: SortKey; name: string }[] = [
@@ -78,24 +74,12 @@
 	let descending = $state(sortCache[SORT_CACHE]?.descending ?? false);
 	let editing = $state(false);
 	let query = $state('');
-	let searchField = $state<HTMLInputElement>();
+	let searchField = $state<SearchField>();
 
 	const matches = (song: Song, text: string) =>
 		[song.title, song.artist, song.album].some((field) => field?.toLowerCase().includes(text));
 
-	const sorted = $derived.by(() => {
-		const key = sortKey as SortKey;
-		const list = [...items].sort((a, b) => {
-			const left = a[key];
-			const right = b[key];
-			const order =
-				typeof left === 'string' && typeof right === 'string'
-					? left.localeCompare(right)
-					: Number(left ?? 0) - Number(right ?? 0);
-			return descending ? -order : order;
-		});
-		return list;
-	});
+	const sorted = $derived(sortItems(items, sortKey as SortKey, descending));
 	const needle = $derived(query.trim().toLowerCase());
 	const shown = $derived(needle ? sorted.filter((song) => matches(song, needle)) : sorted);
 	const canReorder = $derived(
@@ -192,7 +176,7 @@
 	let root = $state<HTMLDivElement>();
 	let returnTo = 0;
 	let addQuery = $state('');
-	let addField = $state<HTMLInputElement>();
+	let addField = $state<SearchField>();
 	const picked = new SvelteSet<string>();
 	const candidates = $derived.by(() => {
 		if (!adding) return [];
@@ -490,17 +474,12 @@
 							<div class="head-text">
 								<h2 class="heading">Add tracks</h2>
 							</div>
-							<label class="search wide">
-								{@render icon(ICONS.search)}
-								<input
-									class="focus-none"
-									bind:this={addField}
-									bind:value={addQuery}
-									type="search"
-									placeholder="Search your library"
-									aria-label="Search your library"
-								/>
-							</label>
+							<SearchField
+								bind:this={addField}
+								bind:value={addQuery}
+								placeholder="Search your library"
+								class="wide"
+							/>
 						</header>
 
 						{#if !addable.length}
@@ -582,35 +561,12 @@
 							</div>
 							{#if items.length}
 								<div class="filters">
-									<label class="search">
-										{@render icon(ICONS.search)}
-										<input
-											class="focus-none"
-											bind:this={searchField}
-											bind:value={query}
-											type="search"
-											placeholder="Search"
-											aria-label="Search this playlist"
-											onkeydown={(e) => e.key === 'Escape' && (query = '')}
-										/>
-									</label>
-									<SelectMenu
-										options={SORTS}
-										bind:value={sortKey}
-										label="Sort by"
-										size="pill"
-										class="shrink-0"
+									<SearchField
+										bind:this={searchField}
+										bind:value={query}
+										label="Search this playlist"
 									/>
-									<button
-										type="button"
-										use:press
-										class={['round filled focus-none', descending && 'flipped']}
-										aria-label={descending ? 'Sorted descending' : 'Sorted ascending'}
-										title={descending ? 'Descending' : 'Ascending'}
-										onclick={() => (descending = !descending)}
-									>
-										{@render icon(ICONS.arrowUp)}
-									</button>
+									<SortControls options={SORTS} bind:sortKey bind:descending />
 								</div>
 							{/if}
 							<button
@@ -1238,41 +1194,8 @@
 		gap: 0.5rem;
 	}
 
-	.search {
-		display: flex;
-		width: 13rem;
-		min-width: 0;
-		height: 2.5rem;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0 0.875rem;
-		border-radius: 1.25rem;
-		background: rgb(var(--m3-scheme-surface-container-highest));
-		color: rgb(var(--m3-scheme-on-surface-variant));
-		cursor: text;
-	}
-
-	.search.wide {
+	.head :global(.wide) {
 		width: min(22rem, 55%);
-	}
-
-	.search:focus-within {
-		box-shadow: inset 0 0 0 2px rgb(var(--m3-scheme-primary));
-	}
-
-	.search input {
-		width: 100%;
-		min-width: 0;
-		border: none;
-		outline: none;
-		background: none;
-		color: rgb(var(--m3-scheme-on-surface));
-		font: inherit;
-		font-size: 0.875rem;
-	}
-
-	.search input::placeholder {
-		color: rgb(var(--m3-scheme-on-surface-variant));
 	}
 
 	.round {
@@ -1292,18 +1215,6 @@
 	.round:global([data-pressed]),
 	.head .round:global([data-pressed]) {
 		border-radius: 0.625rem;
-	}
-
-	.round.filled {
-		background: rgb(var(--m3-scheme-surface-container-highest));
-	}
-
-	.round.filled svg {
-		transition: rotate var(--m3-util-easing-fast-spatial);
-	}
-
-	.round.flipped svg {
-		rotate: 180deg;
 	}
 
 	.pill {
@@ -1706,7 +1617,7 @@
 			flex-basis: 100%;
 		}
 
-		.filters .search {
+		.filters :global(.search) {
 			width: auto;
 			flex: 1;
 		}
@@ -1763,12 +1674,21 @@
 	}
 
 	@media (width < 48rem) {
+		.page {
+			padding-inline: 0;
+		}
+
 		.page:not(.adding) {
 			height: auto !important;
 		}
 
 		.page:not(.adding) .layout {
 			height: auto;
+		}
+
+		.panel {
+			border-radius: 0;
+			background: none;
 		}
 
 		.layout {
@@ -1787,13 +1707,17 @@
 		.hero {
 			container-type: inline-size;
 			gap: 0.75rem;
+			padding-block: 0.25rem 0;
 			overflow: visible;
 		}
 
 		.cover {
 			width: min(72%, 18rem);
-			margin-top: 0.5rem;
 			border-radius: 1.5rem;
+		}
+
+		.about {
+			padding-inline: 0;
 		}
 
 		.editing .cover {
@@ -1874,36 +1798,37 @@
 			visibility: visible;
 		}
 
-		.field textarea,
-		.search input {
+		.field textarea {
 			font-size: 1rem;
 		}
 
-		.tracks {
-			overflow: clip;
+		.page:not(.adding) .tracks {
+			overflow: visible;
 		}
 
 		.head {
 			position: sticky;
 			top: -3.5rem;
 			z-index: 4;
-			padding: 0.875rem 0.75rem 0.625rem 1.25rem;
-			background: rgb(var(--m3-scheme-surface-container));
+			padding: 0.875rem 0.75rem 0.625rem;
+			background: rgb(var(--m3-scheme-background));
 		}
 
-		.filters {
+		.head > .round {
 			margin-left: -0.5rem;
-			flex-basis: calc(100% + 0.5rem);
 		}
 
-		.search.wide {
+		.head :global(.wide) {
 			width: 100%;
-			margin-left: 0;
+		}
+
+		.scroll {
+			margin: 0;
+			padding-inline: 0.25rem;
 		}
 
 		.scroll:not(.picking) {
-			margin: 0;
-			padding: 0 0.5rem 0.75rem;
+			padding-block: 0 0.75rem;
 			overflow: visible;
 			mask-image: none;
 		}
@@ -1916,6 +1841,12 @@
 
 		.item.pick {
 			padding-inline: 0.5rem;
+		}
+
+		.tray {
+			right: 0.5rem;
+			bottom: 0.5rem;
+			left: 0.5rem;
 		}
 
 		.number {
