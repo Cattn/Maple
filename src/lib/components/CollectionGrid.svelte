@@ -3,19 +3,16 @@
 	import { cubicOut } from 'svelte/easing';
 	import { resolve } from '$app/paths';
 	import type { Album, Artist, Playlist } from '$lib/types';
-	import Track from './Track.svelte';
-	import Artwork from './Artwork.svelte';
+	import CollectionCard from './CollectionCard.svelte';
 	import SearchField from './SearchField.svelte';
 	import SortControls from './SortControls.svelte';
 	import { albums, artists, playlists, refreshLibrary, tracks } from '$lib/global.svelte';
-	import { queueState, sortCache, title } from '$lib/store';
-	import { isRemote, viewPlaying } from '$lib/nowPlaying';
-	import { startPlayback, togglePlay } from '$lib/player';
-	import { collectionSongs, type CollectionKind } from '$lib/collections';
+	import { sortCache, title } from '$lib/store';
+	import type { CollectionKind } from '$lib/collections';
 	import { visibleFlip } from '$lib/animate';
 	import { fillScroller } from '$lib/scroller';
 	import { sortItems } from '$lib/sort';
-	import { PLAYER_ICONS as ICONS, press } from '$lib/playerUi';
+	import { PLAYER_ICONS as ICONS } from '$lib/playerUi';
 
 	type Item = Playlist | Album | Artist;
 
@@ -70,9 +67,6 @@
 			: sorted
 	);
 	const libraryIds = $derived(new Set(tracks().map((track) => track.id)));
-	const sourceId = $derived(
-		!$isRemote && $queueState.source.type === kind ? $queueState.source.id : undefined
-	);
 
 	$effect(() => {
 		sortCache[plural] = { items: all, sortKey, descending, sorted };
@@ -89,28 +83,6 @@
 		'artist' in item
 			? item.artist
 			: `${count.toLocaleString()} ${count === 1 ? 'track' : 'tracks'}`;
-
-	const cardProps = (item: Item) =>
-		kind === 'album'
-			? { album: item as Album }
-			: kind === 'artist'
-				? { artist: item as Artist }
-				: { playlist: item as Playlist };
-
-	async function play(event: MouseEvent, item: Item) {
-		event.stopPropagation();
-		if (sourceId === item.id) {
-			togglePlay();
-			return;
-		}
-		const songs = await collectionSongs(kind, item.id);
-		if (!songs.length) return;
-		await startPlayback(songs, songs[0], {
-			type: kind,
-			id: item.id,
-			label: item.name
-		});
-	}
 
 	function onWindowKeydown(event: KeyboardEvent) {
 		if ((event.metaKey || event.ctrlKey) && event.key === 'k') {
@@ -172,48 +144,8 @@
 				{/if}
 				{#each shown as item (item.id)}
 					{@const count = countTracks(item)}
-					{@const current = sourceId === item.id}
-					{@const playing = current && $viewPlaying}
 					<li animate:visibleFlip={{ duration: 300, easing: cubicOut }}>
-						<Track {...cardProps(item)} type={kind}>
-							{#snippet card(openMenu)}
-								<div class={['card', current && 'current']}>
-									<div class="cover">
-										<Artwork path={item.image} label={item.name} alt="" {kind} class="cover-img" />
-										{#if count}
-											<button
-												type="button"
-												use:press
-												class={['play focus-none', playing && 'playing']}
-												aria-label="{playing ? 'Pause' : 'Play'} {item.name}"
-												title={playing ? 'Pause' : 'Play'}
-												onclick={(e) => play(e, item)}
-											>
-												{@render icon(playing ? ICONS.pause : ICONS.play)}
-											</button>
-										{/if}
-									</div>
-									<div class="info">
-										<div class="text">
-											<p class="name" title={item.name}>{item.name}</p>
-											<p class="meta">
-												{caption(item, count)}
-											</p>
-										</div>
-										<button
-											type="button"
-											use:press
-											class="more focus-none"
-											aria-label="More options for {item.name}"
-											title="More options"
-											onclick={openMenu}
-										>
-											{@render icon(ICONS.more)}
-										</button>
-									</div>
-								</div>
-							{/snippet}
-						</Track>
+						<CollectionCard {kind} {item} playable={count > 0} caption={caption(item, count)} />
 					</li>
 				{/each}
 			</ul>
@@ -241,41 +173,6 @@
 		overflow: hidden;
 		border-radius: 1.75rem;
 		background: rgb(var(--m3-scheme-surface-container));
-	}
-
-	button {
-		position: relative;
-		display: grid;
-		flex: none;
-		place-items: center;
-		border: none;
-		background: none;
-		color: inherit;
-		font: inherit;
-		cursor: pointer;
-		isolation: isolate;
-		outline: none;
-		-webkit-tap-highlight-color: transparent;
-	}
-
-	button::before {
-		content: '';
-		position: absolute;
-		inset: 0;
-		z-index: -1;
-		border-radius: inherit;
-		background: currentColor;
-		opacity: 0;
-		transition: opacity var(--m3-util-easing);
-	}
-
-	button:global([data-pressed])::before {
-		opacity: 0.12;
-	}
-
-	button:focus-visible {
-		outline: 3px solid rgb(var(--m3-scheme-primary));
-		outline-offset: 2px;
 	}
 
 	svg {
@@ -345,58 +242,6 @@
 		background: rgb(var(--m3-scheme-surface-container-high));
 	}
 
-	.card.current {
-		background: rgb(var(--m3-scheme-secondary-container) / 0.6);
-	}
-
-	.cover {
-		position: relative;
-		aspect-ratio: 1;
-	}
-
-	.cover :global(.cover-img) {
-		width: 100%;
-		height: 100%;
-		border-radius: 1rem;
-	}
-
-	.play {
-		position: absolute;
-		right: 0.5rem;
-		bottom: 0.5rem;
-		width: 3rem;
-		height: 3rem;
-		border-radius: 1.5rem;
-		background: rgb(var(--m3-scheme-primary));
-		color: rgb(var(--m3-scheme-on-primary));
-		box-shadow: 0 0.375rem 1rem -0.375rem rgb(0 0 0 / 0.5);
-		opacity: 0;
-		translate: 0 0.375rem;
-		transition:
-			opacity var(--m3-util-easing),
-			translate var(--m3-util-easing-fast-spatial),
-			border-radius var(--m3-util-easing-fast-spatial);
-	}
-
-	.play svg {
-		width: 1.5rem;
-		height: 1.5rem;
-	}
-
-	.play.playing {
-		border-radius: 1rem;
-	}
-
-	.play:global([data-pressed]) {
-		border-radius: 0.75rem;
-	}
-
-	.current .play,
-	.play:focus-visible {
-		opacity: 1;
-		translate: none;
-	}
-
 	.create {
 		height: 100%;
 		color: inherit;
@@ -438,18 +283,6 @@
 		}
 	}
 
-	.info {
-		display: flex;
-		align-items: center;
-		gap: 0.25rem;
-		padding-left: 0.25rem;
-	}
-
-	.text {
-		min-width: 0;
-		flex: 1;
-	}
-
 	.name {
 		overflow: hidden;
 		color: rgb(var(--m3-scheme-secondary));
@@ -461,59 +294,9 @@
 		white-space: nowrap;
 	}
 
-	.current .name {
-		color: rgb(var(--m3-scheme-primary));
-	}
-
-	.meta {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		color: rgb(var(--m3-scheme-on-surface-variant));
-		font-size: 0.8125rem;
-		line-height: 1.125rem;
-		font-variant-numeric: tabular-nums;
-	}
-
-	.more {
-		width: 2.25rem;
-		height: 2.25rem;
-		border-radius: 1.125rem;
-		color: rgb(var(--m3-scheme-on-surface-variant));
-	}
-
 	@media (hover: hover) {
-		button:hover::before {
-			opacity: 0.08;
-		}
-
 		.card:hover {
 			background: rgb(var(--m3-scheme-surface-container-high));
-		}
-
-		.card.current:hover {
-			background: rgb(var(--m3-scheme-secondary-container));
-		}
-
-		.card:hover .play {
-			opacity: 1;
-			translate: none;
-		}
-
-		.more {
-			opacity: 0;
-			transition: opacity var(--m3-util-easing);
-		}
-
-		.card:hover .more,
-		.more:focus-visible {
-			opacity: 1;
-		}
-	}
-
-	@media (hover: none) {
-		.card:not(.current) .play {
-			display: none;
 		}
 	}
 
@@ -605,10 +388,6 @@
 		.name {
 			font-size: 0.9375rem;
 			line-height: 1.25rem;
-		}
-
-		.more {
-			margin-right: -0.375rem;
 		}
 	}
 </style>
