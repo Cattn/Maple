@@ -4,8 +4,8 @@
 	import { cubicOut } from 'svelte/easing';
 	import { fly } from 'svelte/transition';
 	import { easeEmphasizedDecel } from 'm3-svelte';
-	import type { CollectionItem } from '$lib/collections';
-	import type { Song } from '$lib/types';
+	import type { CollectionItem, CollectionKind } from '$lib/collections';
+	import type { Album, Song } from '$lib/types';
 	import { tracks } from '$lib/global.svelte';
 	import { queueState, shuffleEnabled, sortCache } from '$lib/store';
 	import { isRemote, viewPlaying, viewSong } from '$lib/nowPlaying';
@@ -19,6 +19,7 @@
 	import { Reorder } from '$lib/reorder.svelte';
 	import { fillScroller, findScroller } from '$lib/scroller';
 	import Artwork from './Artwork.svelte';
+	import CollectionCard from './CollectionCard.svelte';
 	import SearchField from './SearchField.svelte';
 	import SortControls from './SortControls.svelte';
 	import TrackMenu from './TrackMenu.svelte';
@@ -32,6 +33,7 @@
 		items = [],
 		subtitle,
 		details = [],
+		albums = [],
 		creating = false,
 		picked = new SvelteSet(),
 		onSave,
@@ -43,7 +45,7 @@
 		onRemove,
 		onMove
 	}: {
-		kind?: 'playlist' | 'album';
+		kind?: CollectionKind;
 		collection?: {
 			id: string;
 			name: string;
@@ -55,6 +57,7 @@
 		items?: CollectionItem[];
 		subtitle?: Snippet;
 		details?: string[];
+		albums?: Album[];
 		creating?: boolean;
 		picked?: SvelteSet<string>;
 		onSave?: (name: string, description: string, image: Blob | null) => Promise<void>;
@@ -80,7 +83,7 @@
 			'M5 21q-.825 0-1.412-.587T3 19V5q0-.825.588-1.412T5 3h8v2H5v14h14v-8h2v8q0 .825-.587 1.413T19 21zm1-4h12l-3.75-5l-3 4L9 13zm11-8V7h-2V5h2V3h2v2h2v2h-2v2z'
 	};
 
-	const SORTS: Record<typeof kind, { id: SortKey; name: string }[]> = {
+	const SORTS: Record<CollectionKind, { id: SortKey; name: string }[]> = {
 		playlist: [
 			{ id: 'position', name: 'Playlist order' },
 			{ id: 'title', name: 'Title' },
@@ -93,15 +96,29 @@
 			{ id: 'position', name: 'Album order' },
 			{ id: 'title', name: 'Title' },
 			{ id: 'duration', name: 'Duration' }
+		],
+		artist: [
+			{ id: 'title', name: 'Title' },
+			{ id: 'album', name: 'Album' },
+			{ id: 'year', name: 'Year' },
+			{ id: 'duration', name: 'Duration' }
 		]
 	};
+	const ALBUM_SORTS = [
+		{ id: 'year', name: 'Year' },
+		{ id: 'name', name: 'Name' }
+	];
+	const ALBUM_CACHE = 'artist-albums';
+	const KIND_NAMES = { playlist: 'Playlist', album: 'Album', artist: 'Artist' };
 	const SORT_CACHE = untrack(() => `${kind}-tracks`);
 	const isAlbum = $derived(kind === 'album');
-	const kindName = $derived(isAlbum ? 'Album' : 'Playlist');
+	const isArtist = $derived(kind === 'artist');
+	const kindName = $derived(KIND_NAMES[kind]);
+	const hasTools = $derived(!!onSend || !!onSave);
 
 	const touch = new MediaQuery('(max-width: 767.98px), (pointer: coarse)');
 
-	let sortKey = $state<string>(sortCache[SORT_CACHE]?.sortKey ?? 'position');
+	let sortKey = $state<string>(sortCache[SORT_CACHE]?.sortKey ?? untrack(() => SORTS[kind][0].id));
 	let descending = $state(sortCache[SORT_CACHE]?.descending ?? false);
 	let editing = $state(untrack(() => creating));
 	let query = $state('');
@@ -121,6 +138,20 @@
 
 	$effect(() => {
 		sortCache[SORT_CACHE] = { items, sortKey, descending, sorted };
+	});
+
+	let albumSortKey = $state<string>(sortCache[ALBUM_CACHE]?.sortKey ?? 'year');
+	let albumsDescending = $state(sortCache[ALBUM_CACHE]?.descending ?? true);
+	const sortedAlbums = $derived(sortItems(albums, albumSortKey as keyof Album, albumsDescending));
+
+	$effect(() => {
+		if (!isArtist) return;
+		sortCache[ALBUM_CACHE] = {
+			items: albums,
+			sortKey: albumSortKey,
+			descending: albumsDescending,
+			sorted: sortedAlbums
+		};
 	});
 
 	const plural = (count: number) => `${count.toLocaleString()} ${count === 1 ? 'track' : 'tracks'}`;
@@ -325,7 +356,11 @@
 	</div>
 {/snippet}
 
-<div class={['page', creating ? 'creating' : adding && 'adding']} bind:this={root} use:fillScroller>
+<div
+	class={['page', creating ? 'creating' : adding && 'adding', isArtist && 'banner']}
+	bind:this={root}
+	use:fillScroller
+>
 	{#if loaded && !collection && !creating}
 		<section class="panel missing">
 			{@render blank(
@@ -452,61 +487,98 @@
 							<button
 								type="button"
 								use:press
-								class="tail tonal focus-none"
+								class={['tail tonal focus-none', !hasTools && 'middle']}
 								disabled={!items.length}
 								onclick={shuffleAll}
 							>
 								{@render icon(ICONS.shuffle)} Shuffle
 							</button>
-							<button
-								type="button"
-								use:press
-								class="expand tonal focus-none"
-								aria-label={expanded ? 'Fewer options' : 'More options'}
-								aria-expanded={expanded}
-								aria-controls="collection-tools"
-								onclick={() => (expanded = !expanded)}
-							>
-								{@render icon(ICONS.chevronDown)}
-							</button>
+							{#if hasTools}
+								<button
+									type="button"
+									use:press
+									class="expand tonal focus-none"
+									aria-label={expanded ? 'Fewer options' : 'More options'}
+									aria-expanded={expanded}
+									aria-controls="collection-tools"
+									onclick={() => (expanded = !expanded)}
+								>
+									{@render icon(ICONS.chevronDown)}
+								</button>
+							{:else}
+								<button
+									type="button"
+									use:press
+									class="tail tonal focus-none"
+									disabled={!items.length}
+									title="Add all to queue"
+									onclick={queueAll}
+								>
+									{@render icon(ICONS.queue)} Queue
+								</button>
+							{/if}
 						</div>
-						<div class="tools" id="collection-tools">
-							<button
-								type="button"
-								use:press
-								class="tool focus-none"
-								disabled={!items.length}
-								title="Add all to queue"
-								onclick={queueAll}
-							>
-								{@render icon(ICONS.queue)} Queue
-							</button>
-							<button
-								type="button"
-								use:press
-								class="tool focus-none"
-								disabled={!items.length}
-								title="Send to a device"
-								onclick={onSend}
-							>
-								{@render icon(ICONS.send)} Send
-							</button>
-							{#if onSave}
+						{#if hasTools}
+							<div class="tools" id="collection-tools">
 								<button
 									type="button"
 									use:press
 									class="tool focus-none"
-									disabled={!collection}
-									title="Edit details"
-									onclick={startEditing}
+									disabled={!items.length}
+									title="Add all to queue"
+									onclick={queueAll}
 								>
-									{@render icon(ICONS.edit)} Edit
+									{@render icon(ICONS.queue)} Queue
 								</button>
-							{/if}
-						</div>
+								<button
+									type="button"
+									use:press
+									class="tool focus-none"
+									disabled={!items.length}
+									title="Send to a device"
+									onclick={onSend}
+								>
+									{@render icon(ICONS.send)} Send
+								</button>
+								{#if onSave}
+									<button
+										type="button"
+										use:press
+										class="tool focus-none"
+										disabled={!collection}
+										title="Edit details"
+										onclick={startEditing}
+									>
+										{@render icon(ICONS.edit)} Edit
+									</button>
+								{/if}
+							</div>
+						{/if}
 					{/if}
 				</div>
 			</section>
+
+			{#if albums.length}
+				<section class="panel aside" aria-label="Albums">
+					<header class="head">
+						<div class="head-text">
+							<h2 class="heading">Albums</h2>
+						</div>
+						<SortControls
+							options={ALBUM_SORTS}
+							bind:sortKey={albumSortKey}
+							bind:descending={albumsDescending}
+						/>
+					</header>
+					<ul class="scroll shelf">
+						{#each sortedAlbums as album (album.id)}
+							<li animate:visibleFlip={{ duration: 300, easing: cubicOut }}>
+								<CollectionCard kind="album" item={album} caption={String(album.year || '')} />
+							</li>
+						{/each}
+					</ul>
+				</section>
+			{/if}
 
 			<section class="panel tracks" aria-label={adding ? 'Add tracks' : 'Tracks'}>
 				{#if adding}
@@ -704,6 +776,7 @@
 											class={[
 												'item',
 												isAlbum && 'plain',
+												isArtist && 'unnumbered',
 												current && 'current',
 												menu?.id === song.id && 'menu-open'
 											]}
@@ -727,18 +800,20 @@
 											ondragover={(e) => reorder.over(e, index)}
 											ondragend={reorder.end}
 										>
-											<span class="number">
-												{#if current}
-													{@render equalizer(active)}
-												{:else}
-													<span>{song.number ?? song.position}</span>
-												{/if}
-												{#if isAlbum}
-													<span class="number-play" aria-hidden="true">
-														{@render icon(active && isSource ? ICONS.pause : ICONS.play)}
-													</span>
-												{/if}
-											</span>
+											{#if !isArtist}
+												<span class="number">
+													{#if current}
+														{@render equalizer(active)}
+													{:else}
+														<span>{song.number ?? song.position}</span>
+													{/if}
+													{#if isAlbum}
+														<span class="number-play" aria-hidden="true">
+															{@render icon(active && isSource ? ICONS.pause : ICONS.play)}
+														</span>
+													{/if}
+												</span>
+											{/if}
 											{#if !isAlbum}
 												<span class="thumb">
 													<Artwork
@@ -748,7 +823,7 @@
 														class="thumb-img"
 													/>
 													<span class="thumb-over" aria-hidden="true">
-														{#if current && touch.current}
+														{#if current && (touch.current || isArtist)}
 															{@render equalizer(active)}
 														{:else}
 															{@render icon(active && isSource ? ICONS.pause : ICONS.play)}
@@ -758,9 +833,9 @@
 											{/if}
 											<span class="text">
 												<span class="name" title={song.title}>{song.title}</span>
-												<span class="sub" title={song.artist}>{song.artist}</span>
+												<span class="sub">{isArtist ? song.album : song.artist}</span>
 											</span>
-											{#if !isAlbum}
+											{#if kind === 'playlist'}
 												<span class="album" title={song.album}>{song.album}</span>
 											{/if}
 											{#if touch.current}
@@ -1203,6 +1278,10 @@
 		border-radius: 0.5rem 1.75rem 1.75rem 0.5rem;
 	}
 
+	.tail.middle {
+		border-radius: 0.5rem;
+	}
+
 	.lead.playing {
 		border-radius: 1rem;
 	}
@@ -1498,6 +1577,26 @@
 		display: grid;
 		color: rgb(var(--m3-scheme-on-surface));
 		opacity: 0;
+	}
+
+	.item.unnumbered {
+		grid-template-columns: 3.25rem minmax(0, 1fr) auto;
+		padding-left: 0.625rem;
+	}
+
+	.unnumbered.current .thumb-over {
+		opacity: 1;
+	}
+
+	.unnumbered .eq {
+		color: inherit;
+	}
+
+	.shelf {
+		display: grid;
+		align-content: start;
+		grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+		gap: 0.25rem;
 	}
 
 	.item.plain {
@@ -1804,7 +1903,90 @@
 			display: none;
 		}
 
+		.banner .layout {
+			grid-template-columns: minmax(0, 1fr) clamp(19rem, 34cqw, 36rem);
+			grid-template-rows: auto minmax(0, 1fr);
+		}
+
+		.banner .hero {
+			display: grid;
+			container-type: inline-size;
+			grid-column: 1 / -1;
+			grid-template-columns: 12rem minmax(0, 1fr);
+			grid-template-rows: 1fr auto;
+			gap: 1rem 1.25rem;
+		}
+
+		.banner .cover {
+			width: 12rem;
+			grid-row: 1 / 3;
+		}
+
+		.banner .about {
+			align-self: end;
+			padding-inline: 0.25rem;
+		}
+
+		.banner .title,
+		.banner .title.long {
+			font-size: clamp(1.75rem, 5.5cqi, 4rem);
+			line-height: 1.1;
+			-webkit-line-clamp: 2;
+			line-clamp: 2;
+		}
+
+		.banner .title.long {
+			font-size: clamp(1.5rem, 4cqi, 2.75rem);
+		}
+
+		.banner .group {
+			max-width: 30rem;
+		}
+
+		.banner .tracks {
+			grid-row: 2;
+			grid-column: 1 / -1;
+		}
+
+		.banner .aside {
+			grid-row: 2;
+			grid-column: 2;
+		}
+
+		.banner .aside ~ .tracks {
+			grid-column: 1;
+		}
+
 		@container collection (max-width: 46rem) {
+			.banner .layout {
+				display: flex;
+				flex-direction: column;
+				overflow-y: auto;
+				border-radius: 1.75rem;
+				scrollbar-width: none;
+			}
+
+			.banner .panel {
+				flex: none;
+			}
+
+			.banner .tracks .scroll {
+				overflow: visible;
+				mask-image: none;
+			}
+
+			.banner .aside .shelf {
+				display: flex;
+				overflow-x: auto;
+				padding-bottom: 0.5rem;
+				mask-image: none;
+			}
+
+			.banner .shelf li {
+				width: 11rem;
+				flex: none;
+			}
+
 			.layout {
 				grid-template-columns: minmax(0, 1fr);
 				grid-template-rows: auto minmax(0, 1fr);
@@ -2036,6 +2218,31 @@
 		.creating .tray {
 			position: sticky;
 			width: calc(100% - 1rem);
+		}
+
+		.banner .aside .head {
+			position: static;
+			padding-bottom: 0.25rem;
+		}
+
+		.page.banner .aside .shelf {
+			display: flex;
+			gap: 0;
+			overflow-x: auto;
+			padding-block: 0;
+			scroll-padding-inline: 0.25rem;
+			scroll-snap-type: x proximity;
+			scrollbar-width: none;
+		}
+
+		.banner .shelf li {
+			width: 10.5rem;
+			flex: none;
+			scroll-snap-align: start;
+		}
+
+		.item.unnumbered {
+			padding-left: 0.5rem;
 		}
 
 		.item:not(.plain) .number {
