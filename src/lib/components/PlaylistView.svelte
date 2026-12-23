@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { MediaQuery, SvelteSet } from 'svelte/reactivity';
 	import { cubicOut } from 'svelte/easing';
 	import { fly } from 'svelte/transition';
@@ -12,6 +12,7 @@
 	import { addToQueue } from '$lib/queue';
 	import { sendPlaylist } from '$lib/devices';
 	import { toast } from '$lib/toast';
+	import { DEFAULT_PLAYLIST_NAME } from '$lib/collections';
 	import { sortItems } from '$lib/sort';
 	import { visibleFlip } from '$lib/animate';
 	import { PLAYER_ICONS, formatTime, formatTotal, press } from '$lib/playerUi';
@@ -26,23 +27,29 @@
 	type SortKey = 'playlistIndex' | 'title' | 'artist' | 'album' | 'year' | 'duration';
 
 	let {
-		playlist,
+		playlist = null,
 		loaded,
-		items,
+		items = [],
+		creating = false,
+		picked = new SvelteSet(),
 		onSave,
+		onCancel,
 		onDelete,
 		onAdd,
 		onRemove,
 		onMove
 	}: {
-		playlist: Playlist | null;
+		playlist?: Playlist | null;
 		loaded: boolean;
-		items: Item[];
+		items?: Item[];
+		creating?: boolean;
+		picked?: SvelteSet<string>;
 		onSave: (name: string, description: string, image: Blob | null) => Promise<void>;
-		onDelete: () => Promise<void>;
-		onAdd: (ids: string[]) => Promise<void>;
-		onRemove: (index: number) => Promise<void>;
-		onMove: (from: number, to: number) => Promise<void>;
+		onCancel?: () => void;
+		onDelete?: () => Promise<void>;
+		onAdd?: (ids: string[]) => Promise<void>;
+		onRemove?: (index: number) => Promise<void>;
+		onMove?: (from: number, to: number) => Promise<void>;
 	} = $props();
 
 	const ICONS = {
@@ -72,7 +79,7 @@
 
 	let sortKey = $state<string>(sortCache[SORT_CACHE]?.sortKey ?? 'playlistIndex');
 	let descending = $state(sortCache[SORT_CACHE]?.descending ?? false);
-	let editing = $state(false);
+	let editing = $state(untrack(() => creating));
 	let query = $state('');
 	let searchField = $state<SearchField>();
 
@@ -153,7 +160,7 @@
 		saving = true;
 		try {
 			await onSave(draftName, draftDescription, draftImage);
-			editing = false;
+			if (!creating) editing = false;
 		} catch (error) {
 			console.error('Unable to save playlist:', error);
 			toast.error('Could not save the playlist.');
@@ -162,22 +169,30 @@
 		}
 	}
 
+	function cancel() {
+		if (creating) onCancel?.();
+		else editing = false;
+	}
+
 	function onEditKeydown(event: KeyboardEvent) {
 		if (event.key === 'Escape') {
 			event.stopPropagation();
-			editing = false;
+			if (!creating) cancel();
 		} else if (event.key === 'Enter' && !event.isComposing) {
 			event.preventDefault();
-			void save();
+			if (!creating) void save();
 		}
 	}
 
-	let adding = $state(false);
+	onMount(() => {
+		if (creating && !touch.current) nameField?.focus();
+	});
+
+	let adding = $state(untrack(() => creating));
 	let root = $state<HTMLDivElement>();
 	let returnTo = 0;
 	let addQuery = $state('');
 	let addField = $state<SearchField>();
-	const picked = new SvelteSet<string>();
 	const candidates = $derived.by(() => {
 		if (!adding) return [];
 		const existing = new Set(playlist?.tracks ?? []);
@@ -213,7 +228,7 @@
 	async function addPicked() {
 		const ids = candidates.filter((song) => picked.has(song.id)).map((song) => song.id);
 		if (!ids.length) return;
-		await onAdd(ids);
+		await onAdd?.(ids);
 		await closeAdd();
 		picked.clear();
 		toast.success(`Added ${plural(ids.length)}`);
@@ -255,7 +270,7 @@
 		};
 	}
 
-	const reorder = new Reorder((from, to) => void onMove(from, to));
+	const reorder = new Reorder((from, to) => void onMove?.(from, to));
 
 	function onWindowKeydown(event: KeyboardEvent) {
 		if ((event.metaKey || event.ctrlKey) && event.key === 'k') {
@@ -285,8 +300,8 @@
 	</div>
 {/snippet}
 
-<div class={['page', adding && 'adding']} bind:this={root} use:fillScroller>
-	{#if loaded && !playlist}
+<div class={['page', creating ? 'creating' : adding && 'adding']} bind:this={root} use:fillScroller>
+	{#if loaded && !playlist && !creating}
 		<section class="panel missing">
 			{@render blank(
 				ICONS.note,
@@ -298,11 +313,12 @@
 		<div class="layout">
 			<section class={['panel hero', editing && 'editing']} aria-label="Playlist details">
 				<div class="cover">
-					{#if playlist}
+					{#if playlist || creating}
+						{@const name = playlist?.name ?? (draftName.trim() || DEFAULT_PLAYLIST_NAME)}
 						<Artwork
-							path={(editing && draftImage) || playlist.image}
-							label={playlist.name}
-							alt={playlist.name}
+							path={(editing && draftImage) || playlist?.image}
+							label={name}
+							alt={name}
 							kind="playlist"
 							lazy={false}
 							class="cover-img"
@@ -316,19 +332,26 @@
 								class="sr-only"
 								onchange={(e) => (draftImage = e.currentTarget.files?.[0] ?? draftImage)}
 							/>
-							<span class="cover-edit-chip">{@render icon(ICONS.photo)} Change cover</span>
+							<span class="cover-edit-chip"
+								>{@render icon(ICONS.photo)}
+								{creating && !draftImage ? 'Add cover' : 'Change cover'}</span
+							>
 						</label>
 					{/if}
 				</div>
 
 				<div class="about">
 					{#if editing}
+						{#if creating}
+							<h1 class="sr-only">Create playlist</h1>
+						{/if}
 						<label class="field">
 							<span>Name</span>
 							<textarea
 								class="focus-none"
 								bind:this={nameField}
 								bind:value={draftName}
+								placeholder={creating ? DEFAULT_PLAYLIST_NAME : undefined}
 								rows="1"
 								onkeydown={onEditKeydown}
 							></textarea>
@@ -338,6 +361,7 @@
 							<textarea
 								class="focus-none"
 								bind:value={draftDescription}
+								placeholder={creating ? 'Optional' : undefined}
 								rows="2"
 								onkeydown={onEditKeydown}
 							></textarea>
@@ -365,22 +389,20 @@
 								disabled={saving}
 								onclick={save}
 							>
-								{@render icon(ICONS.check)} Save
+								{@render icon(ICONS.check)}
+								{creating ? 'Create' : 'Save'}
 							</button>
-							<button
-								type="button"
-								use:press
-								class="tail tonal focus-none"
-								onclick={() => (editing = false)}
-							>
+							<button type="button" use:press class="tail tonal focus-none" onclick={cancel}>
 								Cancel
 							</button>
 						</div>
-						<div class="tools">
-							<button type="button" use:press class="tool danger focus-none" onclick={onDelete}>
-								{@render icon(ICONS.trash)} Delete playlist
-							</button>
-						</div>
+						{#if !creating}
+							<div class="tools">
+								<button type="button" use:press class="tool danger focus-none" onclick={onDelete}>
+									{@render icon(ICONS.trash)} Delete playlist
+								</button>
+							</div>
+						{/if}
 					{:else}
 						<div class="group">
 							<button
@@ -458,19 +480,21 @@
 						class="mode"
 						in:fly={{ x: 24, duration: 320, easing: easeEmphasizedDecel }}
 						role="presentation"
-						onkeydown={(e) => e.key === 'Escape' && closeAdd()}
+						onkeydown={(e) => e.key === 'Escape' && !creating && closeAdd()}
 					>
 						<header class="head">
-							<button
-								type="button"
-								use:press
-								class="round focus-none"
-								aria-label="Back to playlist"
-								title="Back to playlist"
-								onclick={closeAdd}
-							>
-								{@render icon(ICONS.back)}
-							</button>
+							{#if !creating}
+								<button
+									type="button"
+									use:press
+									class="round focus-none"
+									aria-label="Back to playlist"
+									title="Back to playlist"
+									onclick={closeAdd}
+								>
+									{@render icon(ICONS.back)}
+								</button>
+							{/if}
 							<div class="head-text">
 								<h2 class="heading">Add tracks</h2>
 							</div>
@@ -482,12 +506,18 @@
 							/>
 						</header>
 
-						{#if !addable.length}
+						{#if loaded && !addable.length}
 							{#if addNeedle}
 								{@render blank(
 									ICONS.search,
 									'No matches',
 									`Nothing in your library matches “${addQuery.trim()}”.`
+								)}
+							{:else if !tracks().length}
+								{@render blank(
+									ICONS.note,
+									'Your library is empty',
+									'Upload some music and it will show up here.'
 								)}
 							{:else}
 								{@render blank(
@@ -544,9 +574,26 @@
 								>
 									Clear
 								</button>
-								<button type="button" use:press class="pill primary focus-none" onclick={addPicked}>
-									{@render icon(ICONS.add)} Add
-								</button>
+								{#if creating}
+									<button
+										type="button"
+										use:press
+										class="pill primary create focus-none"
+										disabled={saving}
+										onclick={save}
+									>
+										{@render icon(ICONS.check)} Create
+									</button>
+								{:else}
+									<button
+										type="button"
+										use:press
+										class="pill primary focus-none"
+										onclick={addPicked}
+									>
+										{@render icon(ICONS.add)} Add
+									</button>
+								{/if}
 							</div>
 						{/if}
 					</div>
@@ -702,7 +749,7 @@
 															title="Remove from playlist"
 															onclick={(e) => {
 																e.stopPropagation();
-																void onRemove(index);
+																void onRemove?.(index);
 															}}
 														>
 															{@render icon(ICONS.remove)}
@@ -739,7 +786,7 @@
 			track={target}
 			position={menu.position}
 			onClose={() => (menu = null)}
-			onRemove={() => void onRemove(target.playlistIndex - 1)}
+			onRemove={() => void onRemove?.(target.playlistIndex - 1)}
 		/>
 	{/key}
 {/if}
@@ -993,6 +1040,10 @@
 		font-size: 0.75rem;
 		line-height: 1rem;
 		font-weight: 500;
+	}
+
+	.field textarea::placeholder {
+		color: rgb(var(--m3-scheme-on-surface-variant) / 0.7);
 	}
 
 	.field textarea {
@@ -1624,6 +1675,10 @@
 	}
 
 	@media (width >= 48rem) {
+		.tray .create {
+			display: none;
+		}
+
 		@container playlist (max-width: 46rem) {
 			.layout {
 				grid-template-columns: minmax(0, 1fr);
@@ -1814,6 +1869,10 @@
 			background: rgb(var(--m3-scheme-background));
 		}
 
+		.creating .head {
+			top: -2.75rem;
+		}
+
 		.head > .round {
 			margin-left: -0.5rem;
 		}
@@ -1827,7 +1886,7 @@
 			padding-inline: 0.25rem;
 		}
 
-		.scroll:not(.picking) {
+		.page:not(.adding) .scroll {
 			padding-block: 0 0.75rem;
 			overflow: visible;
 			mask-image: none;
@@ -1847,6 +1906,11 @@
 			right: 0.5rem;
 			bottom: 0.5rem;
 			left: 0.5rem;
+		}
+
+		.creating .tray {
+			position: sticky;
+			width: calc(100% - 1rem);
 		}
 
 		.number {
