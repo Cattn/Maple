@@ -146,7 +146,9 @@ export class PlaybackManager {
 
 	canShareArtwork(id: string, artwork: string) {
 		const playback = this.playbacks.get(id);
-		return !!playback?.discord && playback.artwork === artwork && this.discord.name(id) !== null;
+		return (
+			!!playback?.discord && playback.artwork === artwork && this.discord.accounts(id).length > 0
+		);
 	}
 
 	visibilityChanged(id: string) {

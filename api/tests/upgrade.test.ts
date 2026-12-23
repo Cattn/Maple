@@ -368,6 +368,35 @@ async function claimedFile(name: string) {
 	return filename;
 }
 
+test('keeps connected Discord accounts when upgrading to several per user', async () => {
+	const source = file('discord-v6.sqlite');
+	await createFile(
+		source,
+		(database) => {
+			database.exec(`
+			INSERT INTO users (id, username, creation_date) VALUES ('u', 'user', '2026-01-01 00:00:00');
+			INSERT INTO auth_user VALUES ('u', 'User', 'u@example.test', 1, NULL,
+				'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 'user', 'User');
+			INSERT INTO discord_accounts VALUES ('u', 'listener', 'encrypted', 'session');
+		`);
+		},
+		undefined,
+		6,
+		6
+	);
+	const output = file('discord-upgraded.sqlite');
+	await upgradeFile(source, output);
+	const db = openDatabase(output);
+	try {
+		const account = { userId: 'u', discordId: 'listener', name: 'listener' };
+		assert.deepEqual(db.all('SELECT * FROM discord_accounts'), [
+			{ ...account, tokens: 'encrypted', session: 'session' }
+		]);
+	} finally {
+		db.close();
+	}
+});
+
 test('upgrades version 2 files to the auth schema and keeps legacy hashes', async () => {
 	const v2 = file('second.sqlite');
 	await importSnapshot(

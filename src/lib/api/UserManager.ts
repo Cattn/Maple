@@ -93,8 +93,12 @@ export class UserManager {
 			(response) => response.json()
 		);
 
-	public static disconnectDiscord = () =>
-		send('/user/manage/me/discord', { method: 'DELETE' }, 'Failed to disconnect Discord');
+	public static disconnectDiscord = (id: string) =>
+		send(
+			`/user/manage/me/discord/${encodeURIComponent(id)}`,
+			{ method: 'DELETE' },
+			'Failed to disconnect Discord'
+		);
 
 	public static getFriends = () => read<Friend[]>('/user/friends/me');
 

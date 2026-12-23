@@ -1,5 +1,10 @@
+export interface DiscordAccount {
+	id: string;
+	name: string;
+}
+
 export interface DiscordStatus {
-	name: string | null;
+	accounts: DiscordAccount[];
 	error?: string;
 }
 

@@ -8,6 +8,7 @@ import type { Services } from '../types/services.js';
 import { displayNameSchema, firstIssue } from '../validation/account.js';
 import { imageFormat } from '../validation/image.js';
 import { listeningVisibilitySchema, playbackIdPattern } from '../validation/playback.js';
+import { MAX_DISCORD_ACCOUNTS } from './discord.js';
 
 const maxImageMegabytes = 3;
 const imageTypes = ['image/jpeg', 'image/png', 'image/gif'];
@@ -97,18 +98,23 @@ export function createManageUserRouter({
 	});
 
 	router.get('/me/discord', (req, res) =>
-		res.status(200).json({ name: discord.name(accountId(req)) })
+		res.status(200).json({ accounts: discord.accounts(accountId(req)) })
 	);
 
 	router.post('/me/discord', (req, res, next) => {
-		discord.connect(accountId(req)).then((signIn) => {
+		const id = accountId(req);
+		if (discord.accounts(id).length >= MAX_DISCORD_ACCOUNTS) {
+			const error = `You can connect up to ${MAX_DISCORD_ACCOUNTS} Discord accounts.`;
+			return res.status(409).json({ error });
+		}
+		discord.connect(id).then((signIn) => {
 			if (signIn) return res.status(200).json(signIn);
 			return res.status(502).json({ error: 'Discord couldn’t be reached. Try again.' });
 		}, next);
 	});
 
-	router.delete('/me/discord', (req, res) => {
-		discord.disconnect(accountId(req));
+	router.delete('/me/discord/:discordId', (req, res) => {
+		discord.disconnect(accountId(req), req.params.discordId);
 		return res.status(200).json({ message: 'Discord disconnected.' });
 	});
 

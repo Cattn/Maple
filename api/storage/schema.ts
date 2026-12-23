@@ -291,7 +291,19 @@ const upgrades = [
 		"name" text not null,
 		"tokens" text not null,
 		"session" text
-	);`
+	);`,
+	`CREATE TABLE discord_accounts_v7 (
+		"userId" text not null references auth_user ("id") on delete cascade,
+		"discordId" text not null,
+		"name" text not null,
+		"tokens" text not null,
+		"session" text,
+		primary key ("userId", "discordId")
+	);
+	INSERT INTO discord_accounts_v7 (rowid, "userId", "discordId", name, tokens, session)
+		SELECT rowid, "userId", name, name, tokens, session FROM discord_accounts;
+	DROP TABLE discord_accounts;
+	ALTER TABLE discord_accounts_v7 RENAME TO discord_accounts;`
 ];
 
 export const currentVersion = upgrades.length + 1;
