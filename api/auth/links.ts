@@ -144,6 +144,19 @@ export function removeLink(db: Database, userId: string, linkId: string) {
 	return db.run('DELETE FROM auth_app_link WHERE id = ? AND "userId" = ?', [linkId, userId]) > 0;
 }
 
+export function removeReplayedLink(
+	db: Database,
+	clientId: string,
+	token: string,
+	revoking: boolean
+) {
+	db.run(
+		'DELETE FROM auth_app_link WHERE "clientId" = ? AND id = (SELECT "referenceId" FROM auth_oauth_refresh_token ' +
+			'WHERE token = ? AND "rotatedAt" IS NOT NULL AND (? OR "rotationReplayExpiresAt" IS NULL OR "rotationReplayExpiresAt" < ?))',
+		[clientId, hashToken(token), Number(revoking), new Date().toISOString()]
+	);
+}
+
 export function pruneTokens(db: Database) {
 	const now = new Date().toISOString();
 	const rotated = new Date(Date.now() - ROTATED_RETENTION_MS).toISOString();
