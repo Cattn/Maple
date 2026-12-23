@@ -16,9 +16,6 @@
 		appInstalled,
 		appUpdateReady,
 		title,
-		socketEnabled,
-		p2pEnabled,
-		connectEnabled,
 		switchMode,
 		switchToasts
 	} from '$lib/store';
@@ -31,21 +28,25 @@
 	import { gridColumns, setGridColumns, persistGridColumns, GRID_COLUMN_OPTIONS } from '$lib/theme/grid';
 	import { UserManager } from '$lib/api/UserManager';
 	import { loadSession } from '$lib/api/auth';
-	import UserSettings, { INTERNAL_LOCATION } from '$lib/preferences/usersettings';
+	import UserSettings from '$lib/preferences/usersettings';
+	import {
+		changedSettings,
+		networkSettings,
+		saveNetworkSettings
+	} from '$lib/preferences/network';
 	import { Settings } from '$lib/preferences/fetch';
-	import { clearTransferHistory } from '$lib/transferHistory';
 	import { prepareProfilePhoto } from '$lib/profilePhoto';
 	import AccountSecurity from '$lib/components/AccountSecurity.svelte';
 	import LinkedApps from '$lib/components/LinkedApps.svelte';
 	import ThemeColorPicker from '$lib/components/ThemeColorPicker.svelte';
-	import SelectMenu from '$lib/components/SelectMenu.svelte';
+	import NetworkSettings from '$lib/components/NetworkSettings.svelte';
 	import { OPFS } from '$lib/opfs';
 	import { IFS, type LinkedFolder } from '$lib/ifs';
 	import { createLibrary, refreshLinkedFolder, relinkFolder, unlinkFolder } from '$lib/library';
 	import { grantRadioAccess, radioNeedsAccess, scheduleRadioWrite } from '$lib/radio';
 	import { albums, playlists, refreshLibrary, tracks } from '$lib/global.svelte';
 
-	type SectionId = 'account' | 'appearance' | 'library' | 'connections' | 'app';
+	type SectionId = 'account' | 'appearance' | 'library' | 'connections' | 'network' | 'app';
 
 	const linkedSection = page.state.settingsSection;
 	let activeSection = $state<SectionId>(
@@ -144,10 +145,18 @@
 	});
 	let initialExternalLyrics = $state<boolean>(UserSettings.preferences.addExternalLyrics);
 
-	const initialSocketValue =
-		preferencesSettings.get('socket') !== null ? preferencesSettings.get('socket') : true;
-	let socketCommunicationEnabled = $state<boolean>(initialSocketValue);
-	let initialSocketCommunicationEnabled = $state<boolean>(initialSocketValue);
+	let network = $state.raw(networkSettings());
+	let savedNetwork = $state.raw(networkSettings());
+
+	$effect(() => {
+		const outside = { switchMode: $switchMode, switchToasts: $switchToasts };
+		untrack(() => {
+			for (const key of ['switchMode', 'switchToasts'] as const) {
+				if (network[key] === savedNetwork[key]) network = { ...network, [key]: outside[key] };
+			}
+			savedNetwork = { ...savedNetwork, ...outside };
+		});
+	});
 
 	const initialJellyfinValue =
 		preferencesSettings.get('jellyfinMode') !== null
@@ -155,35 +164,6 @@
 			: false;
 	let jellyfinModeEnabled = $state<boolean>(initialJellyfinValue);
 	let initialJellyfinModeEnabled = $state<boolean>(initialJellyfinValue);
-
-	const initialP2pValue =
-		preferencesSettings.get('p2p') !== null ? preferencesSettings.get('p2p') : true;
-	let p2pTransfersEnabled = $state<boolean>(initialP2pValue);
-	let initialP2pTransfersEnabled = $state<boolean>(initialP2pValue);
-
-	const initialRemoteValue = preferencesSettings.get('connect') !== false;
-	let remoteControlEnabled = $state<boolean>(initialRemoteValue);
-	let initialRemoteControlEnabled = $state<boolean>(initialRemoteValue);
-
-	const switchModeOptions = [
-		{ id: 'continue', name: 'Continue my music' },
-		{ id: 'control', name: 'Just control' }
-	];
-	let switchModeValue = $state<string>(UserSettings.preferences.switchMode);
-	let initialSwitchModeValue = $state<string>(UserSettings.preferences.switchMode);
-	let switchToastsEnabled = $state<boolean>(UserSettings.preferences.switchToasts);
-	let initialSwitchToastsEnabled = $state<boolean>(UserSettings.preferences.switchToasts);
-
-	$effect(() => {
-		const mode = $switchMode;
-		const toasts = $switchToasts;
-		untrack(() => {
-			if (switchModeValue === initialSwitchModeValue) switchModeValue = mode;
-			if (switchToastsEnabled === initialSwitchToastsEnabled) switchToastsEnabled = toasts;
-			initialSwitchModeValue = mode;
-			initialSwitchToastsEnabled = toasts;
-		});
-	});
 
 	const initialLoggingValue =
 		preferencesSettings.get('showLogging') !== null
@@ -296,20 +276,6 @@
 			if (activeSection === 'library') await checkLocations($linkedFolders);
 		}
 	}
-	// Default location for tracks received from other devices. A folder that was unlinked since
-	// counts as internal storage.
-	let transferLocation = $state<string>(UserSettings.preferences.transferLocation);
-	let initialTransferLocation = $state<string>(UserSettings.preferences.transferLocation);
-	let transferLocationShown = $derived(
-		transferLocation === INTERNAL_LOCATION ||
-			$linkedFolders.some((folder) => folder.id === transferLocation)
-			? transferLocation
-			: INTERNAL_LOCATION
-	);
-	let transferLocationOptions = $derived([
-		{ id: INTERNAL_LOCATION, name: 'Internal storage' },
-		...foldersByName.map((folder) => ({ id: folder.id, name: folder.handle.name }))
-	]);
 	let saving = $state(false);
 
 	// Sync profile fields whenever SavedUser updates
@@ -432,8 +398,7 @@
 	);
 	let libraryChanges = $derived(
 		Number(jellyfinModeEnabled !== initialJellyfinModeEnabled) +
-			Number(externalLyrics !== initialExternalLyrics) +
-			Number(transferLocation !== initialTransferLocation)
+			Number(externalLyrics !== initialExternalLyrics)
 	);
 	let connectionsChanges = $derived(
 		($isLoggedIn
@@ -444,20 +409,19 @@
 			Number(inGameRadio !== initialInGameRadio) +
 			Number(libraryRadio !== initialLibraryRadio)
 	);
+	let networkChanges = $derived(changedSettings(network, savedNetwork).length);
 	let appChanges = $derived(
-		($isLoggedIn
-			? Number(socketCommunicationEnabled !== initialSocketCommunicationEnabled)
-			: 0) +
-			Number(p2pTransfersEnabled !== initialP2pTransfersEnabled) +
-			Number(remoteControlEnabled !== initialRemoteControlEnabled) +
-			Number(switchModeValue !== initialSwitchModeValue) +
-			Number(switchToastsEnabled !== initialSwitchToastsEnabled) +
-			Number(loggingEnabled !== initialLoggingEnabled) +
+		Number(loggingEnabled !== initialLoggingEnabled) +
 			Number(developerModeEnabled !== initialDeveloperModeEnabled)
 	);
 
 	let changedCount = $derived(
-		accountChanges + appearanceChanges + libraryChanges + connectionsChanges + appChanges
+		accountChanges +
+			appearanceChanges +
+			libraryChanges +
+			connectionsChanges +
+			networkChanges +
+			appChanges
 	);
 	let hasChanges = $derived(changedCount > 0);
 
@@ -476,6 +440,7 @@
 			label: $isLoggedIn ? 'Connections' : 'Integrations',
 			changes: connectionsChanges
 		},
+		{ id: 'network', label: 'Network', changes: networkChanges },
 		{ id: 'app', label: 'App', changes: appChanges }
 	]);
 
@@ -487,16 +452,11 @@
 		webhookEnabled = initialWebhookEnabled;
 		webhookUrl = initialWebhookUrl;
 		discordRpcEnabled = initialDiscordRpcEnabled;
-		p2pTransfersEnabled = initialP2pTransfersEnabled;
-		remoteControlEnabled = initialRemoteControlEnabled;
-		switchModeValue = initialSwitchModeValue;
-		switchToastsEnabled = initialSwitchToastsEnabled;
+		network = savedNetwork;
 		externalLyrics = initialExternalLyrics;
 		inGameRadio = initialInGameRadio;
 		libraryRadio = initialLibraryRadio;
-		socketCommunicationEnabled = initialSocketCommunicationEnabled;
 		jellyfinModeEnabled = initialJellyfinModeEnabled;
-		transferLocation = initialTransferLocation;
 		loggingEnabled = initialLoggingEnabled;
 		developerModeEnabled = initialDeveloperModeEnabled;
 		previewTheme(initialThemeSourceColor, initialThemeDarkMode);
@@ -548,13 +508,6 @@
 
 				if (profileChanged) await loadSession();
 
-				if (socketCommunicationEnabled !== initialSocketCommunicationEnabled) {
-					preferencesSettings.set('socket', socketCommunicationEnabled);
-					UserSettings.preferences.socket = socketCommunicationEnabled;
-					socketEnabled.set(socketCommunicationEnabled);
-					initialSocketCommunicationEnabled = socketCommunicationEnabled;
-				}
-
 				if (discordRpcEnabled !== initialDiscordRpcEnabled) {
 					discordSettings.set('enabled', discordRpcEnabled);
 					UserSettings.discord.enabled = discordRpcEnabled;
@@ -587,37 +540,9 @@
 				initialJellyfinModeEnabled = jellyfinModeEnabled;
 			}
 
-			if (transferLocation !== initialTransferLocation) {
-				preferencesSettings.set('transferLocation', transferLocation);
-				UserSettings.preferences.transferLocation = transferLocation;
-				initialTransferLocation = transferLocation;
-			}
-
-			if (p2pTransfersEnabled !== initialP2pTransfersEnabled) {
-				preferencesSettings.set('p2p', p2pTransfersEnabled);
-				UserSettings.preferences.p2p = p2pTransfersEnabled;
-				p2pEnabled.set(p2pTransfersEnabled);
-				if (!p2pTransfersEnabled) clearTransferHistory();
-				initialP2pTransfersEnabled = p2pTransfersEnabled;
-			}
-			if (remoteControlEnabled !== initialRemoteControlEnabled) {
-				preferencesSettings.set('connect', remoteControlEnabled);
-				UserSettings.preferences.connect = remoteControlEnabled;
-				connectEnabled.set(remoteControlEnabled);
-				initialRemoteControlEnabled = remoteControlEnabled;
-			}
-			if (switchModeValue !== initialSwitchModeValue) {
-				const mode = switchModeValue === 'control' ? 'control' : 'continue';
-				preferencesSettings.set('switchMode', mode);
-				UserSettings.preferences.switchMode = mode;
-				initialSwitchModeValue = mode;
-				switchMode.set(mode);
-			}
-			if (switchToastsEnabled !== initialSwitchToastsEnabled) {
-				preferencesSettings.set('switchToasts', switchToastsEnabled);
-				UserSettings.preferences.switchToasts = switchToastsEnabled;
-				initialSwitchToastsEnabled = switchToastsEnabled;
-				switchToasts.set(switchToastsEnabled);
+			if (networkChanges) {
+				saveNetworkSettings(network);
+				savedNetwork = network;
 			}
 
 			if (loggingEnabled !== initialLoggingEnabled) {
@@ -745,6 +670,13 @@
 			<path
 				fill="currentColor"
 				d="M11 17H7q-2.075 0-3.537-1.463T2 12t1.463-3.537T7 7h4v2H7q-1.25 0-2.125.875T4 12t.875 2.125T7 15h4zm-3-4v-2h8v2zm5 4v-2h4q1.25 0 2.125-.875T20 12t-.875-2.125T17 9h-4V7h4q2.075 0 3.538 1.463T22 12t-1.463 3.538T17 17z"
+			/>
+		</svg>
+	{:else if id === 'network'}
+		<svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24">
+			<path
+				fill="currentColor"
+				d="M12 21q-1.05 0-1.775-.725T9.5 18.5t.725-1.775T12 16t1.775.725t.725 1.775t-.725 1.775T12 21m-5.65-5.65l-2.1-2.15q1.475-1.475 3.463-2.337T12 10t4.288.875t3.462 2.375l-2.1 2.1q-1.1-1.1-2.55-1.725T12 13t-3.1.625t-2.55 1.725M2.1 11.1L0 9q2.3-2.35 5.375-3.675T12 4t6.625 1.325T24 9l-2.1 2.1q-1.925-1.925-4.462-3.012T12 7T6.563 8.088T2.1 11.1"
 			/>
 		</svg>
 	{:else}
@@ -1372,46 +1304,6 @@
 						{/if}
 					</section>
 
-					<!-- Where received transfers go -->
-					<div
-						class="bg-surface-container-low border-outline-variant/50 overflow-hidden rounded-3xl border"
-					>
-						<div class="border-outline-variant/40 border-b px-5 py-3.5">
-							<h3 class="text-on-surface-variant text-xs font-semibold tracking-wider uppercase">
-								Transfers
-							</h3>
-						</div>
-
-						<div
-							class="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
-						>
-							<div class="min-w-0 flex-1">
-								<label
-									for="transfer-location"
-									class="text-on-surface block cursor-pointer text-sm font-semibold"
-								>
-									Save received tracks to
-								</label>
-								<p
-									id="transfer-location-help"
-									class="text-on-surface-variant mt-0.5 text-xs leading-relaxed"
-								>
-									{foldersByName.length
-										? 'The default for tracks your other devices send. You can pick another location for each transfer.'
-										: 'Tracks your other devices send are kept in Maple. Link a music folder to save them there instead.'}
-								</p>
-							</div>
-							<SelectMenu
-								id="transfer-location"
-								describedby="transfer-location-help"
-								options={transferLocationOptions}
-								bind:value={() => transferLocationShown, (v) => (transferLocation = v)}
-								disabled={!foldersByName.length}
-								class="w-full shrink-0 sm:w-56"
-							/>
-						</div>
-					</div>
-
 					<!-- Import & Lyrics Preferences -->
 					<div
 						class="bg-surface-container-low border-outline-variant/50 overflow-hidden rounded-3xl border"
@@ -1715,12 +1607,17 @@
 						</div>
 					</div>
 				</section>
+			{:else if activeSection === 'network'}
+				<NetworkSettings
+					bind:values={network}
+					onmanageapps={() => selectSection('connections')}
+				/>
 			{:else if activeSection === 'app'}
 				<section class="flex flex-col gap-5">
 					<div class="flex flex-col gap-1">
 						<h2 class="text-on-surface text-xl font-bold tracking-tight">App &amp; advanced</h2>
 						<p class="text-on-surface-variant text-sm">
-							Installation status, device networking, and developer tools.
+							Installation status and developer tools.
 						</p>
 					</div>
 
@@ -1796,144 +1693,6 @@
 											Reload to update
 										</Button>
 									</div>
-								</div>
-							{/if}
-						</div>
-					</div>
-
-					<!-- Network Group -->
-					<div
-						class="bg-surface-container-low border-outline-variant/50 overflow-hidden rounded-3xl border"
-					>
-						<div class="border-outline-variant/40 border-b px-5 py-3.5">
-							<h3 class="text-on-surface-variant text-xs font-semibold tracking-wider uppercase">
-								Network
-							</h3>
-						</div>
-
-						<div class="divide-outline-variant/40 divide-y">
-							{#if $isLoggedIn}
-								<div class="flex items-center justify-between gap-4 px-5 py-4">
-									<div class="min-w-0 flex-1">
-										<label
-											for="socket-communication"
-											class="text-on-surface block cursor-pointer text-sm font-semibold"
-										>
-											Live updates
-										</label>
-										<p
-											id="socket-communication-help"
-											class="text-on-surface-variant mt-0.5 text-xs leading-relaxed"
-										>
-											Stay connected to Maple for friends’ activity and transfers between devices.
-										</p>
-									</div>
-									<label class="shrink-0 cursor-pointer">
-										<Switch
-											id="socket-communication"
-											bind:checked={socketCommunicationEnabled}
-											aria-describedby="socket-communication-help"
-										/>
-									</label>
-								</div>
-							{/if}
-
-							<div class="flex items-center justify-between gap-4 px-5 py-4">
-								<div class="min-w-0 flex-1">
-									<label
-										for="p2p-transfers"
-										class="text-on-surface block cursor-pointer text-sm font-semibold"
-									>
-										Peer-to-peer transfers
-									</label>
-									<p
-										id="p2p-transfers-help"
-										class="text-on-surface-variant mt-0.5 text-xs leading-relaxed"
-									>
-										Send and receive tracks with your other devices and friends. Turning this off
-										hides this device from them and clears its transfer history.{$isLoggedIn && !socketCommunicationEnabled
-											? ' Needs live updates.'
-											: ''}
-									</p>
-								</div>
-								<label class="shrink-0 cursor-pointer">
-									<Switch
-										id="p2p-transfers"
-										bind:checked={p2pTransfersEnabled}
-										aria-describedby="p2p-transfers-help"
-									/>
-								</label>
-							</div>
-
-							<div class="flex items-center justify-between gap-4 px-5 py-4">
-								<div class="min-w-0 flex-1">
-									<label
-										for="remote-control"
-										class="text-on-surface block cursor-pointer text-sm font-semibold"
-									>
-										Remote control
-									</label>
-									<p
-										id="remote-control-help"
-										class="text-on-surface-variant mt-0.5 text-xs leading-relaxed"
-									>
-										Let your other signed-in devices see what's playing here, browse your
-										playlists and albums, and control playback with Connect. Songs are only sent
-										to another device when you choose “Send it”.{$isLoggedIn && !socketCommunicationEnabled ? ' Needs live updates.' : ''}
-									</p>
-								</div>
-								<label class="shrink-0 cursor-pointer">
-									<Switch
-										id="remote-control"
-										bind:checked={remoteControlEnabled}
-										aria-describedby="remote-control-help"
-									/>
-								</label>
-							</div>
-
-							{#if $isLoggedIn}
-								<div class="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-									<div class="min-w-0 flex-1">
-										<p class="text-on-surface text-sm font-semibold">When switching devices</p>
-										<p
-											id="switch-mode-help"
-											class="text-on-surface-variant mt-0.5 text-xs leading-relaxed"
-										>
-											Continue my music picks up the same song on the device you switch to. Just
-											control leaves both devices playing.
-										</p>
-									</div>
-									<SelectMenu
-										id="switch-mode"
-										describedby="switch-mode-help"
-										options={switchModeOptions}
-										bind:value={switchModeValue}
-										class="w-full shrink-0 sm:w-56"
-									/>
-								</div>
-
-								<div class="flex items-center justify-between gap-4 px-5 py-4">
-									<div class="min-w-0 flex-1">
-										<label
-											for="switch-toasts"
-											class="text-on-surface block cursor-pointer text-sm font-semibold"
-										>
-											Switch messages
-										</label>
-										<p
-											id="switch-toasts-help"
-											class="text-on-surface-variant mt-0.5 text-xs leading-relaxed"
-										>
-											Show a message with “Keep playing” after you switch devices.
-										</p>
-									</div>
-									<label class="shrink-0 cursor-pointer">
-										<Switch
-											id="switch-toasts"
-											bind:checked={switchToastsEnabled}
-											aria-describedby="switch-toasts-help"
-										/>
-									</label>
 								</div>
 							{/if}
 						</div>

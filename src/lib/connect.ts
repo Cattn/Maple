@@ -28,6 +28,7 @@ import {
 } from './store';
 import { connectTarget, remoteSnapshot, setRemoteSender } from './remote';
 import { localPlayer, replaceQueue } from './player';
+import { enqueue } from './queue';
 import { OPFS, TRACKS_CHANGED_EVENT } from './opfs';
 import { isGeneratedArtwork, resolveFirstArtwork } from './artwork';
 import { collectionSongs } from './collections';
@@ -528,7 +529,9 @@ function needsActivation(command: ConnectCommand) {
 	const starts = ['toggle', 'play', 'next', 'previous', 'playIndex', 'playCollection', 'continue'];
 	const activation = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } })
 		.userActivation;
-	return starts.includes(command.type) && activation?.hasBeenActive === false;
+	const plays =
+		starts.includes(command.type) || (command.type === 'enqueue' && !get(queueState).items.length);
+	return plays && activation?.hasBeenActive === false;
 }
 
 async function tracksById() {
@@ -591,6 +594,12 @@ async function execute(command: ConnectCommand) {
 			return playCollection(command);
 		case 'continue':
 			return continueFromSnapshot(command.snapshot, command.replace, command.exact);
+		case 'enqueue': {
+			const songs = (await matchTracks(command.tracks)).filter((song) => song !== undefined);
+			if (!songs.length) throw new Error("That device doesn't have those songs.");
+			await enqueue(songs, songs.length === 1 ? songs[0].title : undefined, command.next);
+			return { matched: true, missing: command.tracks.length - songs.length };
+		}
 		case 'expectFrom':
 			expectOfferFrom(command.deviceId);
 			if (command.context) expectContext(command.context);

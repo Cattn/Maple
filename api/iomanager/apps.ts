@@ -11,7 +11,13 @@ const appEvents = new Map<string, Scope[]>([
 	['playbackStart', ['listening:write']],
 	['playbackUpdate', ['listening:write']],
 	['playbackStop', ['listening:write']],
-	['peer:register', ['connect:device', 'connect:remote']],
+	['peer:register', ['connect:device', 'connect:remote', 'transfer:receive', 'transfer:send']],
+	['peer:offer', ['transfer:send']],
+	['peer:request', ['transfer:receive']],
+	['peer:respond', ['transfer:receive']],
+	['peer:ready', ['transfer:receive']],
+	['peer:finish', ['transfer:receive', 'transfer:send']],
+	['peer:cancel', ['transfer:receive', 'transfer:send']],
 	['connect:state', ['connect:device']],
 	['connect:sync', ['connect:remote']],
 	['connect:command', ['connect:remote']],
@@ -32,7 +38,7 @@ export function toAppDevice(user: AppUser, registration: DeviceRegistration): Ow
 		deviceType: 'app',
 		trackCount,
 		capabilities: {
-			receive: false,
+			receive: !!capabilities?.receive && allows(user, 'transfer:receive'),
 			control,
 			commands: control ? [...commands] : [],
 			library: control && !!capabilities?.library

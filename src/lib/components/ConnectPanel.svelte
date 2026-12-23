@@ -122,14 +122,9 @@
 		return track ? `${track.title}${track.artist ? ` · ${track.artist}` : ''}` : '';
 	}
 
-	function linkApp() {
-		onClose();
-		void goto(resolve('/link'));
-	}
-
 	function goToSettings() {
 		onClose();
-		void goto(resolve('/settings'), { state: { settingsSection: 'app' } });
+		void goto(resolve('/settings'), { state: { settingsSection: 'network' } });
 	}
 </script>
 
@@ -271,7 +266,6 @@
 						Open Maple on another phone or computer signed in to this account, and turn on
 						<strong>Remote control</strong> in its settings.
 					</p>
-					<button type="button" use:press class="tonal focus-none" onclick={linkApp}>Link an app</button>
 				</div>
 			{/if}
 

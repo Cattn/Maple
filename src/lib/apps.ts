@@ -35,7 +35,17 @@ export const SCOPES: Record<Scope, Permission> = {
 		detail: 'Your friends and Discord can see the songs you play in this app'
 	},
 	'connect:device': { title: 'Appear in Maple Connect' },
-	'connect:remote': { title: 'See and control your Maple devices' }
+	'connect:remote': { title: 'See and control your Maple devices' },
+	'transfer:receive': {
+		title: 'Receive songs from you',
+		detail: 'It can also ask for songs, and you choose whether to send them'
+	},
+	'transfer:automatic': {
+		title: 'Automatically receive songs you play',
+		detail: 'Only the ones you play on this app'
+	},
+	'transfer:send': { title: 'Send songs to you' },
+	'transfer:add': { title: 'Automatically add songs to your library' }
 };
 
 export function day(value: string) {

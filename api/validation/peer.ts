@@ -42,6 +42,10 @@ export const manifestSchema = z
 		})
 	)
 
+export const trackRequestSchema = z.object({
+	trackIds: z.array(z.string().min(1).max(128)).min(1).max(MAX_BATCH_FILES)
+});
+
 export const transferRequestSchema = z.object({
 	targetDeviceId: z.string().min(1).max(128).optional(),
 	friendId: z.string().min(1).max(128).optional(),

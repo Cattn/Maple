@@ -113,6 +113,9 @@ export class ConnectManager {
 			if (commands && !commands.includes(parsed.data.command.type)) {
 				return reply({ ok: false, error: `${route.target.name} can't do that.` });
 			}
+			if (client.data.user.kind === 'web') {
+				this.peers.shareQueue(route.sender, route.target, parsed.data.command);
+			}
 			try {
 				const answer: ConnectReply = await route.socket
 					.timeout(COMMAND_TIMEOUT_MS)
