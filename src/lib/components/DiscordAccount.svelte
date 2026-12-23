@@ -1,17 +1,17 @@
 <script lang="ts">
-	import type { DiscordSignIn, DiscordStatus } from '$shared/types/discord';
+	import type { DiscordAccount, DiscordSignIn, DiscordStatus } from '$shared/types/discord';
 	import { UserManager } from '$lib/api/UserManager';
 	import { confirmDialog } from '$lib/confirm.svelte';
 	import { socket } from '$lib/store';
 	import { toast } from '$lib/toast';
 
-	let name = $state<string | null>();
+	let accounts = $state<DiscordAccount[]>();
 	let signIn = $state<DiscordSignIn>();
 	let busy = $state(false);
 
 	function update(status: DiscordStatus) {
-		name = status.name;
-		if (status.name || status.error) signIn = undefined;
+		if (status.error || status.accounts.length !== accounts?.length) signIn = undefined;
+		accounts = status.accounts;
 		if (status.error) toast.error(status.error);
 	}
 
@@ -37,18 +37,18 @@
 		}
 	}
 
-	async function disconnect() {
+	async function disconnect({ id, name }: DiscordAccount) {
 		const confirmed = await confirmDialog({
-			headline: 'Disconnect Discord?',
-			message: 'Your songs stop showing on your Discord profile.',
+			headline: `Disconnect @${name}?`,
+			message: 'Your songs stop showing on this Discord profile.',
 			confirmLabel: 'Disconnect'
 		});
 		if (!confirmed) return;
 		busy = true;
-		const result = await UserManager.disconnectDiscord();
+		const result = await UserManager.disconnectDiscord(id);
 		busy = false;
 		if ('error' in result) toast.error(result.error);
-		else name = null;
+		else accounts = accounts?.filter((account) => account.id !== id);
 	}
 
 	$effect(() => {
@@ -65,9 +65,7 @@
 	<div class="min-w-0 flex-1">
 		<p class="text-on-surface text-sm font-semibold">Discord RPC</p>
 		<p class="text-on-surface-variant mt-0.5 text-xs leading-relaxed">
-			{#if name}
-				Connected as @{name}. Your profile shows what you’re playing.
-			{:else if signIn}
+			{#if signIn}
 				Choose Authorize if Discord shows the code <strong>{signIn.code}</strong>.
 				<a
 					href={signIn.url}
@@ -75,20 +73,37 @@
 					rel="external noopener noreferrer"
 					class="text-primary font-semibold">Open Discord</a
 				>
+			{:else if accounts?.length}
+				What you’re playing shows on every account here. To add another, switch accounts on Discord
+				first.
 			{:else}
 				Show what you’re playing on your profile. Discord also asks for access to your friends list,
 				which Maple never uses.
 			{/if}
 		</p>
 	</div>
-	{#if name !== undefined}
+	{#if accounts}
 		<button
 			type="button"
 			class="bg-secondary-container text-on-secondary-container shrink-0 cursor-pointer rounded-full px-4 py-2 text-sm font-semibold transition-opacity hover:opacity-90 disabled:cursor-default disabled:opacity-50"
 			disabled={busy}
-			onclick={name ? disconnect : connect}
+			onclick={connect}
 		>
-			{name ? 'Disconnect' : signIn ? 'Try again' : 'Connect'}
+			{signIn ? 'Try again' : accounts.length ? 'Add account' : 'Connect'}
 		</button>
 	{/if}
 </div>
+{#each accounts ?? [] as account (account.id)}
+	<div class="flex items-center justify-between gap-4 px-5 py-3">
+		<p class="text-on-surface min-w-0 truncate text-sm font-semibold">@{account.name}</p>
+		<button
+			type="button"
+			class="text-on-surface-variant hover:bg-error/10 hover:text-error shrink-0 cursor-pointer rounded-full px-4 py-2 text-sm font-semibold transition-colors disabled:cursor-default disabled:opacity-50"
+			aria-label={`Disconnect @${account.name}`}
+			disabled={busy}
+			onclick={() => disconnect(account)}
+		>
+			Disconnect
+		</button>
+	</div>
+{/each}
