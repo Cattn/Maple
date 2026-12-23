@@ -21,7 +21,7 @@
 	import { findMissingArtwork } from '$lib/artwork';
 	import WrappedStory from '$lib/components/wrapped/WrappedStory.svelte';
 	import Shape from '$lib/components/wrapped/Shape.svelte';
-	import { fillScroller } from '$lib/components/wrapped/fill';
+	import { fillScroller } from '$lib/scroller';
 
 	const MIN_LOADING_MS = 1600;
 	const IMAGE_BUDGET_MS = 2500;

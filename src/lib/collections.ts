@@ -1,6 +1,8 @@
 import { OPFS } from './opfs';
 import type { Song } from './types';
 
+export const DEFAULT_PLAYLIST_NAME = 'My Playlist';
+
 export type CollectionKind = 'album' | 'playlist' | 'artist';
 
 function albumOrder(a: Song, b: Song) {

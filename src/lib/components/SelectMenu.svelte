@@ -27,7 +27,7 @@
 		label?: string;
 		describedby?: string;
 		/** sm: compact, for dialogs. md: matches the settings page's other fields. */
-		size?: 'sm' | 'md';
+		size?: 'sm' | 'md' | 'pill';
 		class?: string;
 	} = $props();
 
@@ -144,7 +144,9 @@
 		'text-on-surface flex min-w-0 cursor-pointer items-center justify-between gap-2 text-left transition disabled:cursor-default disabled:opacity-60',
 		size === 'sm'
 			? 'bg-surface-container-highest border-outline rounded-lg border px-2.5 py-1 text-xs'
-			: 'bg-surface ring-outline-variant rounded-xl px-3.5 py-2.5 text-sm ring-1',
+			: size === 'pill'
+				? 'bg-surface-container-highest h-10 rounded-full pr-3 pl-4 text-sm font-medium'
+				: 'bg-surface ring-outline-variant rounded-xl px-3.5 py-2.5 text-sm ring-1',
 		open && (size === 'sm' ? 'border-primary' : 'ring-primary ring-2'),
 		className
 	]}
