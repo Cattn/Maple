@@ -33,6 +33,8 @@ showLogging =
 socket = preferences.get('socket') !== null ? preferences.get('socket') : socket;
 jellyfinMode =
 	preferences.get('jellyfinMode') !== null ? preferences.get('jellyfinMode') : jellyfinMode;
+let inGameRadio = preferences.get('inGameRadio') === true;
+let libraryRadio = preferences.get('libraryRadio') !== false;
 
 let sourceColor = '#8f4a4c';
 let isDarkMode = false;
@@ -58,6 +60,8 @@ const UserSettings = {
 		showLogging,
 		socket,
 		jellyfinMode,
+		inGameRadio,
+		libraryRadio,
 		addExternalLyrics: preferences.get('addExternalLyrics') ?? false,
 		/** Where received transfers are saved: INTERNAL_LOCATION, or a linked folder's ID. */
 		transferLocation: (preferences.get('transferLocation') as string | null) ?? INTERNAL_LOCATION

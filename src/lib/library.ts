@@ -433,21 +433,25 @@ export async function createLibrary(
 }
 
 export async function refreshLinkedFolder(folder: LinkedFolder): Promise<void> {
-	const handle = folder.handle as FileSystemDirectoryHandle & {
-		requestPermission?: (options: { mode: 'read' }) => Promise<PermissionState>;
-	};
-	if (
-		handle.requestPermission &&
-		(await handle.requestPermission({ mode: 'read' })) !== 'granted'
-	) {
-		throw new Error(`Allow read access to refresh “${handle.name}”.`);
-	}
-	return queueImport(handle, { kind: 'refresh', id: folder.id });
+	await IFS.requestReadAccess([{ kind: 'linked-folder', folderId: folder.id, path: [] }]);
+	return queueImport(folder.handle, { kind: 'refresh', id: folder.id });
 }
 
-export async function relinkFolder(folder: LinkedFolder): Promise<void> {
+export async function unlinkFolder(id: string) {
+	await OPFS.withImportLock(async () => {
+		const removed = await OPFS.removeFolderTracks(id);
+		for (const trackId of removed) recentlyPlayedManager.remove(trackId);
+		const count = (await OPFS.get().tracks()).length;
+		OPFS.rememberLibrarySize(count);
+		statsManager.setLibrarySize(count);
+		await refreshLibrary();
+		await IFS.unlinkFolder(id);
+	});
+}
+
+export async function relinkFolder(id: string): Promise<void> {
 	const handle = await pickLibraryFolder();
-	if (handle) await queueImport(handle, { kind: 'relink', id: folder.id });
+	if (handle) await queueImport(handle, { kind: 'relink', id });
 }
 
 function queueImport(selection: File[] | FileSystemDirectoryHandle, action?: FolderAction) {
