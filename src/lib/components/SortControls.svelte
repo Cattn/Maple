@@ -14,7 +14,9 @@
 </script>
 
 <div class="sort">
-	<SelectMenu {options} bind:value={sortKey} label="Sort by" size="pill" class="shrink-0" />
+	{#if options.length > 1}
+		<SelectMenu {options} bind:value={sortKey} label="Sort by" size="pill" class="shrink-0" />
+	{/if}
 	<button
 		type="button"
 		use:press

@@ -2,25 +2,24 @@
 	import { onMount, untrack } from 'svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { resolve } from '$app/paths';
-	import type { Album, Playlist } from '$lib/types';
+	import type { Album, Artist, Playlist } from '$lib/types';
 	import Track from './Track.svelte';
 	import Artwork from './Artwork.svelte';
 	import SearchField from './SearchField.svelte';
 	import SortControls from './SortControls.svelte';
-	import { albums, playlists, refreshLibrary, tracks } from '$lib/global.svelte';
+	import { albums, artists, playlists, refreshLibrary, tracks } from '$lib/global.svelte';
 	import { queueState, sortCache, title } from '$lib/store';
 	import { isRemote, viewPlaying } from '$lib/nowPlaying';
 	import { startPlayback, togglePlay } from '$lib/player';
-	import { collectionSongs } from '$lib/collections';
+	import { collectionSongs, type CollectionKind } from '$lib/collections';
 	import { visibleFlip } from '$lib/animate';
 	import { fillScroller } from '$lib/scroller';
 	import { sortItems } from '$lib/sort';
 	import { PLAYER_ICONS as ICONS, press } from '$lib/playerUi';
 
-	type Kind = 'playlist' | 'album';
-	type Item = Playlist | Album;
+	type Item = Playlist | Album | Artist;
 
-	let { kind }: { kind: Kind } = $props();
+	let { kind }: { kind: CollectionKind } = $props();
 
 	const VIEWS = {
 		playlist: {
@@ -42,6 +41,12 @@
 				{ id: 'artist', name: 'Artist' },
 				{ id: 'year', name: 'Year' }
 			]
+		},
+		artist: {
+			heading: 'Artists',
+			items: artists,
+			descending: false,
+			sorts: [{ id: 'name', name: 'Name' }]
 		}
 	};
 	const view = untrack(() => VIEWS[kind]);
@@ -78,7 +83,7 @@
 	const searchText = (item: Item) =>
 		'artist' in item
 			? [item.name, item.artist, String(item.year || '')]
-			: [item.name, item.description];
+			: [item.name, 'description' in item ? item.description : ''];
 
 	const caption = (item: Item, count: number) =>
 		'artist' in item
@@ -86,7 +91,11 @@
 			: `${count.toLocaleString()} ${count === 1 ? 'track' : 'tracks'}`;
 
 	const cardProps = (item: Item) =>
-		kind === 'album' ? { album: item as Album } : { playlist: item as Playlist };
+		kind === 'album'
+			? { album: item as Album }
+			: kind === 'artist'
+				? { artist: item as Artist }
+				: { playlist: item as Playlist };
 
 	async function play(event: MouseEvent, item: Item) {
 		event.stopPropagation();
@@ -145,11 +154,11 @@
 
 		{#if needle && !shown.length}
 			{@render blank(ICONS.search, 'No matches', `No ${plural} match “${query.trim()}”.`)}
-		{:else if kind === 'album' && loaded && !all.length}
+		{:else if kind !== 'playlist' && loaded && !all.length}
 			{@render blank(
 				ICONS.note,
-				'No albums yet',
-				'Upload some music and its albums will show up here.'
+				`No ${plural} yet`,
+				`Upload some music and its ${plural} will show up here.`
 			)}
 		{:else}
 			<ul class="md:grid-cols-library grid grid-cols-2">

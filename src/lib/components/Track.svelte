@@ -572,7 +572,7 @@
 		class="custom-card focus-none"
 		role="button"
 		tabindex="0"
-		aria-label={playlist?.name ?? album?.name}
+		aria-label={playlist?.name ?? album?.name ?? artist?.name}
 		onclick={handleTrackClick}
 		onkeydown={handleCardKeydown}
 		oncontextmenu={rightClickContextMenu}
