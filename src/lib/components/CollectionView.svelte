@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { onMount, tick, untrack, type Snippet } from 'svelte';
 	import { MediaQuery, SvelteSet } from 'svelte/reactivity';
-	import { cubicOut } from 'svelte/easing';
 	import { fly } from 'svelte/transition';
 	import { easeEmphasizedDecel } from 'm3-svelte';
 	import type { CollectionItem, CollectionKind } from '$lib/collections';
@@ -14,8 +13,9 @@
 	import { toast } from '$lib/toast';
 	import { DEFAULT_PLAYLIST_NAME } from '$lib/collections';
 	import { sortItems } from '$lib/sort';
-	import { visibleFlip } from '$lib/animate';
+	import { FlipList } from '$lib/flip.svelte';
 	import { PLAYER_ICONS, formatTime, formatTotal, press } from '$lib/playerUi';
+	import { longPress } from '$lib/longPress';
 	import { Reorder } from '$lib/reorder.svelte';
 	import { fillScroller, findScroller } from '$lib/scroller';
 	import Artwork from './Artwork.svelte';
@@ -123,6 +123,8 @@
 	let editing = $state(untrack(() => creating));
 	let query = $state('');
 	let searchField = $state<SearchField>();
+	let trackList = $state<HTMLUListElement>();
+	let shelf = $state<HTMLUListElement>();
 
 	const matches = (song: Song, text: string) =>
 		[song.title, song.artist, song.album].some((field) => field?.toLowerCase().includes(text));
@@ -153,6 +155,15 @@
 			sorted: sortedAlbums
 		};
 	});
+
+	const renderedTracks = new FlipList(
+		() => shown,
+		() => trackList
+	);
+	const renderedAlbums = new FlipList(
+		() => sortedAlbums,
+		() => shelf
+	);
 
 	const plural = (count: number) => `${count.toLocaleString()} ${count === 1 ? 'track' : 'tracks'}`;
 
@@ -318,12 +329,13 @@
 		};
 	}
 
+	function openMenuAt(id: string, x: number, y: number) {
+		menu = { id, position: { top: y, left: clampLeft(x), above: y } };
+	}
+
 	function openContextMenu(event: MouseEvent, id: string) {
 		event.preventDefault();
-		menu = {
-			id,
-			position: { top: event.clientY, left: clampLeft(event.clientX), above: event.clientY }
-		};
+		openMenuAt(id, event.clientX, event.clientY);
 	}
 
 	const reorder = new Reorder((from, to) => void onMove?.(from, to));
@@ -570,9 +582,9 @@
 							bind:descending={albumsDescending}
 						/>
 					</header>
-					<ul class="scroll shelf">
-						{#each sortedAlbums as album (album.id)}
-							<li animate:visibleFlip={{ duration: 300, easing: cubicOut }}>
+					<ul class="scroll shelf" bind:this={shelf}>
+						{#each renderedAlbums.items as album (album.id)}
+							<li>
 								<CollectionCard kind="album" item={album} caption={String(album.year || '')} />
 							</li>
 						{/each}
@@ -752,24 +764,26 @@
 						{:else}
 							<ul
 								class="scroll"
+								bind:this={trackList}
 								ondragover={reorder.allow}
 								ondrop={reorder.drop}
 								ondragleave={reorder.leave}
 							>
-								{#each shown as song, i (song.id)}
+								{#each renderedTracks.items as song, i (song.id)}
 									{@const index = song.position - 1}
 									{@const current = $viewSong.id === song.id}
 									{@const active = current && $viewPlaying}
 									<li
 										data-index={index}
-										animate:visibleFlip={{ duration: 300, easing: cubicOut }}
 										class={[
 											reorder.from === index && 'dragging',
 											reorder.to === index && 'drop-before',
-											reorder.to === index + 1 && i === shown.length - 1 && 'drop-after'
+											reorder.to === index + 1 &&
+												i === renderedTracks.items.length - 1 &&
+												'drop-after'
 										]}
 									>
-										{#if showDiscs && song.disc !== shown[i - 1]?.disc}
+										{#if showDiscs && song.disc !== renderedTracks.items[i - 1]?.disc}
 											<h3 class="disc">Disc {song.disc}</h3>
 										{/if}
 										<div
@@ -796,6 +810,7 @@
 												}
 											}}
 											oncontextmenu={(e) => openContextMenu(e, song.id)}
+											use:longPress={(x, y) => openMenuAt(song.id, x, y)}
 											ondragstart={(e) => reorder.start(e, index)}
 											ondragover={(e) => reorder.over(e, index)}
 											ondragend={reorder.end}
@@ -840,18 +855,11 @@
 											{/if}
 											{#if touch.current}
 												<div class="touch-trail">
-													<button
-														type="button"
-														use:press
-														class="round focus-none"
-														aria-label="More options for {song.title}"
-														onclick={(e) => openMenu(e, song.id)}
-													>
-														{@render icon(ICONS.more)}
-													</button>
+													<span class="dur">{formatTime(song.duration)}</span>
 													{#if canReorder}
 														<span
 															class="grip"
+															data-no-long-press
 															role="presentation"
 															onpointerdown={(e) => reorder.gripDown(e, index)}
 															onpointermove={reorder.gripMove}
@@ -1526,6 +1534,7 @@
 		cursor: pointer;
 		outline: none;
 		user-select: none;
+		-webkit-touch-callout: none;
 		transition: background-color var(--m3-util-easing);
 	}
 
@@ -1747,12 +1756,6 @@
 		display: flex;
 		align-items: center;
 		justify-content: flex-end;
-	}
-
-	.touch-trail .round {
-		width: 2.5rem;
-		height: 2.5rem;
-		border-radius: 1.25rem;
 	}
 
 	.grip {
@@ -2200,9 +2203,27 @@
 		}
 
 		.item {
-			grid-template-columns: 3.25rem minmax(0, 1fr) auto;
-			padding: 0.4375rem 0 0.4375rem 0.5rem;
+			padding: 0.4375rem 0.5rem;
 			-webkit-tap-highlight-color: transparent;
+		}
+
+		.item:not(.pick) {
+			grid-auto-columns: auto;
+			grid-auto-flow: column;
+			grid-template-columns: 3.25rem minmax(0, 1fr);
+		}
+
+		.item.plain {
+			grid-template-columns: 2rem minmax(0, 1fr);
+		}
+
+		.item:has(.grip) {
+			padding-right: 0;
+		}
+
+		.touch-trail .dur,
+		.touch-trail:not(:has(.grip)) {
+			display: none;
 		}
 
 		.item.pick {
