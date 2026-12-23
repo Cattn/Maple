@@ -37,6 +37,7 @@
 	import { Settings } from '$lib/preferences/fetch';
 	import { prepareProfilePhoto } from '$lib/profilePhoto';
 	import AccountSecurity from '$lib/components/AccountSecurity.svelte';
+	import DiscordAccount from '$lib/components/DiscordAccount.svelte';
 	import LinkedApps from '$lib/components/LinkedApps.svelte';
 	import ThemeColorPicker from '$lib/components/ThemeColorPicker.svelte';
 	import NetworkSettings from '$lib/components/NetworkSettings.svelte';
@@ -105,7 +106,7 @@
 		registration.waiting.postMessage({ type: 'SKIP_WAITING' });
 	}
 
-	// Integrations & Discord state
+	// Integrations state
 	const webhookSettings = new Settings('webhook');
 	const initialWebhookEnabledValue =
 		webhookSettings.get('enabled') !== null ? webhookSettings.get('enabled') : false;
@@ -116,12 +117,6 @@
 		webhookSettings.get('url') !== null ? webhookSettings.get('url') : '';
 	let webhookUrl = $state<string>(initialWebhookUrlValue);
 	let initialWebhookUrl = $state<string>(initialWebhookUrlValue);
-
-	const discordSettings = new Settings('discord');
-	const initialDiscordRpcValue =
-		discordSettings.get('enabled') !== null ? discordSettings.get('enabled') : false;
-	let discordRpcEnabled = $state<boolean>(initialDiscordRpcValue);
-	let initialDiscordRpcEnabled = $state<boolean>(initialDiscordRpcValue);
 
 	// Preferences state
 	const preferencesSettings = new Settings('preferences');
@@ -402,8 +397,7 @@
 	);
 	let connectionsChanges = $derived(
 		($isLoggedIn
-			? Number(listeningPublic !== initialListeningPublic) +
-				Number(discordRpcEnabled !== initialDiscordRpcEnabled)
+			? Number(listeningPublic !== initialListeningPublic)
 			: 0) +
 			Number(webhookEnabled !== initialWebhookEnabled || webhookUrl !== initialWebhookUrl) +
 			Number(inGameRadio !== initialInGameRadio) +
@@ -451,7 +445,6 @@
 		pfpPreview = null;
 		webhookEnabled = initialWebhookEnabled;
 		webhookUrl = initialWebhookUrl;
-		discordRpcEnabled = initialDiscordRpcEnabled;
 		network = savedNetwork;
 		externalLyrics = initialExternalLyrics;
 		inGameRadio = initialInGameRadio;
@@ -507,12 +500,6 @@
 				}
 
 				if (profileChanged) await loadSession();
-
-				if (discordRpcEnabled !== initialDiscordRpcEnabled) {
-					discordSettings.set('enabled', discordRpcEnabled);
-					UserSettings.discord.enabled = discordRpcEnabled;
-					initialDiscordRpcEnabled = discordRpcEnabled;
-				}
 			}
 
 			if (externalLyrics !== initialExternalLyrics) {
@@ -1404,8 +1391,8 @@
 						</h2>
 						<p class="text-on-surface-variant text-sm">
 							{$isLoggedIn
-								? 'Control social visibility, linked apps, and Discord sharing.'
-								: 'Connect Maple playback with external webhooks.'}
+								? 'Choose who sees what you play, and connect apps and Discord.'
+								: 'Post what you play to a Discord channel, or use it in games.'}
 						</p>
 					</div>
 
@@ -1462,29 +1449,7 @@
 
 						<div class="divide-outline-variant/40 divide-y">
 							{#if $isLoggedIn}
-								<div class="flex items-center justify-between gap-4 px-5 py-4">
-									<div class="min-w-0 flex-1">
-										<label
-											for="discord-rpc"
-											class="text-on-surface block cursor-pointer text-sm font-semibold"
-										>
-											Show playback on Discord
-										</label>
-										<p
-											id="discord-rpc-help"
-											class="text-on-surface-variant mt-0.5 text-xs leading-relaxed"
-										>
-											Broadcast your active track to Discord Rich Presence.
-										</p>
-									</div>
-									<label class="shrink-0 cursor-pointer">
-										<Switch
-											id="discord-rpc"
-											bind:checked={discordRpcEnabled}
-											aria-describedby="discord-rpc-help"
-										/>
-									</label>
-								</div>
+								<DiscordAccount />
 							{/if}
 
 							<div class="flex flex-col gap-4 px-5 py-4">

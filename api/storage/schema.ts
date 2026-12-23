@@ -285,7 +285,13 @@ const upgrades = [
 	WHEN NOT EXISTS (SELECT 1 FROM auth_oauth_refresh_token WHERE "referenceId" = OLD."referenceId")
 	BEGIN
 		DELETE FROM auth_app_link WHERE "id" = OLD."referenceId";
-	END;`
+	END;`,
+	`CREATE TABLE discord_accounts (
+		"userId" text not null primary key references auth_user ("id") on delete cascade,
+		"name" text not null,
+		"tokens" text not null,
+		"session" text
+	);`
 ];
 
 export const currentVersion = upgrades.length + 1;

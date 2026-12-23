@@ -2,7 +2,6 @@ import { browser } from '$app/environment';
 import { get } from 'svelte/store';
 import type { PlaybackReply, PlaybackUpdate } from '$shared/types/playback';
 import { UserManager } from '$lib/api/UserManager';
-import UserSettings from '$lib/preferences/usersettings';
 import { audioPlayer, isLoggedIn, socket } from '$lib/store';
 import type { MapleSocket, Song } from '$lib/types';
 
@@ -33,8 +32,7 @@ function snapshot(id: string): PlaybackUpdate {
 		playing: !!audio?.src && !audio.paused && !audio.ended,
 		position: seconds(audio?.currentTime),
 		playbackRate: Math.min(Math.max(audio?.playbackRate || 1, 0.1), 16),
-		duration: duration > 0 ? duration : null,
-		discord: UserSettings.discord.enabled
+		duration: duration > 0 ? duration : null
 	};
 }
 
@@ -111,7 +109,7 @@ export async function claimPlayback(song: Song, artwork: () => Promise<File | un
 			const file = await artwork();
 			if (file && owned && playbackId === id) await UserManager.setAlbumArt(file, id);
 		} catch (error) {
-			console.error('Unable to upload RPC artwork:', error);
+			console.error('Unable to upload artwork:', error);
 		}
 	});
 }
@@ -145,7 +143,6 @@ if (browser) {
 	const unsubscribeLogin = isLoggedIn.subscribe((loggedIn) => {
 		if (!loggedIn) stopPlayback();
 	});
-	window.addEventListener('discordSettingsChanged', sendUpdate);
 	window.addEventListener('pagehide', stopPlayback);
 	import.meta.hot?.dispose(() => {
 		stopPlayback();
@@ -153,7 +150,6 @@ if (browser) {
 		unsubscribeLogin();
 		for (const event of updates) boundAudio?.removeEventListener(event, sendUpdate);
 		for (const event of stops) boundAudio?.removeEventListener(event, stopPlayback);
-		window.removeEventListener('discordSettingsChanged', sendUpdate);
 		window.removeEventListener('pagehide', stopPlayback);
 	});
 }

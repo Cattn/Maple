@@ -9,7 +9,7 @@ import { createMaple } from '../app.js';
 import { loadConfig } from '../config.js';
 import { createFile } from '../storage/create-file.js';
 import { openDatabase } from '../storage/sqlite.js';
-import { isRecord } from '../types/record.js';
+import { field, isRecord } from '../types/record.js';
 import {
 	json,
 	next,
@@ -138,48 +138,33 @@ test('only lets the two sides of an accepted transfer open their peers', async (
 	}
 });
 
-test('wires playback, Discord sharing, artwork and logout disconnects', async () => {
+test('wires playback, artwork and logout disconnects', async () => {
 	const socket = client.socket();
-	const [ownership, initial] = await Promise.all([
-		next(socket, 'playbackOwnership'),
-		next(socket, 'rpcUpdate')
-	]);
-	assert.deepEqual(ownership, { playbackId: null });
-	assert.deepEqual(initial, { playing: false });
+	assert.deepEqual(await next(socket, 'playbackOwnership'), { playbackId: null });
 
 	const invalid = await socket.emitWithAck('playbackStart', { title: '' });
 	assert.equal(invalid.ok, false);
 
-	const update = next(socket, 'rpcUpdate');
 	const started = await socket.emitWithAck('playbackStart', {
 		playbackId: 'art-1',
 		title: 'Song',
 		artist: 'Artist',
 		album: 'Album',
-		duration: 200,
-		discord: true
+		duration: 200
 	});
 	assert.deepEqual(started, { ok: true });
-	const playing = await update;
-	assert.ok(isRecord(playing));
-	assert.equal(playing.playing, true);
-	assert.equal(playing.state, 'by Artist');
-	assert.equal(playing.largeImageKey, 'maple');
 
 	const form = new FormData();
 	form.append('playbackId', 'art-1');
 	const cover = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]);
 	form.append('albumArt', new Blob([cover], { type: 'image/jpeg' }), 'a.jpg');
-	const uploaded = next(socket, 'rpcUpdate');
+	const uploaded = next(socket, 'listening');
 	const upload = await client.request('/user/manage/me/albumArt', {
 		method: 'PUT',
 		body: form
 	});
 	assert.equal(upload.status, 200);
-	const shared = await uploaded;
-	assert.ok(isRecord(shared) && typeof shared.largeImageKey === 'string');
-	assert.ok(shared.largeImageKey.startsWith('https://api.maple.music/public/artwork/'));
-	const artwork = new URL(shared.largeImageKey).pathname.split('/')[4];
+	const artwork = field(field(field(await uploaded, 'listening'), 'current'), 'artwork');
 	assert.ok(artwork);
 	assert.equal((await fetch(`${base}/public/get/albumArt/${userId}/1`)).status, 404);
 	const art = await fetch(`${base}/public/get/albumArt/${userId}/${artwork}`);

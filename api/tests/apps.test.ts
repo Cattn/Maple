@@ -849,55 +849,6 @@ test('survives a lost refresh reply and drops links on a later replay', async ()
 	}
 });
 
-test('keeps MapleRPC links separate when one uses an old token', async () => {
-	const harness = await start();
-	try {
-		const scope = 'offline_access listening:read';
-		const account = await verifiedAccount(harness, 'discord', 'discord@example.test');
-		const kept = await link(harness, account, 'maple-rpc', scope);
-		const [keptApp] = await apps(account);
-		const socket = await open(appSocket(harness, kept.access_token));
-		const stale = await link(harness, account, 'maple-rpc', scope);
-		const unlinked = await link(harness, account, 'maple-rpc', scope);
-		assert.equal((await apps(account)).length, 3);
-
-		const renewed = (await (
-			await refresh(harness, 'maple-rpc', stale.refresh_token)
-		).json()) as Tokens;
-		const retried = (await (
-			await refresh(harness, 'maple-rpc', stale.refresh_token)
-		).json()) as Tokens;
-		assert.equal(retried.refresh_token, renewed.refresh_token);
-		assert.equal((await apps(account)).length, 3);
-		harness.db.run(
-			'UPDATE auth_oauth_refresh_token SET "rotationReplayExpiresAt" = ? WHERE "rotatedAt" IS NOT NULL',
-			['2020-01-01T00:00:00.000Z']
-		);
-		const staleSocket = await open(appSocket(harness, renewed.access_token));
-		const closed = next(staleSocket, 'disconnect');
-		const replayed = await refresh(harness, 'maple-rpc', stale.refresh_token);
-		assert.equal((await json(replayed)).error, 'invalid_grant');
-		await closed;
-		assert.equal((await refresh(harness, 'maple-rpc', renewed.refresh_token)).status, 400);
-		assert.equal((await apps(account)).length, 2);
-
-		await refresh(harness, 'maple-rpc', unlinked.refresh_token);
-		await post(harness, '/api/auth/oauth2/revoke', {
-			token: unlinked.refresh_token,
-			token_type_hint: 'refresh_token',
-			client_id: 'maple-rpc'
-		});
-		assert.deepEqual(
-			(await apps(account)).map(({ id }) => id),
-			[keptApp?.id]
-		);
-		assert.equal(socket.connected, true);
-		assert.equal((await refresh(harness, 'maple-rpc', kept.refresh_token)).status, 200);
-	} finally {
-		await harness.close();
-	}
-});
-
 test('cleans up expired tokens, blocked apps and deleted accounts', async () => {
 	const harness = await start();
 	try {

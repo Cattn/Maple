@@ -4,9 +4,9 @@ import type {
 	PlaybackReply,
 	PlaybackStart,
 	PlaybackStop,
-	PlaybackUpdate,
-	RpcUpdate
+	PlaybackUpdate
 } from '$shared/types/playback';
+import type { DiscordStatus } from '$shared/types/discord';
 import type { ListeningProfile, OwnProfile } from '$shared/types/profile';
 import type { PeerClientEvents, PeerServerEvents } from '$shared/types/peer';
 import type { ConnectClientEvents, ConnectServerEvents } from '$shared/types/connect';
@@ -26,7 +26,7 @@ export type MapleSocket = Socket<
 		friendRemoved: (data: { id: string }) => void;
 		listening: (data: { id: string; listening: Listening | null }) => void;
 		playbackOwnership: (data: { playbackId: string | null }) => void;
-		rpcUpdate: (data: RpcUpdate) => void;
+		discord: (data: DiscordStatus) => void;
 		requestAccepted: (data: { id: string; message: string }) => void;
 		acceptedRequest: (data: { id: string; message: string }) => void;
 	},

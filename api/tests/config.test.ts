@@ -24,9 +24,6 @@ test('production config keeps public origins, passkey RP and rate limiting', () 
 	assert.equal(config.production, true);
 	assert.deepEqual(config.corsOrigins, [
 		'https://api.maple.music',
-		'https://discord.com',
-		'https://canary.discord.com',
-		'https://ptb.discord.com',
 		'https://play.maple.music',
 		'https://beta.maple.music'
 	]);
