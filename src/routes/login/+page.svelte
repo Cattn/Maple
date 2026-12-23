@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { Button, TextFieldOutlined } from 'm3-svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -15,7 +14,11 @@
 		verifiedURL,
 		type AuthError
 	} from '$lib/api/auth';
+	import AuthField from '$lib/components/auth/AuthField.svelte';
+	import AuthShell from '$lib/components/auth/AuthShell.svelte';
+	import { AUTH_ICONS } from '$lib/components/auth/icons';
 	import VerifyEmail from '$lib/components/VerifyEmail.svelte';
+	import { press } from '$lib/playerUi';
 	import { emailSchema, firstIssue, usernameSchema } from '$shared/validation/account';
 
 	let username = $state('');
@@ -33,6 +36,30 @@
 	let newUsernameIssue = $derived(
 		newUsername ? firstIssue(usernameSchema.safeParse(newUsername)) : undefined
 	);
+
+	const VIEWS = {
+		signin: {
+			title: 'Welcome back',
+			lead: 'Sign in to see your friends and other devices.',
+			icon: AUTH_ICONS.person
+		},
+		enroll: {
+			title: 'Add your email',
+			lead: 'Accounts now need a verified email. Add one to move yours over.',
+			icon: AUTH_ICONS.mail
+		},
+		verify: {
+			title: 'Check your email',
+			lead: 'Open the link we sent you to finish signing in.',
+			icon: AUTH_ICONS.mail
+		}
+	};
+	const view = $derived(VIEWS[mode]);
+
+	function backToSignIn() {
+		mode = 'signin';
+		message = '';
+	}
 
 	function signIn() {
 		const next = nextPath(page.url);
@@ -128,122 +155,108 @@
 	});
 </script>
 
-<div class="flex h-full w-full items-center justify-center p-4">
-	<div
-		class="bg-surface-container-high mt-10 flex w-full max-w-md flex-col gap-8 rounded-3xl p-8 shadow-md"
-	>
-		{#if mode === 'verify'}
-			<VerifyEmail bind:email username={usesEmail ? '' : username} {password} {resend} />
-		{:else if mode === 'enroll'}
-			<div class="flex flex-col gap-2 text-center">
-				<h1 class="text-on-surface text-4xl font-medium tracking-tight">Add your email</h1>
-				<p class="text-on-surface-variant text-base">
-					Maple accounts now need a verified email address. Add one to finish moving your account.
-				</p>
-			</div>
-
-			<form onsubmit={enroll} class="flex flex-col gap-6">
-				<div class="flex flex-col gap-1">
-					<TextFieldOutlined
-						label="Original username"
-						autocomplete="username"
-						bind:value={username}
-					/>
-					<p class="text-on-surface-variant text-sm">
-						Enter it exactly as before, or leave it empty if your old username was blank.
-					</p>
-				</div>
-				<TextFieldOutlined
-					label="Password"
-					bind:value={password}
-					type="password"
-					autocomplete="current-password"
+<AuthShell {...view} tabs={mode === 'signin'}>
+	{#if mode === 'verify'}
+		<VerifyEmail
+			bind:email
+			username={usesEmail ? '' : username}
+			{password}
+			{resend}
+			onBack={backToSignIn}
+		/>
+	{:else if mode === 'enroll'}
+		<form onsubmit={enroll}>
+			<AuthField
+				label="Original username"
+				autocomplete="username"
+				hint="Enter it exactly as before, or leave it empty if your old username was blank."
+				bind:value={username}
+			/>
+			<AuthField
+				label="Password"
+				type="password"
+				autocomplete="current-password"
+				bind:value={password}
+			/>
+			<AuthField
+				label="Email"
+				type="email"
+				autocomplete="email"
+				error={emailIssue}
+				bind:value={email}
+			/>
+			{#if needsNewUsername}
+				<AuthField
+					label="New username"
+					autocomplete="username"
+					error={newUsernameIssue}
+					hint="2-32 letters, digits, dots, dashes or underscores."
+					bind:value={newUsername}
 				/>
-				<div class="flex flex-col gap-1">
-					<TextFieldOutlined
-						label="Email"
-						type="email"
-						autocomplete="email"
-						bind:value={email}
-						error={!!emailIssue}
-					/>
-					{#if emailIssue}<p class="text-error text-sm">{emailIssue}</p>{/if}
-				</div>
-				{#if needsNewUsername}
-					<div class="flex flex-col gap-1">
-						<TextFieldOutlined
-							label="New username"
-							autocomplete="username"
-							bind:value={newUsername}
-							error={!!newUsernameIssue}
-						/>
-						<p class="text-sm {newUsernameIssue ? 'text-error' : 'text-on-surface-variant'}">
-							{newUsernameIssue ?? '2-32 letters, digits, dots, dashes or underscores.'}
-						</p>
-					</div>
-				{/if}
-				{#if renamed}
-					<p class="text-on-surface-variant text-sm">Your username is now {renamed}.</p>
-				{/if}
-				{#if message}<p class="text-error text-sm" role="alert">{message}</p>{/if}
-				<div class="flex flex-col gap-3 pt-2">
-					<Button variant="filled" type="submit" disabled={busy}>Send verification link</Button>
-				</div>
-			</form>
-		{:else}
-			<div class="flex flex-col gap-2 text-center">
-				<h1 class="text-on-surface text-4xl font-medium tracking-tight">Welcome back</h1>
-				<p class="text-on-surface-variant text-base">Sign in to continue to Maple.</p>
-			</div>
-
-			<form onsubmit={onSubmit} class="flex flex-col gap-6">
-				<TextFieldOutlined
-					label="Email or username"
-					autocomplete="username webauthn"
-					bind:value={username}
-				/>
-				<TextFieldOutlined
-					label="Password"
-					bind:value={password}
-					type="password"
-					autocomplete="current-password"
-				/>
-				{#if message}<p class="text-error text-sm" role="alert">{message}</p>{/if}
-				<div class="flex flex-col gap-3 pt-2">
-					<Button variant="filled" type="submit" disabled={busy}>Sign in</Button>
-					<Button variant="outlined" onclick={signInWithPasskey} disabled={busy}
-						>Sign in with a passkey</Button
-					>
-					<Button
-						variant="text"
-						type="button"
-						style="align-self: center; height: 2rem; padding-inline: 0.75rem; font-size: 0.8125rem;"
-						onclick={() => goto(resolve('/reset-password'))}
-						>Forgot password?</Button
-					>
-					<Button variant="text" onclick={() => ((mode = 'enroll'), (message = ''))}
-						>Move an existing account</Button
-					>
-				</div>
-			</form>
-		{/if}
-
-		<div class="flex items-center gap-4">
-			<div class="bg-outline-variant h-px flex-1"></div>
-			<span class="text-on-surface-variant text-sm">or</span>
-			<div class="bg-outline-variant h-px flex-1"></div>
-		</div>
-
-		<div class="flex flex-col gap-3">
-			{#if mode === 'signin'}
-				<Button variant="outlined" onclick={() => goto(resolve('/register'))}
-					>Create an account</Button
-				>
-			{:else}
-				<Button variant="outlined" onclick={() => ((mode = 'signin'), (message = ''))}
-					>Back to sign in</Button
-				>
 			{/if}
+			{#if renamed}<p class="auth-status">Your username is now {renamed}.</p>{/if}
+			{#if message}<p class="auth-problem" role="alert">{message}</p>{/if}
+			<div class="auth-actions">
+				<button type="button" use:press class="ob-btn focus-none" onclick={backToSignIn}>
+					Back
+				</button>
+				<button type="submit" use:press class="ob-btn primary focus-none" disabled={busy}>
+					Send link
+				</button>
+			</div>
+		</form>
+	{:else}
+		<form onsubmit={onSubmit}>
+			<AuthField
+				label="Email or username"
+				autocomplete="username webauthn"
+				autocapitalize="none"
+				spellcheck={false}
+				bind:value={username}
+			/>
+			<AuthField
+				label="Password"
+				type="password"
+				autocomplete="current-password"
+				bind:value={password}
+			/>
+			{#if message}<p class="auth-problem" role="alert">{message}</p>{/if}
+			<div class="auth-actions">
+				<button type="submit" use:press class="ob-btn primary focus-none" disabled={busy}>
+					Sign in
+				</button>
+				<button
+					type="button"
+					use:press
+					class="ob-btn focus-none"
+					disabled={busy}
+					onclick={signInWithPasskey}
+				>
+					<svg viewBox="0 0 24 24" aria-hidden="true">
+						<path fill="currentColor" d={AUTH_ICONS.key} />
+					</svg>
+					Passkey
+				</button>
+			</div>
+		</form>
+		<div class="links">
+			<a class="auth-link focus-none" href={resolve('/reset-password')}>Forgot password?</a>
+			<button
+				type="button"
+				class="auth-link focus-none"
+				onclick={() => ((mode = 'enroll'), (message = ''))}
+			>
+				Move an older account
+			</button>
 		</div>
-	</div>
-</div>
+	{/if}
+</AuthShell>
+
+<style>
+	.links {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 0.25rem;
+	}
+</style>
