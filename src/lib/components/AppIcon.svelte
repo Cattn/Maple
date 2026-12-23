@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { AppIdentity } from '$shared/types/app';
+	import { SERVER } from '$lib/api/server';
 	import { PLAYER_ICONS } from '$lib/playerUi';
 
 	let { app }: { app: AppIdentity } = $props();
@@ -7,12 +8,13 @@
 	const BUILT_IN: Record<string, string> = { 'maple-radio': PLAYER_ICONS.game };
 
 	let brokenIcon = $state<string | null>(null);
+	const source = $derived(app.icon?.startsWith('/') ? `${SERVER}${app.icon}` : app.icon);
 	const glyph = $derived(BUILT_IN[app.clientId]);
 	const letter = $derived([...app.name.trim()][0]?.toUpperCase() ?? '?');
 </script>
 
-{#if app.icon && brokenIcon !== app.icon}
-	<img src={app.icon} alt="" onerror={() => (brokenIcon = app.icon)} />
+{#if source && brokenIcon !== source}
+	<img src={source} alt="" onerror={() => (brokenIcon = source)} />
 {:else if glyph}
 	<svg viewBox="0 0 24 24" aria-hidden="true">
 		<path fill="currentColor" fill-rule="evenodd" d={glyph} />

@@ -65,6 +65,13 @@ export function appDeviceId({ linkId }: AppUser, id: string) {
 	return bytes.toString('hex').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
 }
 
+export function disconnectApp(io: MapleServer, clientId: string) {
+	for (const client of io.sockets.sockets.values()) {
+		const { user } = client.data;
+		if (user.kind === 'app' && user.app.clientId === clientId) client.disconnect(true);
+	}
+}
+
 export function disconnectRemovedApps(io: MapleServer, db: Database) {
 	for (const client of io.sockets.sockets.values()) {
 		const { user } = client.data;

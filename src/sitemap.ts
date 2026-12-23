@@ -8,6 +8,8 @@ export const sitemap = (<const>{
    "/artists": true,
    "/artists/artist/[slug]": false,
    "/artists/artist": true,
+   "/developers": true,
+   "/developers/[app]": false,
    "/friends": false,
    "/link": false,
    "/login": false,

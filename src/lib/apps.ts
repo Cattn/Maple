@@ -37,6 +37,14 @@ export const SCOPES: Record<Scope, Permission> = {
 	'connect:remote': { title: 'See and control your Maple devices' }
 };
 
+export function people(count: number) {
+	return count === 1 ? '1 person' : `${count} people`;
+}
+
+export function linkedBy(count: number) {
+	return count ? `Linked by ${people(count)}` : 'Not linked by anyone yet';
+}
+
 export function toScopes(value: string | undefined) {
 	const requested = (value ?? '').split(' ');
 	return (Object.keys(SCOPES) as Scope[]).filter((scope) => requested.includes(scope));

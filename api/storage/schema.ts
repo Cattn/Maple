@@ -145,6 +145,10 @@ const upgrades = [
 		"referenceId" text,
 		"metadata" text
 	);
+	CREATE TABLE auth_app_icon (
+		"clientId" text not null primary key references auth_oauth_client ("clientId") on delete cascade,
+		"image" blob not null
+	);
 	CREATE TABLE auth_app_link (
 		"id" text not null primary key,
 		"clientId" text not null references auth_oauth_client ("clientId") on delete cascade,

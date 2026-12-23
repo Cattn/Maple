@@ -4,7 +4,7 @@ import { serverError } from '../middleware/serverError.js';
 import type { Services } from '../types/services.js';
 import { sendImage } from './image.js';
 
-export function createPublicGetRouter({ auth, db, profiles, playback }: Services) {
+export function createPublicGetRouter({ auth, db, profiles, playback, ownApps }: Services) {
 	const router = express.Router();
 
 	router.use(['/user/id', '/albumArt'], optionalViewer({ auth, db }));
@@ -27,6 +27,13 @@ export function createPublicGetRouter({ auth, db, profiles, playback }: Services
 		if (image === undefined) return res.status(404).json({ error: 'User not found' });
 		if (image === null) return res.status(404).json({ error: 'User has no pfp' });
 		return sendImage(res, id, image);
+	});
+
+	router.get('/app/:clientId/icon/:version', (req, res) => {
+		const image = ownApps.icon(req.params.clientId);
+		if (!image) return res.status(404).json({ error: 'App has no icon' });
+		res.set('Cache-Control', 'public, max-age=31536000, immutable');
+		return sendImage(res, req.params.clientId, image);
 	});
 
 	router.get('/albumArt/:id/:random', (req, res) => {

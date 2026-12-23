@@ -20,14 +20,17 @@ import { createGetRouter } from './get/get.js';
 import { createManageUserRouter } from './user/manageUser.js';
 import { createArtworkRouter } from './publicGet/artwork.js';
 import { createPublicGetRouter } from './publicGet/get.js';
+import { createAppsRouter } from './user/apps.js';
 import { createFriendsRouter } from './user/friends.js';
 import { FriendshipManager } from './user/friendships.js';
+import { OwnAppManager } from './user/ownApps.js';
 import { ProfileManager } from './user/profiles.js';
 import { PeerManager } from './iomanager/peers.js';
 import { ConnectManager } from './iomanager/connect.js';
 import { mountPeerServer } from './iomanager/peerServer.js';
 
 const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const BLOCK_CHECK_INTERVAL_MS = 60 * 1000;
 
 export function createMaple(
 	config: Config,
@@ -41,7 +44,14 @@ export function createMaple(
 	seedApps(db);
 	pruneTokens(db);
 	const pruning = setInterval(() => pruneTokens(db), PRUNE_INTERVAL_MS).unref();
-	server.on('close', () => clearInterval(pruning));
+	const blocking = setInterval(
+		() => disconnectRemovedApps(io, db),
+		BLOCK_CHECK_INTERVAL_MS
+	).unref();
+	server.on('close', () => {
+		clearInterval(pruning);
+		clearInterval(blocking);
+	});
 	const auth = createAuth({
 		config,
 		db,
@@ -55,7 +65,19 @@ export function createMaple(
 	const playback = new PlaybackManager(io, profiles, friendships, links);
 	const peers = new PeerManager(io, db, friendships, profiles);
 	const connect = new ConnectManager(io, db, peers);
-	const services = { db, io, auth, links, profiles, friendships, playback, peers, connect };
+	const ownApps = new OwnAppManager(db);
+	const services = {
+		db,
+		io,
+		auth,
+		links,
+		profiles,
+		friendships,
+		playback,
+		peers,
+		connect,
+		ownApps
+	};
 	app.set('trust proxy', config.trustedProxies);
 	app.use((req, res, next) => {
 		res.set('Cache-Control', 'private, no-store');
@@ -71,7 +93,7 @@ export function createMaple(
 	}
 	app.use(cors(corsOptions));
 	app.all('/api/auth/*', toNodeHandler(auth));
-	app.use(['/get', '/user/manage', '/user/friends'], (req, res, next) => {
+	app.use(['/get', '/user/manage', '/user/friends', '/user/apps'], (req, res, next) => {
 		const origin = req.get('origin');
 		if (
 			!['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
@@ -92,6 +114,7 @@ export function createMaple(
 	app.use('/public/get', createPublicGetRouter(services));
 	app.use('/public/artwork', createArtworkRouter(services));
 	app.use('/user/friends', createFriendsRouter(services));
+	app.use('/user/apps', createAppsRouter(services));
 	mountPeerServer(app, server, config.corsOrigins);
 
 	setupSocket(services, config.corsOrigins);

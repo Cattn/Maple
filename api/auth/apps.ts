@@ -6,13 +6,10 @@ import {
 	createAuthMiddleware,
 	sessionMiddleware
 } from 'better-auth/api';
-import {
-	DEVICE_CODE_GRANT_TYPE,
-	oauthDeviceAuthorization,
-	oauthProvider
-} from '@better-auth/oauth-provider';
+import { oauthDeviceAuthorization, oauthProvider } from '@better-auth/oauth-provider';
 import type { Database } from '../storage/sqlite.js';
 import { field } from '../types/record.js';
+import { clientColumns } from './clients.js';
 import { appDetails, hashToken, linkedApps, removeLink } from './links.js';
 import { appScopes, refreshScope, type Scope } from './scopes.js';
 
@@ -25,22 +22,14 @@ const builtInApps: { clientId: string; name: string; scopes: Scope[] }[] = [
 
 export function seedApps(db: Database) {
 	const now = new Date().toISOString();
-	for (const { clientId, name, scopes } of builtInApps) {
+	for (const app of builtInApps) {
 		db.run(
 			'INSERT INTO auth_oauth_client (id, "clientId", name, scopes, "grantTypes", "redirectUris", ' +
 				'"tokenEndpointAuthMethod", "applicationType", metadata, "createdAt", "updatedAt") ' +
-				"VALUES (?, ?, ?, ?, ?, '[]', 'none', 'native', '{\"verified\":true}', ?, ?) " +
+				'VALUES (?, ?, ?, ?, ?, ?, ?, ?, \'{"verified":true}\', ?, ?) ' +
 				'ON CONFLICT ("clientId") DO UPDATE SET name = excluded.name, scopes = excluded.scopes, ' +
 				'"grantTypes" = excluded."grantTypes"',
-			[
-				clientId,
-				clientId,
-				name,
-				JSON.stringify([refreshScope, ...scopes]),
-				JSON.stringify([DEVICE_CODE_GRANT_TYPE, 'refresh_token']),
-				now,
-				now
-			]
+			[...clientColumns(app), now, now]
 		);
 	}
 }
