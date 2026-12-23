@@ -76,11 +76,11 @@ function parseArtwork(value: unknown): TransferredArtwork | undefined {
 	return { bytes: buffer, type };
 }
 
-export function createPeer(serverUrl: string) {
+export function createPeer(serverUrl: string, id: string) {
     const url = new URL(serverUrl);
     const secure = url.protocol === 'https:';
 
-    const peer = new Peer({
+    const peer = new Peer(id, {
         host: url.hostname,
         port: url.port ? Number(url.port) : secure ? 443 : 80,
         path: url.pathname,

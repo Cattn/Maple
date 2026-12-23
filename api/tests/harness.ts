@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { io as connect, type Socket } from 'socket.io-client';
+import { WebSocket } from 'ws';
 import { createMaple } from '../app.js';
 import type { Email } from '../auth/email.js';
 import { loadConfig, type Config } from '../config.js';
@@ -95,6 +97,16 @@ export async function json(response: Response) {
 
 export function next(socket: Socket, event: string) {
 	return new Promise<unknown>((resolve) => socket.once(event, resolve));
+}
+
+export async function openPeer(base: string, id: string, headers: Record<string, string> = {}) {
+	const url = `${base.replace(/^http/, 'ws')}/peerjs/peerjs?key=peerjs&id=${id}&token=${randomUUID()}`;
+	const peer = new WebSocket(url, { headers });
+	const type = await new Promise<string>((resolve) => {
+		peer.once('message', (data) => resolve((JSON.parse(String(data)) as { type: string }).type));
+		peer.once('error', (error) => resolve(error.message));
+	});
+	return { peer, type };
 }
 
 export async function startMaple(

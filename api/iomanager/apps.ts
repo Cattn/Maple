@@ -15,7 +15,6 @@ const appEvents = new Map<string, Scope[]>([
 	['peer:offer', ['transfer:send']],
 	['peer:request', ['transfer:receive']],
 	['peer:respond', ['transfer:receive']],
-	['peer:ready', ['transfer:receive']],
 	['peer:finish', ['transfer:receive', 'transfer:send']],
 	['peer:cancel', ['transfer:receive', 'transfer:send']],
 	['connect:state', ['connect:device']],
