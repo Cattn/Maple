@@ -14,10 +14,15 @@
 	import Filters from '$lib/components/Filters.svelte';
 	import { visibleFlip } from '$lib/animate';
 	import { cubicOut } from 'svelte/easing';
+	import { MediaQuery } from 'svelte/reactivity';
+	import PlaylistView from '$lib/components/PlaylistView.svelte';
 
 	let { data }: { data: { playlistId: string } } = $props();
 
+	const desktopLayout = new MediaQuery('min-width: 768px', true);
+
 	let playlist = $state<Playlist | null>(null);
+	let loaded = $state(false);
 	let editModeOn = $state(false);
 	let changedName = $state('');
 	let changedDescription = $state('');
@@ -43,6 +48,7 @@
 			changedDescription = playlist.description;
 			title.set(playlist.name);
 		}
+		loaded = true;
 	}
 
 	function handlePhotoChange(event: Event) {
@@ -126,18 +132,22 @@
 		await loadPlaylist();
 	}
 
-	async function saveDetails() {
+	async function applyDetails(name: string, description: string, image: Blob | null) {
 		if (!playlist) return;
 		const updated: Playlist = {
 			...playlist,
-			name: changedName.trim() || playlist.name,
-			description: changedDescription.trim(),
-			image: imageFile ?? playlist.image,
+			name: name.trim() || playlist.name,
+			description: description.trim(),
+			image: image ?? playlist.image,
 			tracks: playlist.tracks ?? []
 		};
 		await OPFS.playlist().edit(updated);
 		await refreshLibrary();
 		await loadPlaylist();
+	}
+
+	async function saveDetails() {
+		await applyDetails(changedName, changedDescription, imageFile);
 		editModeOn = false;
 		imageFile = null;
 		filterTracks();
@@ -155,15 +165,19 @@
 		goto('/playlists');
 	}
 
-	async function addSelectedTracks() {
+	async function addTracks(ids: string[]) {
 		if (!playlist) return;
-		const next = Array.from(new Set([...(playlist.tracks ?? []), ...selectedToAdd]));
+		const next = Array.from(new Set([...(playlist.tracks ?? []), ...ids]));
 		const updated: Playlist = { ...playlist, tracks: next };
 		await OPFS.playlist().edit(updated);
 		await refreshLibrary();
-		selectedToAdd = [];
 		await loadPlaylist();
 		filterTracks();
+	}
+
+	async function addSelectedTracks() {
+		await addTracks(selectedToAdd);
+		selectedToAdd = [];
 	}
 
 	async function removeTrackAt(index: number) {
@@ -207,6 +221,20 @@
 	});
 </script>
 
+{#if desktopLayout.current}
+	{#key data.playlistId}
+		<PlaylistView
+			{playlist}
+			{loaded}
+			items={playlistTracksWithIndex}
+			onSave={applyDetails}
+			onDelete={deletePlaylist}
+			onAdd={addTracks}
+			onRemove={removeTrackAt}
+			onMove={moveTrack}
+		/>
+	{/key}
+{:else}
 <div class="flex flex-col gap-8 pt-4 pr-3 pl-3 md:flex-row md:pt-14 md:pr-20 md:pl-14 lg:pl-28">
 	<div class="w-full md:w-1/3 md:shrink-0">
 		{#if playlist}
@@ -402,3 +430,4 @@
 		</div>
 	</div>
 </div>
+{/if}

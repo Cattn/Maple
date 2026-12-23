@@ -2,7 +2,7 @@
 	import { activeSong, audioPlayer, queueState } from '$lib/store';
 	import { moveQueueItem, removeQueueItem } from '$lib/queue';
 	import { playQueueIndex } from '$lib/player';
-	import { describeQueueSource, formatTime, press } from '$lib/playerUi';
+	import { describeQueueSource, formatTime, formatTotal, press } from '$lib/playerUi';
 	import { visibleFlip } from '$lib/animate';
 	import { cubicOut } from 'svelte/easing';
 	import Artwork from './Artwork.svelte';
@@ -79,14 +79,6 @@
 	let pointerY = 0;
 	let autoScrollFrame = 0;
 	const menuTrack = $derived(menu ? items.find((song) => song.id === menu!.id) : undefined);
-
-	function formatTotal(seconds: number) {
-		const minutes = Math.max(1, Math.round(seconds / 60));
-		if (minutes < 60) return `${minutes} min`;
-		const hours = Math.floor(minutes / 60);
-		const rest = minutes % 60;
-		return rest ? `${hours} hr ${rest} min` : `${hours} hr`;
-	}
 
 	function openMenu(event: MouseEvent, id: string, toggle = false) {
 		event.preventDefault();

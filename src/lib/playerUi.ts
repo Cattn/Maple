@@ -49,6 +49,14 @@ export function formatTime(seconds: number) {
 	return `${mins}:${secs}`;
 }
 
+export function formatTotal(seconds: number) {
+	const minutes = Math.max(1, Math.round(seconds / 60));
+	if (minutes < 60) return `${minutes} min`;
+	const hours = Math.floor(minutes / 60);
+	const rest = minutes % 60;
+	return rest ? `${hours} hr ${rest} min` : `${hours} hr`;
+}
+
 const MIN_PRESS = 320;
 
 export function press(node: HTMLElement) {
