@@ -30,7 +30,7 @@
 	const submenuLeft = $derived(spaceRight < 220 && pos.x > spaceRight);
 	let content: HTMLDivElement | undefined = $state(undefined);
 	let card: HTMLDivElement | undefined = $state(undefined);
-	let hideSubmenuTimeout: number | null = null;
+	let hideSubmenuTimeout: ReturnType<typeof setTimeout> | null = null;
 
 	let {
 		track,
