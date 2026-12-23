@@ -1,9 +1,15 @@
 import { derived } from 'svelte/store';
 import type { Song } from './types';
 import { activeSong, audioPlayer, curTime, currentDuration, loopMode, shuffleEnabled } from './store';
-import { remote, remotePosition } from './connect';
+import type { ConnectCommand } from '$shared/types/connect';
+import { remote, remotePosition, supports } from './connect';
 
 export const isRemote = derived(remote, (value) => !!value);
+
+export const canControl = derived(
+	remote,
+	(value) => (command: ConnectCommand['type']) => !value || supports(value.device, command)
+);
 
 export const remoteDeviceName = derived(remote, (value) => value?.device.name ?? '');
 

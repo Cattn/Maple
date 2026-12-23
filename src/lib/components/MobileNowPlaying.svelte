@@ -8,6 +8,7 @@
 	import { hasLyrics } from '$lib/lyrics';
 	import { queueState } from '$lib/store';
 	import {
+		canControl,
 		isRemote,
 		remoteDeviceName,
 		viewDuration as currentDuration,
@@ -307,7 +308,7 @@
 		</div>
 
 		<div class="sheet-seek">
-			<WaveSeek --seek-pad="0.625rem" value={progress} max={duration} playing={!paused} onseek={seekTo} />
+			<WaveSeek --seek-pad="0.625rem" value={progress} max={duration} playing={!paused} onseek={$canControl('seek') ? seekTo : undefined} />
 			<div class="times">
 				<span>{formatTime(progress)}</span>
 				<span>{formatTime(duration)}</span>
@@ -315,16 +316,18 @@
 		</div>
 
 		<div class="controls">
-			<button
-				type="button"
-				use:press
-				class={['toggle focus-none', $shuffleEnabled && 'on']}
-				aria-label="Shuffle"
-				aria-pressed={$shuffleEnabled}
-				onclick={toggleShuffle}
-			>
-				{@render icon(ICONS.shuffle)}
-			</button>
+			{#if $canControl('shuffle')}
+				<button
+					type="button"
+					use:press
+					class={['toggle focus-none', $shuffleEnabled && 'on']}
+					aria-label="Shuffle"
+					aria-pressed={$shuffleEnabled}
+					onclick={toggleShuffle}
+				>
+					{@render icon(ICONS.shuffle)}
+				</button>
+			{/if}
 			<div class="group">
 				<button
 					type="button"
@@ -350,20 +353,22 @@
 					{@render icon(ICONS.next)}
 				</button>
 			</div>
-			<button
-				type="button"
-				use:press
-				class={['toggle focus-none', $loopMode !== 'off' && 'on']}
-				aria-label={$loopMode === 'one' ? 'Repeat one' : 'Repeat'}
-				aria-pressed={$loopMode !== 'off'}
-				onclick={toggleLoop}
-			>
-				{#key $loopMode === 'one'}
-					<span class={$loopMode === 'one' ? 'loop-spin' : 'play-icon'}>
-						{@render icon($loopMode === 'one' ? ICONS.repeatOne : ICONS.repeat)}
-					</span>
-				{/key}
-			</button>
+			{#if $canControl('loop')}
+				<button
+					type="button"
+					use:press
+					class={['toggle focus-none', $loopMode !== 'off' && 'on']}
+					aria-label={$loopMode === 'one' ? 'Repeat one' : 'Repeat'}
+					aria-pressed={$loopMode !== 'off'}
+					onclick={toggleLoop}
+				>
+					{#key $loopMode === 'one'}
+						<span class={$loopMode === 'one' ? 'loop-spin' : 'play-icon'}>
+							{@render icon($loopMode === 'one' ? ICONS.repeatOne : ICONS.repeat)}
+						</span>
+					{/key}
+				</button>
+			{/if}
 		</div>
 
 		<div class="extras">

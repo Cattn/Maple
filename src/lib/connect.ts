@@ -173,6 +173,11 @@ function optimistic(deviceId: string, command: ConnectCommand) {
 	}
 }
 
+export function supports(device: OwnDevice, command: ConnectCommand['type']) {
+	const { commands } = device.capabilities;
+	return !commands || commands.includes(command);
+}
+
 export async function commandDevice(deviceId: string, command: ConnectCommand): Promise<ConnectReply | null> {
 	if (!socket?.connected) {
 		toast.error("You're offline", { description: 'Reconnect to control your other devices.' });
@@ -199,6 +204,8 @@ const pending = new Map<string, { command: ConnectCommand; timer: ReturnType<typ
 
 export function sendCommand(command: ConnectCommand, deviceId = get(connectTarget)) {
 	if (!deviceId) return Promise.resolve(false);
+	const device = get(accountDevices).find(({ id }) => id === deviceId);
+	if (device && !supports(device, command.type)) return Promise.resolve(false);
 	optimistic(deviceId, command);
 	if (command.type !== 'volume' && command.type !== 'seek') return deliver(deviceId, command);
 	const key = `${deviceId}:${command.type}`;

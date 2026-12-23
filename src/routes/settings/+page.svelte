@@ -36,6 +36,7 @@
 	import { clearTransferHistory } from '$lib/transferHistory';
 	import { prepareProfilePhoto } from '$lib/profilePhoto';
 	import AccountSecurity from '$lib/components/AccountSecurity.svelte';
+	import LinkedApps from '$lib/components/LinkedApps.svelte';
 	import ThemeColorPicker from '$lib/components/ThemeColorPicker.svelte';
 	import SelectMenu from '$lib/components/SelectMenu.svelte';
 	import { OPFS } from '$lib/opfs';
@@ -52,6 +53,7 @@
 	);
 	let hasManuallyNavigated = linkedSection !== undefined;
 	let mobileTabsEl: HTMLElement | undefined = $state();
+	let hasRevealedTab = false;
 	let tabsCanScrollLeft = $state(false);
 	let tabsCanScrollRight = $state(false);
 
@@ -343,7 +345,13 @@
 		const el = mobileTabsEl;
 		navItems.length;
 		if (!el) return;
-		const frame = requestAnimationFrame(updateTabsScrollState);
+		const frame = requestAnimationFrame(() => {
+			if (!hasRevealedTab) {
+				hasRevealedTab = true;
+				el.querySelector('[aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+			}
+			updateTabsScrollState();
+		});
 		const observer = new ResizeObserver(updateTabsScrollState);
 		observer.observe(el);
 		return () => {
@@ -1504,7 +1512,7 @@
 						</h2>
 						<p class="text-on-surface-variant text-sm">
 							{$isLoggedIn
-								? 'Control social visibility, live sync, and Discord sharing.'
+								? 'Control social visibility, linked apps, and Discord sharing.'
 								: 'Connect Maple playback with external webhooks.'}
 						</p>
 					</div>
@@ -1546,6 +1554,8 @@
 								</div>
 							</div>
 						</div>
+
+						<LinkedApps />
 					{/if}
 
 					<!-- Discord Group -->
@@ -1940,6 +1950,28 @@
 						</div>
 
 						<div class="divide-outline-variant/40 divide-y">
+							{#if $isLoggedIn}
+								<a
+									href={resolve('/developers')}
+									class="hover:bg-on-surface/8 focus-visible:outline-primary flex items-center justify-between gap-4 px-5 py-4 no-underline transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2"
+								>
+									<span class="min-w-0">
+										<span class="text-on-surface block text-sm font-semibold">Your apps</span>
+										<span class="text-on-surface-variant mt-0.5 block text-xs leading-relaxed">
+											Make apps that work with Maple.
+										</span>
+									</span>
+									<svg
+										aria-hidden="true"
+										class="text-on-surface-variant shrink-0"
+										width="20"
+										height="20"
+										viewBox="0 0 24 24"
+									>
+										<path fill="currentColor" d="M9.4 18L8 16.6l4.6-4.6L8 7.4L9.4 6l6 6z" />
+									</svg>
+								</a>
+							{/if}
 							<div class="flex items-center justify-between gap-4 px-5 py-4">
 								<div class="min-w-0 flex-1">
 									<label

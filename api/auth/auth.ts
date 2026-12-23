@@ -15,6 +15,7 @@ import {
 	usernameLength,
 	usernameSchema
 } from '../validation/account.js';
+import { createAppPlugins } from './apps.js';
 import { resetPasswordEmail, verificationEmail, type SendEmail } from './email.js';
 import { findLegacyAccount, legacyEnrollment } from './legacy.js';
 import { password } from './password.js';
@@ -30,9 +31,17 @@ export interface AuthOptions {
 	db: Database;
 	sendEmail: SendEmail;
 	onSessionRevoked: (sessionId: string) => void;
+	onLinksChanged: () => void;
 }
 
-export function createAuth({ config, db, sendEmail, onSessionRevoked }: AuthOptions) {
+export function createAuth({
+	config,
+	db,
+	sendEmail,
+	onSessionRevoked,
+	onLinksChanged
+}: AuthOptions) {
+	const apps = createAppPlugins({ db, frontendURL: config.frontendURL, onLinksChanged });
 	const legacyUsernameLength = Number(
 		db.all('SELECT MAX(length(username)) AS length FROM users')[0]?.length ?? usernameLength.max
 	);
@@ -153,8 +162,11 @@ export function createAuth({ config, db, sendEmail, onSessionRevoked }: AuthOpti
 				}
 			})
 		},
-		disabledPaths: ['/update-user', '/is-username-available'],
-		rateLimit: { enabled: config.rateLimit },
+		disabledPaths: ['/update-user', '/is-username-available', ...apps.closedPaths],
+		rateLimit: {
+			enabled: config.rateLimit,
+			customRules: { '/device/code': { window: 60, max: 10 } }
+		},
 		advanced: {
 			ipAddress: { ipAddressHeaders: [clientIPHeader] },
 			cookiePrefix: 'maple',
@@ -181,7 +193,8 @@ export function createAuth({ config, db, sendEmail, onSessionRevoked }: AuthOpti
 				origin: config.passkey.origins,
 				schema: { passkey: { modelName: 'auth_passkey' } }
 			}),
-			legacyEnrollment(db)
+			legacyEnrollment(db),
+			...apps.plugins
 		]
 	});
 }

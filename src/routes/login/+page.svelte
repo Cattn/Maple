@@ -2,6 +2,7 @@
 	import { Button, TextFieldOutlined } from 'm3-svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { isLoggedIn } from '$lib/store';
 	import { onMount } from 'svelte';
 	import { title } from '$lib/store';
@@ -10,6 +11,7 @@
 		enrollLegacyAccount,
 		errorMessage,
 		loadSession,
+		nextPath,
 		verifiedURL,
 		type AuthError
 	} from '$lib/api/auth';
@@ -33,7 +35,8 @@
 	);
 
 	function signIn() {
-		const callbackURL = verifiedURL();
+		const next = nextPath(page.url);
+		const callbackURL = next === '/' ? verifiedURL() : `${window.location.origin}${next}`;
 		return usesEmail
 			? authClient.signIn.email({ email: username.trim(), password, callbackURL })
 			: authClient.signIn.username({ username, password, callbackURL });
@@ -115,7 +118,8 @@
 
 	$effect(() => {
 		if ($isLoggedIn) {
-			void goto(resolve('/'), { replaceState: true });
+			const next = nextPath(page.url);
+			void goto(resolve(...([next] as Parameters<typeof resolve>)), { replaceState: true });
 		}
 	});
 

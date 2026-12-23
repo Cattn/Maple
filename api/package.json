@@ -16,7 +16,8 @@
 		"db:migrate:mysql": "node dist/scripts/migrate-mysql.js",
 		"db:preflight": "node dist/scripts/preflight-sqlite.js",
 		"db:upgrade": "node dist/scripts/upgrade-sqlite.js",
-		"db:clean-pfps": "node dist/scripts/clean-pfps.js"
+		"db:clean-pfps": "node dist/scripts/clean-pfps.js",
+		"apps": "node dist/scripts/apps.js"
 	},
 	"repository": {
 		"type": "git",
@@ -32,7 +33,9 @@
 	},
 	"homepage": "https://github.com/Cattn/Maple#readme",
 	"dependencies": {
+		"@better-auth/core": "1.7.13",
 		"@better-auth/kysely-adapter": "1.7.13",
+		"@better-auth/oauth-provider": "1.7.13",
 		"@better-auth/passkey": "1.7.13",
 		"bcrypt": "^6.0.0",
 		"better-auth": "1.7.13",

@@ -488,3 +488,31 @@ test('upgrades version 3 files with public listening and no artwork version', as
 		db.close();
 	}
 });
+
+test('upgrades version 4 files with empty linked app tables', async () => {
+	const v4 = file('fourth.sqlite');
+	await createFile(
+		v4,
+		(database) => {
+			database.exec(`
+			INSERT INTO users (id, username, password, creation_date)
+				VALUES ('a1', 'alice', '$2b$10$hash', '2020-01-01 00:00:00');
+		`);
+		},
+		undefined,
+		4,
+		4
+	);
+	assert.throws(() => openDatabase(v4), /version 4 is outdated/);
+	const output = file('fourth-v5.sqlite');
+	await upgradeFile(v4, output);
+	assert.deepEqual(dump(output), dump(v4));
+	assert.equal(inspectFile(output).version, currentVersion);
+	const db = openDatabase(output);
+	try {
+		assert.deepEqual(db.all('SELECT * FROM auth_app_link'), []);
+		assert.deepEqual(db.all('SELECT * FROM auth_oauth_client'), []);
+	} finally {
+		db.close();
+	}
+});

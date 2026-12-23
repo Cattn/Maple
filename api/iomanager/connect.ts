@@ -4,7 +4,8 @@ import type { OwnDevice } from '../types/peer.js';
 import type { MapleServer, MapleSocket } from '../types/socket.js';
 import type { PeerManager } from './peers.js';
 import { activeSession } from '../auth/session.js';
-import { accountRoom } from './io.js';
+import { transferCommands } from './apps.js';
+import { audience } from './io.js';
 import {
 	connectCommandRequestSchema,
 	connectQueryRequestSchema,
@@ -42,7 +43,7 @@ export class ConnectManager {
 		const account = this.states.get(accountId);
 		if (!account?.delete(deviceId)) return;
 		if (!account.size) this.states.delete(accountId);
-		this.io.to(accountRoom(accountId)).emit('connect:state', { deviceId, state: null, age: 0 });
+		this.io.to(audience(accountId, 'connect:remote')).emit('connect:state', { deviceId, state: null, age: 0 });
 	}
 
 	private resolve(client: MapleSocket, targetDeviceId: string): Target {
@@ -79,7 +80,7 @@ export class ConnectManager {
 			if (!account) this.states.set(accountId, (account = new Map()));
 			account.set(device.id, { state: parsed.data, receivedAt: Date.now() });
 			const update: ConnectDeviceState = { deviceId: device.id, state: parsed.data, age: 0 };
-			client.to(accountRoom(accountId)).emit('connect:state', update);
+			client.to(audience(accountId, 'connect:remote')).emit('connect:state', update);
 		});
 
 		client.on('connect:sync', (reply) => {
@@ -103,8 +104,15 @@ export class ConnectManager {
 			if (!this.sessionValid(client)) return reply({ ok: false, error: 'Your session has expired.' });
 			const parsed = connectCommandRequestSchema.safeParse(request);
 			if (!parsed.success) return reply({ ok: false, error: 'Invalid command.' });
+			if (client.data.user.kind === 'app' && transferCommands.includes(parsed.data.command.type)) {
+				return reply({ ok: false, error: 'Apps cannot start transfers.' });
+			}
 			const route = this.resolve(client, parsed.data.targetDeviceId);
 			if (!route.ok) return reply(route);
+			const { commands } = route.target.capabilities;
+			if (commands && !commands.includes(parsed.data.command.type)) {
+				return reply({ ok: false, error: `${route.target.name} can't do that.` });
+			}
 			try {
 				const answer: ConnectReply = await route.socket
 					.timeout(COMMAND_TIMEOUT_MS)
@@ -130,6 +138,9 @@ export class ConnectManager {
 			if (!parsed.success) return reply({ ok: false, error: 'Invalid request.' });
 			const route = this.resolve(client, parsed.data.targetDeviceId);
 			if (!route.ok) return reply(route);
+			if (route.target.capabilities.library === false) {
+				return reply({ ok: false, error: `${route.target.name} has no library to show.` });
+			}
 			let answer: ConnectQueryReply;
 			try {
 				answer = await route.socket.timeout(QUERY_TIMEOUT_MS).emitWithAck('connect:query', {

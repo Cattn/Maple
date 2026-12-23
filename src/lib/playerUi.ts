@@ -47,7 +47,7 @@ export const PLAYER_ICONS = {
 };
 
 export function deviceIcon(type: string | undefined) {
-	return type === 'mobile' ? PLAYER_ICONS.phone : type === 'game' ? PLAYER_ICONS.game : PLAYER_ICONS.laptop;
+	return type === 'mobile' ? PLAYER_ICONS.phone : PLAYER_ICONS.laptop;
 }
 
 export function formatTime(seconds: number) {
