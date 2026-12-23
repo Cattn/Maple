@@ -10,27 +10,19 @@ import { oauthDeviceAuthorization, oauthProvider } from '@better-auth/oauth-prov
 import type { Database } from '../storage/sqlite.js';
 import { field } from '../types/record.js';
 import { clientColumns } from './clients.js';
-import { appDetails, hashToken, linkedApps, removeLink, removeReplayedLink } from './links.js';
+import { appDetails, hashToken, linkedApps, removeLink } from './links.js';
 import { appScopes, refreshScope, type Scope } from './scopes.js';
 
 const DAY_SECONDS = 24 * 60 * 60;
 const openPaths = ['/oauth2/token', '/oauth2/revoke'];
 
-interface BuiltInApp {
-	clientId: string;
-	name: string;
-	scopes: Scope[];
-	separateLinks?: boolean;
-}
-
-const builtInApps: BuiltInApp[] = [
-	{ clientId: 'maple-radio', name: 'Maple Radio', scopes: ['listening:write', 'connect:device'] },
-	{ clientId: 'maple-rpc', name: 'MapleRPC', scopes: ['listening:read'], separateLinks: true }
+const builtInApps: { clientId: string; name: string; scopes: Scope[] }[] = [
+	{ clientId: 'maple-radio', name: 'Maple Radio', scopes: ['listening:write', 'connect:device'] }
 ];
-const separateApps = builtInApps.filter((app) => app.separateLinks).map((app) => app.clientId);
 
 export function seedApps(db: Database) {
 	const now = new Date().toISOString();
+	db.run('DELETE FROM auth_oauth_client WHERE "clientId" = \'maple-rpc\'');
 	for (const app of builtInApps) {
 		db.run(
 			'INSERT INTO auth_oauth_client (id, "clientId", name, scopes, "grantTypes", "redirectUris", ' +
@@ -145,20 +137,6 @@ function linkedAppsPlugin(db: Database, onLinksChanged: () => void) {
 			)
 		},
 		hooks: {
-			before: [
-				{
-					matcher: (ctx) =>
-						separateApps.includes(String(field(ctx.body, 'client_id'))) &&
-						(ctx.path === '/oauth2/revoke' ||
-							(ctx.path === '/oauth2/token' && field(ctx.body, 'grant_type') === 'refresh_token')),
-					handler: createAuthMiddleware(async (ctx) => {
-						const revoking = ctx.path === '/oauth2/revoke';
-						const token = field(ctx.body, revoking ? 'token' : 'refresh_token');
-						if (typeof token !== 'string') return;
-						removeReplayedLink(db, String(field(ctx.body, 'client_id')), token, revoking);
-					})
-				}
-			],
 			after: [
 				{
 					matcher: (ctx) =>

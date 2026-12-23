@@ -7,31 +7,35 @@ import type {
 	Listening,
 	PlaybackStart,
 	PlaybackStop,
-	PlaybackUpdate,
-	RpcUpdate
+	PlaybackUpdate
 } from '../types/playback.js';
 import type { ListeningProfile, ListeningRecord } from '../types/profile.js';
 import type { MapleServer, MapleSocket } from '../types/socket.js';
+import type { Activity, DiscordManager } from '../user/discord.js';
 import type { FriendshipManager } from '../user/friendships.js';
 import type { ProfileManager } from '../user/profiles.js';
 import { accountRoom, audience } from './io.js';
 
 const LEASE_MS = 90000;
-const RPC_HEARTBEAT_MS = 30000;
 const SEEK_SECONDS = 2;
+const DISCORD_TEXT_LENGTH = 128;
+const DEFAULT_COVER = 'https://play.maple.music/web-app-manifest-512x512.png';
 
 interface Playback extends CurrentPlayback {
 	owner: MapleSocket;
 	playbackId: string;
 	discord: boolean;
-	publishedArtworkURL: string | null;
-	lastRpcAt: number;
 	receivedAt: number;
 	lease: NodeJS.Timeout;
 }
 
 function clamp(position: number, duration: number | null) {
 	return duration === null ? position : Math.min(position, duration);
+}
+
+function discordText(text: string) {
+	const shown = [...text].slice(0, DISCORD_TEXT_LENGTH).join('');
+	return shown ? shown.padEnd(2, '\u200b') : undefined;
 }
 
 function positionNow(playback: Playback) {
@@ -46,22 +50,20 @@ export class PlaybackManager {
 		private readonly io: MapleServer,
 		private readonly profiles: ProfileManager,
 		private readonly friendships: FriendshipManager,
-		private readonly links: ArtworkLinks
+		private readonly links: ArtworkLinks,
+		private readonly discord: DiscordManager
 	) {}
 
 	start(client: MapleSocket, start: PlaybackStart) {
 		const id = client.data.user.id;
-		const { playbackId, discord, playing, position, playbackRate, ...track } = start;
+		const { playbackId, discord = true, playing, position, playbackRate, ...track } = start;
 		if (!this.profiles.recordPlay(id, track)) return false;
-		const previous = this.playbacks.get(id);
-		clearTimeout(previous?.lease);
+		clearTimeout(this.playbacks.get(id)?.lease);
 		this.playbacks.set(id, {
 			...track,
 			owner: client,
 			playbackId,
 			discord,
-			publishedArtworkURL: null,
-			lastRpcAt: 0,
 			playing,
 			position: clamp(position, track.duration),
 			playbackRate,
@@ -69,7 +71,7 @@ export class PlaybackManager {
 			receivedAt: Date.now(),
 			lease: this.lease(id)
 		});
-		this.publish(id, previous?.discord ?? false, true);
+		this.publish(id, true);
 		return true;
 	}
 
@@ -82,36 +84,20 @@ export class PlaybackManager {
 		const changed =
 			update.playing !== playback.playing ||
 			update.playbackRate !== playback.playbackRate ||
-			update.discord !== playback.discord ||
 			duration !== playback.duration ||
 			Math.abs(position - positionNow(playback)) > SEEK_SECONDS;
-		const discord = playback.discord;
-		if (discord && !update.discord && playback.artwork) {
-			const artwork = randomUUID();
-			if (this.profiles.rekeyArtwork(id, artwork)) playback.artwork = artwork;
-		}
 		clearTimeout(playback.lease);
 		Object.assign(playback, {
 			playing: update.playing,
 			position,
 			playbackRate: update.playbackRate,
 			duration,
-			discord: update.discord,
+			discord: update.discord ?? playback.discord,
 			receivedAt: Date.now(),
 			lease: this.lease(id)
 		});
-		const refreshArtwork =
-			playback.playing &&
-			playback.discord &&
-			playback.artwork &&
-			this.links.url(id, playback.artwork) !== playback.publishedArtworkURL;
-		if (changed || refreshArtwork) this.publish(id, discord);
-		else if (
-			playback.playing &&
-			playback.discord &&
-			Date.now() - playback.lastRpcAt >= RPC_HEARTBEAT_MS
-		)
-			this.publishRpc(id);
+		if (changed) this.publish(id);
+		else this.discord.show(id, this.activity(id));
 		return true;
 	}
 
@@ -126,7 +112,7 @@ export class PlaybackManager {
 		if (!playback) return;
 		clearTimeout(playback.lease);
 		this.playbacks.delete(id);
-		this.publish(id, playback.discord, true);
+		this.publish(id, true);
 	}
 
 	connect(client: MapleSocket) {
@@ -138,7 +124,6 @@ export class PlaybackManager {
 		}
 		if (!allows(user, 'listening:read')) return;
 		if (profile) client.emit('listening', { id, listening: this.listening(profile) });
-		client.emit('rpcUpdate', this.rpc(id));
 	}
 
 	disconnect(client: MapleSocket) {
@@ -155,14 +140,13 @@ export class PlaybackManager {
 		const artwork = randomUUID();
 		if (!this.profiles.setAlbumArt(id, artwork, image)) return false;
 		playback.artwork = artwork;
-		// Notify RPC listeners only after the cover has been committed to storage.
-		this.publish(id, false);
+		this.publish(id);
 		return true;
 	}
 
 	canShareArtwork(id: string, artwork: string) {
 		const playback = this.playbacks.get(id);
-		return playback?.discord === true && playback.artwork === artwork;
+		return !!playback?.discord && playback.artwork === artwork && this.discord.name(id) !== null;
 	}
 
 	visibilityChanged(id: string) {
@@ -209,28 +193,26 @@ export class PlaybackManager {
 		};
 	}
 
-	private rpc(id: string): RpcUpdate {
+	private activity(id: string): Activity | null {
 		const playback = this.playbacks.get(id);
-		if (!playback?.discord || !playback.playing) return { playing: false };
+		if (!playback?.discord || !playback.playing) return null;
+		const { title, artist, artwork, position, duration, playbackRate, receivedAt } = playback;
+		const start = Math.round(receivedAt - (position / playbackRate) * 1000);
+		const cover = artwork && this.links.url(id, artwork);
 		return {
-			playing: true,
-			id,
-			title: playback.title,
-			artist: playback.artist,
-			album: playback.album,
-			state: playback.artist ? `by ${playback.artist}` : null,
-			largeImageKey: playback.artwork ? this.links.url(id, playback.artwork) : 'maple',
-			largeImageText: playback.album || null,
-			smallImageKey: 'play',
-			smallText: 'Listening to Maple',
-			position: positionNow(playback),
-			duration: playback.duration,
-			playbackRate: playback.playbackRate,
-			buttons: [{ label: 'Listen on Maple', url: 'https://play.maple.music' }]
+			details: discordText(title) ?? '',
+			state: discordText(artist),
+			assets: {
+				large_image: cover?.startsWith('https:') ? cover : DEFAULT_COVER
+			},
+			timestamps: {
+				start,
+				end: duration === null ? undefined : Math.round(start + (duration / playbackRate) * 1000)
+			}
 		};
 	}
 
-	private publish(id: string, wasSharing: boolean, ownership = false) {
+	private publish(id: string, ownership = false) {
 		const playback = this.playbacks.get(id);
 		if (ownership) {
 			this.io
@@ -238,18 +220,7 @@ export class PlaybackManager {
 				.emit('playbackOwnership', { playbackId: playback?.playbackId ?? null });
 		}
 		this.publishListening(id);
-		if (wasSharing || playback?.discord) this.publishRpc(id);
-	}
-
-	private publishRpc(id: string) {
-		const playback = this.playbacks.get(id);
-		const update = this.rpc(id);
-		this.io.to(audience(id, 'listening:read')).emit('rpcUpdate', update);
-		if (playback) {
-			playback.lastRpcAt = Date.now();
-			playback.publishedArtworkURL =
-				update.playing && playback.artwork ? update.largeImageKey : null;
-		}
+		this.discord.show(id, this.activity(id));
 	}
 
 	private publishListening(id: string, visibilityChanged = false) {

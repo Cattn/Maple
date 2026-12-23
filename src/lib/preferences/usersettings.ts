@@ -1,5 +1,4 @@
 import { Settings } from './fetch';
-import { browser } from '$app/environment';
 
 /** Maple's own storage on this device, as opposed to a linked (external) folder. */
 export const INTERNAL_LOCATION = 'internal';
@@ -11,11 +10,6 @@ let webhookSettings = new Settings('webhook');
 webhookEnabled =
 	webhookSettings.get('enabled') !== null ? webhookSettings.get('enabled') : webhookEnabled;
 webhookURL = webhookSettings.get('url') !== null ? webhookSettings.get('url') : webhookURL;
-
-let discord = false;
-
-let discordSettings = new Settings('discord');
-discord = discordSettings.get('enabled') !== null ? discordSettings.get('enabled') : discord;
 
 let p2p = true;
 let connect = true;
@@ -73,15 +67,6 @@ const UserSettings = {
 	theme: {
 		sourceColor,
 		isDarkMode
-	},
-	discord: {
-		get enabled(): boolean {
-			return discord;
-		},
-		set enabled(value: boolean) {
-			discord = value;
-			if (browser) window.dispatchEvent(new Event('discordSettingsChanged'));
-		}
 	}
 };
 

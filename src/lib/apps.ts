@@ -32,7 +32,8 @@ export const SCOPES: Record<Scope, Permission> = {
 	'listening:read': { title: 'See what you’re listening to' },
 	'listening:write': {
 		title: 'Share what you’re listening to',
-		detail: 'Your friends and Discord can see the songs you play in this app'
+		detail:
+			'The songs you play in this app show to your friends, and on Discord if you connected it'
 	},
 	'connect:device': { title: 'Appear in Maple Connect' },
 	'connect:remote': { title: 'See and control your Maple devices' },

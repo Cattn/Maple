@@ -12,7 +12,7 @@ export interface PlaybackStart extends Track {
 	playing: boolean;
 	position: number;
 	playbackRate: number;
-	discord: boolean;
+	discord?: boolean;
 }
 
 export interface PlaybackUpdate {
@@ -21,7 +21,7 @@ export interface PlaybackUpdate {
 	position: number;
 	playbackRate: number;
 	duration: number | null;
-	discord: boolean;
+	discord?: boolean;
 }
 
 export interface PlaybackStop {
@@ -46,22 +46,3 @@ export interface Listening {
 	current: CurrentPlayback | null;
 	lastPlayed: LastPlayed | null;
 }
-
-export type RpcUpdate =
-	| { playing: false }
-	| {
-			playing: true;
-			id: string;
-			title: string;
-			artist: string;
-			album: string;
-			state: string | null;
-			largeImageKey: string;
-			largeImageText: string | null;
-			smallImageKey: string;
-			smallText: string;
-			position: number;
-			duration: number | null;
-			playbackRate: number;
-			buttons: { label: string; url: string }[];
-	  };
