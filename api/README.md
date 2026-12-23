@@ -113,3 +113,17 @@ Do not copy just the main database file while the API is running: recent commits
 may be in `-wal`. Never delete live `-wal` or `-shm` files. Restore a backup only
 with all API processes stopped and ensure no stale sidecars remain at the restore
 destination. Database files and SQL dumps are gitignored; keep backups separately.
+
+## Managing linked apps
+
+Anyone with an account can make an app under Settings → App → Your apps. To see, verify
+or block apps, run this from `api/` after a build:
+
+```sh
+npm run apps -- list
+npm run apps -- verify <client ID>
+npm run apps -- block <client ID>
+```
+
+Blocking unlinks everyone right away and closes the app's connections within a minute.
+`unverify` and `unblock` undo each. The server can stay running.

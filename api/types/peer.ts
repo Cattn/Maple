@@ -1,10 +1,15 @@
-export type DeviceType = 'desktop' | 'mobile' | 'game';
+import type { ConnectCommand } from './connect.js';
+import type { AppIdentity } from './app.js';
+
+export type DeviceType = 'desktop' | 'mobile' | 'app';
 
 export const DEVICE_PROTOCOL = 1;
 
 export interface DeviceCapabilities {
 	receive: boolean;
 	control: boolean;
+	commands?: ConnectCommand['type'][];
+	library?: boolean;
 }
 
 export interface OwnDevice {
@@ -14,6 +19,7 @@ export interface OwnDevice {
     trackCount?: number;
     capabilities: DeviceCapabilities;
     protocol: number;
+    app?: AppIdentity;
 }
 
 export interface TransferFile {
@@ -87,6 +93,8 @@ export interface DeviceRegistration {
     protocol?: number;
 }
 
+export type RegisterReply = { ok: true; id: string } | { ok: false; error: string };
+
 export interface ManifestTrack {
     id: string;
     title: string;
@@ -102,7 +110,7 @@ export type ManifestReply = | { ok: true; tracks: ManifestTrack[] } | { ok: fals
 export type TransferReply = | { ok: true; transferId: string } | { ok: false; error: string};
 
 export interface PeerClientEvents {
-	'peer:register': (device: DeviceRegistration) => void;
+	'peer:register': (device: DeviceRegistration, reply?: (result: RegisterReply) => void) => void;
     'peer:offer': (
         request: TransferRequest,
         reply: (result: TransferReply) => void

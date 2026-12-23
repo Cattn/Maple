@@ -1,4 +1,5 @@
 import type { ZodType } from 'zod';
+import { appScopes } from '../auth/scopes.js';
 import { activeSession, sessionUser } from '../auth/session.js';
 import type { PlaybackReply } from '../types/playback.js';
 import type { Services } from '../types/services.js';
@@ -9,7 +10,8 @@ import {
 	playbackStopSchema,
 	playbackUpdateSchema
 } from '../validation/playback.js';
-import { accountRoom, sessionRoom } from './io.js';
+import { guardApp } from './apps.js';
+import { accountRoom, appsRoom, scopeRoom, sessionRoom } from './io.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -30,14 +32,14 @@ function watchSession({ db }: Services, client: MapleSocket) {
 }
 
 export function setupSocket(services: Services, origins: string[]) {
-	const { io, auth, playback } = services;
+	const { io, playback } = services;
 
 	io.use((socket, next) => {
 		const origin = socket.handshake.headers.origin;
 		if (origin && !origins.includes(origin)) {
 			return next(new Error('Authentication error: Untrusted origin'));
 		}
-		sessionUser(auth, socket.handshake.headers).then(
+		sessionUser(services, socket.handshake.headers).then(
 			(user) => {
 				if (!user) return next(new Error('Authentication error: Invalid session'));
 				socket.data.user = user;
@@ -48,11 +50,18 @@ export function setupSocket(services: Services, origins: string[]) {
 	});
 
 	io.on('connection', (client) => {
-		const { id, sessionId } = client.data.user;
+		const { user } = client.data;
+		const { id } = user;
 		console.log('[SOCKET] User connected: ' + id);
 		const sessionActive = watchSession(services, client);
 		if (!sessionActive()) return;
-		void client.join([accountRoom(id), sessionRoom(sessionId)]);
+		if (user.kind === 'web') {
+			void client.join([accountRoom(id), sessionRoom(user.sessionId)]);
+		} else {
+			guardApp(client, user);
+			const granted = appScopes.filter((scope) => user.scopes.has(scope));
+			void client.join([appsRoom(id), ...granted.map((scope) => scopeRoom(id, scope))]);
+		}
 		playback.connect(client);
 		services.peers.connect(client);
 		services.connect.connect(client);

@@ -17,6 +17,8 @@
 		sendCommand
 	} from '$lib/connect';
 	import { PLAYER_ICONS as ICONS, deviceIcon, formatTime, press } from '$lib/playerUi';
+	import { canControl } from '$lib/nowPlaying';
+	import AppIcon from './AppIcon.svelte';
 	import RemoteArtwork from './RemoteArtwork.svelte';
 	import { switchDevice } from '$lib/switching';
 
@@ -45,16 +47,24 @@
 	const signedOut = $derived(!$isLoggedIn);
 	const offline = $derived($isLoggedIn && !$socketEnabled);
 	const library = $derived($connectTarget ? $remoteLibraries[$connectTarget] : undefined);
+	const browsable = $derived(target?.capabilities.library !== false);
+	const stations = $derived(!!target?.app && remoteState?.source.type === 'radio');
+	const hasAlbums = $derived(!target?.app || !!library?.data?.albumsTotal);
+	const tabs = $derived<[Tab, string][]>([
+		['queue', 'Up next'],
+		...(browsable ? ([['playlists', stations ? 'Stations' : 'Playlists']] as [Tab, string][]) : []),
+		...(browsable && hasAlbums ? ([['albums', 'Albums']] as [Tab, string][]) : [])
+	]);
 
 	$effect(() => {
 		const id = $connectTarget;
 		if (opened && opened.deviceId !== id) opened = null;
-		if (!id) tab = 'queue';
+		if (!id || !tabs.some(([name]) => name === tab)) tab = 'queue';
 	});
 
 	$effect(() => {
 		const id = $connectTarget;
-		if (id && tab !== 'queue') void loadLibrary(id);
+		if (id && browsable && (tab !== 'queue' || target?.app)) void loadLibrary(id);
 	});
 
 	function sentinel(node: HTMLElement, load: () => void) {
@@ -112,6 +122,11 @@
 		return track ? `${track.title}${track.artist ? ` · ${track.artist}` : ''}` : '';
 	}
 
+	function linkApp() {
+		onClose();
+		void goto(resolve('/link'));
+	}
+
 	function goToSettings() {
 		onClose();
 		void goto(resolve('/settings'), { state: { settingsSection: 'app' } });
@@ -126,9 +141,9 @@
 	<span class={['eq', paused && 'paused']} aria-hidden="true"><span></span><span></span><span></span></span>
 {/snippet}
 
-{#snippet trackRow(track: ConnectTrack, onplay: () => void, index?: number)}
+{#snippet trackRow(track: ConnectTrack, onplay: (() => void) | undefined, index?: number)}
 	<li>
-		<button type="button" class="row focus-none" onclick={onplay} aria-label="Play {track.title} by {track.artist}">
+		<button type="button" class="row focus-none" disabled={!onplay} onclick={onplay} aria-label="{onplay ? 'Play ' : ''}{track.title} by {track.artist}">
 			{#if index !== undefined}
 				<span class="index">{index}</span>
 			{:else if $connectTarget}
@@ -223,7 +238,13 @@
 							aria-pressed={selected}
 							onclick={() => switchDevice(selected ? null : device.id)}
 						>
-							<span class="device-icon">{@render icon(deviceIcon(device.deviceType))}</span>
+							<span class={['device-icon', device.app?.icon && 'image']}>
+								{#if device.app}
+									<AppIcon app={device.app} />
+								{:else}
+									{@render icon(deviceIcon(device.deviceType))}
+								{/if}
+							</span>
 							<span class="text">
 								<span class="device-name">{device.name}</span>
 								<span class="status">
@@ -231,7 +252,7 @@
 										{@render eq(!deviceState.playing)}
 										<span class="status-text">{nowLine(deviceState.track)}</span>
 									{:else}
-										<span class="status-text">{device.deviceType === 'game' ? 'Ready to play' : 'Idle'}</span>
+										<span class="status-text">Idle</span>
 									{/if}
 								</span>
 							</span>
@@ -250,14 +271,16 @@
 						Open Maple on another phone or computer signed in to this account, and turn on
 						<strong>Remote control</strong> in its settings.
 					</p>
+					<button type="button" use:press class="tonal focus-none" onclick={linkApp}>Link an app</button>
 				</div>
 			{/if}
 
 
 			{#if target}
-				<div class="remote" in:fade={{ duration: 200 }}>
+				<div class={['remote', tabs.length === 1 && 'no-tabs']} in:fade={{ duration: 200 }}>
+					{#if tabs.length > 1}
 					<div class="tabs" role="tablist" aria-label="On {target.name}">
-						{#each [['queue', 'Up next'], ['playlists', 'Playlists'], ['albums', 'Albums']] as [id, label] (id)}
+						{#each tabs as [id, label] (id)}
 							<button
 								type="button"
 								role="tab"
@@ -265,7 +288,7 @@
 								aria-selected={tab === id}
 								class={['tab focus-none', tab === id && 'on']}
 								onclick={() => {
-									tab = id as Tab;
+									tab = id;
 									opened = null;
 								}}
 							>
@@ -273,9 +296,11 @@
 							</button>
 						{/each}
 					</div>
+					{/if}
 
 					{#if tab === 'queue'}
 						{@const songCount = library?.data?.trackCount ?? target.trackCount}
+						{#if browsable && $canControl('playCollection')}
 						<button
 							type="button"
 							use:press
@@ -291,6 +316,7 @@
 								</span>
 							</span>
 						</button>
+						{/if}
 						{#if remoteState?.track}
 							<div class="now">
 								<div class="now-art">
@@ -315,12 +341,18 @@
 						{#if queue.length}
 							<ul class="list" aria-label="Up next">
 								{#each queue as track, i (`${track.id}:${i}`)}
-									{@render trackRow(track, () => void sendCommand({ type: 'playIndex', index: i }))}
+									{@render trackRow(track, $canControl('playIndex') ? () => void sendCommand({ type: 'playIndex', index: i }) : undefined)}
 								{/each}
 							</ul>
 						{:else}
 							<p class="nothing">
-								{remoteState?.track ? 'Nothing else queued.' : `Nothing is playing on ${target.name}. Pick a playlist or album to start.`}
+								{#if remoteState?.track}
+									Nothing else queued.
+								{:else if browsable && $canControl('playCollection')}
+									Nothing is playing on {target.name}. Pick a playlist or album to start.
+								{:else}
+									Nothing is playing on {target.name}.
+								{/if}
 							</p>
 						{/if}
 					{:else if opened}
@@ -336,14 +368,16 @@
 									<span class="name">{opened.item.name}</span>
 									<span class="sub">{opened.item.count} {opened.item.count === 1 ? 'song' : 'songs'}</span>
 								</div>
-								<button type="button" use:press class="play-fab focus-none" aria-label="Play {opened.item.name}" onclick={() => opened && play(opened.item)}>
-									{@render icon(ICONS.play)}
-								</button>
+								{#if $canControl('playCollection')}
+									<button type="button" use:press class="play-fab focus-none" aria-label="Play {opened.item.name}" onclick={() => opened && play(opened.item)}>
+										{@render icon(ICONS.play)}
+									</button>
+								{/if}
 							</div>
 							{#if opened.tracks.length}
 								<ul class="list">
 									{#each opened.tracks as track, i (`${track.id}:${i}`)}
-										{@render trackRow(track, () => opened && play(opened.item, track), opened.item.kind === 'album' ? i + 1 : undefined)}
+										{@render trackRow(track, $canControl('playCollection') ? () => opened && play(opened.item, track) : undefined, opened.item.kind === 'album' ? i + 1 : undefined)}
 									{/each}
 								</ul>
 							{/if}
@@ -372,16 +406,18 @@
 										<button type="button" class="card focus-none" onclick={() => open(item)}>
 											<span class="card-art">
 												<RemoteArtwork {deviceId} kind={item.kind === 'album' ? 'album' : 'playlist'} id={item.id} label={item.name} class="card-img" />
-												<span
-													class="card-play"
-													role="presentation"
-													onclick={(e) => {
-														e.stopPropagation();
-														play(item);
-													}}
-												>
-													{@render icon(ICONS.play)}
-												</span>
+												{#if $canControl('playCollection')}
+													<span
+														class="card-play"
+														role="presentation"
+														onclick={(e) => {
+															e.stopPropagation();
+															play(item);
+														}}
+													>
+														{@render icon(ICONS.play)}
+													</span>
+												{/if}
 											</span>
 											<span class="card-name" title={item.name}>{item.name}</span>
 											<span class="card-sub" title={item.subtitle}>{item.kind === 'album' ? item.subtitle : `${item.count} ${item.count === 1 ? 'song' : 'songs'}`}</span>
@@ -395,7 +431,7 @@
 								</div>
 							{/if}
 						{:else}
-							<p class="nothing">No {tab} on {target.name} yet.</p>
+							<p class="nothing">No {tab === 'playlists' && stations ? 'stations' : tab} on {target.name} yet.</p>
 						{/if}
 					{/if}
 				</div>
@@ -574,6 +610,11 @@
 			border-radius var(--m3-util-easing-spatial),
 			background-color var(--m3-util-easing),
 			color var(--m3-util-easing);
+	}
+
+	.device-icon.image {
+		overflow: hidden;
+		background: none;
 	}
 
 	.device-icon svg {
@@ -779,6 +820,10 @@
 		border-top: 1px solid rgb(var(--m3-scheme-outline-variant) / 0.5);
 	}
 
+	.remote.no-tabs {
+		padding-top: 1rem;
+	}
+
 	.tabs {
 		display: flex;
 		gap: 0.25rem;
@@ -910,6 +955,14 @@
 		gap: 0.75rem;
 		padding: 0.4375rem 0.625rem;
 		border-radius: 1rem;
+	}
+
+	.row:disabled {
+		cursor: default;
+	}
+
+	.row:disabled::before {
+		display: none;
 	}
 
 	.thumb {

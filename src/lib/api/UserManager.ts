@@ -4,7 +4,7 @@ import type { Friend, FriendRequests, ListeningVisibility, Profile, User } from 
 
 type Result = { success: true } | { error: string };
 
-async function request(path: string, init: RequestInit = {}) {
+export async function request(path: string, init: RequestInit = {}) {
 	const revision = accountRevision;
 	const response = await fetch(`${SERVER}${path}`, {
 		credentials: 'include',

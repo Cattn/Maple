@@ -1,5 +1,5 @@
 import { createAuthClient } from 'better-auth/client';
-import { usernameClient } from 'better-auth/client/plugins';
+import { deviceAuthorizationClient, usernameClient } from 'better-auth/client/plugins';
 import { passkeyClient } from '@better-auth/passkey/client';
 import { get } from 'svelte/store';
 import { SERVER } from '$lib/api/server';
@@ -9,7 +9,7 @@ import type { User } from '$lib/types';
 
 export const authClient = createAuthClient({
 	baseURL: SERVER,
-	plugins: [usernameClient(), passkeyClient()]
+	plugins: [usernameClient(), passkeyClient(), deviceAuthorizationClient()]
 });
 
 export type AuthError = { code?: string; message?: string } | null;
@@ -20,6 +20,13 @@ export function errorMessage(error: AuthError, fallback = 'Something went wrong.
 
 export function verifiedURL() {
 	return `${window.location.origin}/verified`;
+}
+
+export function nextPath(url: URL) {
+	const next = url.searchParams.get('next');
+	if (!next?.startsWith('/')) return '/';
+	const target = new URL(next, url.origin);
+	return target.origin === url.origin ? target.pathname + target.search + target.hash : '/';
 }
 
 export function enrollLegacyAccount(body: {

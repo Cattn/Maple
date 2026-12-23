@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, Dialog } from 'm3-svelte';
+	import { page } from '$app/state';
 	import { authClient, errorMessage } from '$lib/api/auth';
 	import { SavedUser } from '$lib/store';
 
@@ -16,7 +17,7 @@
 			open = false;
 			checked = '';
 		}
-		if (!id || id === checked) return;
+		if (!id || id === checked || ['/login', '/link'].includes(page.url.pathname)) return;
 		checked = id;
 		if (localStorage.getItem(key(id))) return;
 		void authClient.passkey.listUserPasskeys().then(({ data }) => {

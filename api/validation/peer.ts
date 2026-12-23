@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { commandTypes } from './connect.js';
 // checks if the sent data meets our requirements
 
 export const MAX_BATCH_FILES = 500;
@@ -51,9 +52,16 @@ export const transferRequestSchema = z.object({
 export const deviceRegistrationSchema = z.object({
 	id: z.uuid(),
 	name: z.string().trim().min(1).max(40),
-	deviceType: z.enum(['desktop', 'mobile', 'game']),
+	deviceType: z.enum(['desktop', 'mobile', 'app']).default('app'),
 	trackCount: z.number().int().nonnegative().optional(),
-	capabilities: z.object({ receive: z.boolean(), control: z.boolean() }).optional(),
+	capabilities: z
+		.object({
+			receive: z.boolean().default(false),
+			control: z.boolean(),
+			commands: z.array(z.enum(commandTypes)).max(commandTypes.length).optional(),
+			library: z.boolean().optional()
+		})
+		.optional(),
 	protocol: z.number().int().positive().optional()
 });
 

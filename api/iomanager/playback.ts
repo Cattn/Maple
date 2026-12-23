@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ArtworkLinks } from '../auth/artworkLinks.js';
+import { allows, sameLogin } from '../auth/session.js';
 import type { SessionUser } from '../types/auth.js';
 import type {
 	CurrentPlayback,
@@ -13,7 +14,7 @@ import type { ListeningProfile, ListeningRecord } from '../types/profile.js';
 import type { MapleServer, MapleSocket } from '../types/socket.js';
 import type { FriendshipManager } from '../user/friendships.js';
 import type { ProfileManager } from '../user/profiles.js';
-import { accountRoom } from './io.js';
+import { accountRoom, audience } from './io.js';
 
 const LEASE_MS = 90000;
 const RPC_HEARTBEAT_MS = 30000;
@@ -129,9 +130,13 @@ export class PlaybackManager {
 	}
 
 	connect(client: MapleSocket) {
-		const id = client.data.user.id;
+		const { user } = client.data;
+		const { id } = user;
 		const profile = this.profiles.byId(id);
-		client.emit('playbackOwnership', { playbackId: this.playbacks.get(id)?.playbackId ?? null });
+		if (allows(user, 'listening:write')) {
+			client.emit('playbackOwnership', { playbackId: this.playbacks.get(id)?.playbackId ?? null });
+		}
+		if (!allows(user, 'listening:read')) return;
 		if (profile) client.emit('listening', { id, listening: this.listening(profile) });
 		client.emit('rpcUpdate', this.rpc(id));
 	}
@@ -142,10 +147,10 @@ export class PlaybackManager {
 	}
 
 	storeArtwork(user: SessionUser, playbackId: string, image: Buffer) {
-		const { id, sessionId } = user;
+		const { id } = user;
 		const playback = this.playbacks.get(id);
 		// A late upload from another track/tab must not confirm the current track.
-		if (playback?.playbackId !== playbackId || playback.owner.data.user.sessionId !== sessionId)
+		if (playback?.playbackId !== playbackId || !sameLogin(playback.owner.data.user, user))
 			return false;
 		const artwork = randomUUID();
 		if (!this.profiles.setAlbumArt(id, artwork, image)) return false;
@@ -227,9 +232,10 @@ export class PlaybackManager {
 
 	private publish(id: string, wasSharing: boolean, ownership = false) {
 		const playback = this.playbacks.get(id);
-		const account = this.io.to(accountRoom(id));
 		if (ownership) {
-			account.emit('playbackOwnership', { playbackId: playback?.playbackId ?? null });
+			this.io
+				.to(audience(id, 'listening:write'))
+				.emit('playbackOwnership', { playbackId: playback?.playbackId ?? null });
 		}
 		this.publishListening(id);
 		if (wasSharing || playback?.discord) this.publishRpc(id);
@@ -238,7 +244,7 @@ export class PlaybackManager {
 	private publishRpc(id: string) {
 		const playback = this.playbacks.get(id);
 		const update = this.rpc(id);
-		this.io.to(accountRoom(id)).emit('rpcUpdate', update);
+		this.io.to(audience(id, 'listening:read')).emit('rpcUpdate', update);
 		if (playback) {
 			playback.lastRpcAt = Date.now();
 			playback.publishedArtworkURL =
@@ -250,7 +256,7 @@ export class PlaybackManager {
 		const profile = this.profiles.byId(id);
 		if (!profile) return;
 		const listening = this.listening(profile);
-		this.io.to(accountRoom(id)).emit('listening', { id, listening });
+		this.io.to(audience(id, 'listening:read')).emit('listening', { id, listening });
 		const visible = profile.visibility === 'public';
 		const friends = this.friendships.friendIds(id).map(accountRoom);
 		if ((visible || visibilityChanged) && friends.length > 0) {

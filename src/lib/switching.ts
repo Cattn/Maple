@@ -17,7 +17,8 @@ import {
 	remoteContext,
 	setTarget,
 	timedState,
-	trackOf
+	trackOf,
+	supports
 } from './connect';
 import { OPFS } from './opfs';
 import { localPlayer } from './player';
@@ -437,10 +438,16 @@ function askMissing(from: Place, to: Place, snapshot: ContinueSnapshot) {
 	});
 }
 
+function canContinue(place: Place) {
+	const device = place && deviceOf(place);
+	return !device || supports(device, 'continue');
+}
+
 export async function switchDevice(to: Place) {
 	const from = get(connectTarget);
 	if (to === from) return;
 	sending = null;
+	if (!canContinue(from) || !canContinue(to)) return setTarget(to);
 	const snapshot = isPlaying(from) ? await snapshotOf(from) : null;
 	if (!snapshot || get(switchMode) === 'control') return setTarget(to);
 	const result = await continueOn(to, snapshot);

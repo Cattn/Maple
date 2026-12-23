@@ -106,7 +106,186 @@ const upgrades = [
 	END;`,
 	`ALTER TABLE users ADD COLUMN listening_visibility TEXT NOT NULL DEFAULT 'public'
 		CHECK (listening_visibility IN ('public', 'private'));
-	ALTER TABLE live_status ADD COLUMN artwork_id TEXT;`
+	ALTER TABLE live_status ADD COLUMN artwork_id TEXT;`,
+	`CREATE TABLE auth_oauth_client (
+		"id" text not null primary key,
+		"clientId" text not null unique,
+		"clientSecret" text,
+		"clientDiscoveryId" text,
+		"disabled" integer,
+		"skipConsent" integer,
+		"enableEndSession" integer,
+		"subjectType" text,
+		"scopes" text,
+		"clientCredentialsScopes" text,
+		"userId" text references auth_user ("id") on delete cascade,
+		"createdAt" date,
+		"updatedAt" date,
+		"name" text,
+		"uri" text,
+		"icon" text,
+		"contacts" text,
+		"tos" text,
+		"policy" text,
+		"softwareId" text,
+		"softwareVersion" text,
+		"softwareStatement" text,
+		"redirectUris" text not null,
+		"postLogoutRedirectUris" text,
+		"backchannelLogoutUri" text,
+		"backchannelLogoutSessionRequired" integer,
+		"tokenEndpointAuthMethod" text,
+		"applicationType" text,
+		"jwks" text,
+		"jwksUri" text,
+		"grantTypes" text,
+		"responseTypes" text,
+		"requirePKCE" integer,
+		"dpopBoundAccessTokens" integer,
+		"referenceId" text,
+		"metadata" text
+	);
+	CREATE TABLE auth_app_icon (
+		"clientId" text not null primary key references auth_oauth_client ("clientId") on delete cascade,
+		"image" blob not null
+	);
+	CREATE TABLE auth_app_link (
+		"id" text not null primary key,
+		"clientId" text not null references auth_oauth_client ("clientId") on delete cascade,
+		"userId" text not null references auth_user ("id") on delete cascade,
+		"createdAt" date not null,
+		"lastUsedAt" date,
+		"tokenHash" text
+	);
+	CREATE TABLE auth_oauth_resource (
+		"id" text not null primary key,
+		"identifier" text not null unique,
+		"name" text not null,
+		"accessTokenTtl" integer,
+		"refreshTokenTtl" integer,
+		"signingAlgorithm" text,
+		"signingKeyId" text,
+		"allowedScopes" text,
+		"customClaims" text,
+		"dpopBoundAccessTokensRequired" integer,
+		"disabled" integer,
+		"createdAt" date,
+		"updatedAt" date,
+		"policyVersion" integer,
+		"metadata" text
+	);
+	CREATE TABLE auth_oauth_client_resource (
+		"id" text not null primary key,
+		"clientId" text not null references auth_oauth_client ("clientId") on delete cascade,
+		"resourceId" text not null references auth_oauth_resource ("identifier") on delete cascade,
+		"metadata" text,
+		"createdAt" date
+	);
+	CREATE TABLE auth_oauth_refresh_token (
+		"id" text not null primary key,
+		"token" text not null unique,
+		"clientId" text not null references auth_oauth_client ("clientId") on delete cascade,
+		"sessionId" text references auth_session ("id") on delete set null,
+		"userId" text not null references auth_user ("id") on delete cascade,
+		"referenceId" text references auth_app_link ("id") on delete cascade,
+		"authorizationCodeId" text,
+		"resources" text,
+		"requestedUserInfoClaims" text,
+		"expiresAt" date not null,
+		"createdAt" date not null,
+		"revoked" date,
+		"rotatedAt" date,
+		"rotationReplayResponse" text,
+		"rotationReplayExpiresAt" date,
+		"authTime" date,
+		"confirmation" text,
+		"scopes" text not null
+	);
+	CREATE TABLE auth_oauth_access_token (
+		"id" text not null primary key,
+		"token" text not null unique,
+		"clientId" text not null references auth_oauth_client ("clientId") on delete cascade,
+		"sessionId" text references auth_session ("id") on delete set null,
+		"userId" text references auth_user ("id") on delete cascade,
+		"referenceId" text,
+		"authorizationCodeId" text,
+		"resources" text,
+		"requestedUserInfoClaims" text,
+		"refreshId" text references auth_oauth_refresh_token ("id") on delete cascade,
+		"expiresAt" date not null,
+		"createdAt" date not null,
+		"revoked" date,
+		"confirmation" text,
+		"scopes" text not null
+	);
+	CREATE TABLE auth_oauth_consent (
+		"id" text not null primary key,
+		"clientId" text not null references auth_oauth_client ("clientId") on delete cascade,
+		"userId" text references auth_user ("id") on delete cascade,
+		"referenceId" text,
+		"resources" text,
+		"requestedUserInfoClaims" text,
+		"scopes" text not null,
+		"createdAt" date not null,
+		"updatedAt" date not null
+	);
+	CREATE TABLE auth_oauth_client_assertion (
+		"id" text not null primary key,
+		"expiresAt" date not null
+	);
+	CREATE TABLE auth_device_code (
+		"id" text not null primary key,
+		"deviceCode" text not null,
+		"userCode" text not null,
+		"userId" text references auth_user ("id") on delete cascade,
+		"expiresAt" date not null,
+		"status" text not null,
+		"lastPolledAt" date,
+		"pollingInterval" integer,
+		"clientId" text,
+		"scope" text,
+		"resources" text,
+		"oauthClientId" text
+	);
+	CREATE INDEX auth_oauth_client_userId_idx ON auth_oauth_client ("userId");
+	CREATE INDEX auth_oauth_client_resource_clientId_idx ON auth_oauth_client_resource ("clientId");
+	CREATE INDEX auth_oauth_client_resource_resourceId_idx ON auth_oauth_client_resource ("resourceId");
+	CREATE INDEX auth_oauth_refresh_token_clientId_idx ON auth_oauth_refresh_token ("clientId");
+	CREATE INDEX auth_oauth_refresh_token_sessionId_idx ON auth_oauth_refresh_token ("sessionId");
+	CREATE INDEX auth_oauth_refresh_token_userId_idx ON auth_oauth_refresh_token ("userId");
+	CREATE INDEX auth_oauth_refresh_token_authorizationCodeId_idx ON auth_oauth_refresh_token ("authorizationCodeId");
+	CREATE INDEX auth_oauth_access_token_clientId_idx ON auth_oauth_access_token ("clientId");
+	CREATE INDEX auth_oauth_access_token_sessionId_idx ON auth_oauth_access_token ("sessionId");
+	CREATE INDEX auth_oauth_access_token_userId_idx ON auth_oauth_access_token ("userId");
+	CREATE INDEX auth_oauth_access_token_authorizationCodeId_idx ON auth_oauth_access_token ("authorizationCodeId");
+	CREATE INDEX auth_oauth_access_token_refreshId_idx ON auth_oauth_access_token ("refreshId");
+	CREATE INDEX auth_oauth_consent_clientId_idx ON auth_oauth_consent ("clientId");
+	CREATE INDEX auth_oauth_consent_userId_idx ON auth_oauth_consent ("userId");
+	CREATE UNIQUE INDEX auth_oauth_client_resource_clientId_resourceId_uidx ON auth_oauth_client_resource ("clientId", "resourceId");
+	CREATE UNIQUE INDEX auth_device_code_deviceCode_uidx ON auth_device_code ("deviceCode");
+	CREATE UNIQUE INDEX auth_device_code_userCode_uidx ON auth_device_code ("userCode");
+	CREATE INDEX auth_app_link_clientId_idx ON auth_app_link ("clientId");
+	CREATE INDEX auth_app_link_userId_idx ON auth_app_link ("userId");
+	CREATE UNIQUE INDEX auth_app_link_tokenHash_uidx ON auth_app_link ("tokenHash");
+	CREATE UNIQUE INDEX auth_app_link_personal_uidx ON auth_app_link ("clientId") WHERE "tokenHash" IS NOT NULL;
+	CREATE INDEX auth_oauth_refresh_token_referenceId_idx ON auth_oauth_refresh_token ("referenceId");
+	CREATE TRIGGER auth_app_link_created AFTER INSERT ON auth_oauth_refresh_token
+	WHEN NEW."referenceId" IS NULL
+	BEGIN
+		INSERT INTO auth_app_link ("id", "clientId", "userId", "createdAt")
+			VALUES (NEW."id", NEW."clientId", NEW."userId", NEW."createdAt");
+		UPDATE auth_oauth_refresh_token SET "referenceId" = NEW."id" WHERE "id" = NEW."id";
+	END;
+	CREATE TRIGGER auth_app_link_revoked AFTER UPDATE OF "revoked" ON auth_oauth_refresh_token
+	WHEN NEW."revoked" IS NOT NULL AND NEW."rotatedAt" IS NULL
+	BEGIN
+		DELETE FROM auth_app_link WHERE "id" = NEW."referenceId";
+	END;
+	CREATE TRIGGER auth_app_link_expired AFTER DELETE ON auth_oauth_refresh_token
+	WHEN NOT EXISTS (SELECT 1 FROM auth_oauth_refresh_token WHERE "referenceId" = OLD."referenceId")
+	BEGIN
+		DELETE FROM auth_app_link WHERE "id" = OLD."referenceId";
+	END;`
 ];
 
 export const currentVersion = upgrades.length + 1;

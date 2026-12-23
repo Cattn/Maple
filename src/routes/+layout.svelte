@@ -43,7 +43,7 @@
 		desktopLayout.current ? { bottom: '8rem', right: '2rem' } : mobileToastOffset
 	);
 	let initialNavigation = true;
-	const transientPaths = ['/onboard', '/login', '/register', '/verified', '/reset-password'];
+	const transientPaths = ['/onboard', '/login', '/register', '/verified', '/reset-password', '/link'];
 
 	$effect(() => {
 		$page.url.pathname;

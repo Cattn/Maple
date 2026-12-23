@@ -9,7 +9,7 @@
 	import Artwork from './Artwork.svelte';
 	import TrackMenu from './TrackMenu.svelte';
 	import RemoteArtwork from './RemoteArtwork.svelte';
-	import { remote, sendCommand } from '$lib/connect';
+	import { remote, sendCommand, supports } from '$lib/connect';
 	import type { ConnectTrack } from '$shared/types/connect';
 	import type { Song } from '$lib/types';
 
@@ -71,6 +71,7 @@
 			? { eyebrow: 'Playing from', name: remoteDevice.name }
 			: describeQueueSource($queueState.source, current ?? $activeSong)
 	);
+	const playable = $derived(!remoteDevice || supports(remoteDevice, 'playIndex'));
 	const paused = $derived(remoteDevice ? !remoteState?.playing : !$audioPlayer.playing);
 
 	function playAt(index: number) {
@@ -217,9 +218,10 @@
 							]}
 						>
 							<div
-								class={['item', menu?.id === key && 'menu-open']}
+								class={['item', menu?.id === key && 'menu-open', !playable && 'read-only']}
 								role="button"
-								tabindex="0"
+								tabindex={playable ? 0 : -1}
+								aria-disabled={!playable}
 								draggable={!mobile && !remoteDevice}
 								aria-label="Play {item.title} by {item.artist}"
 								onclick={() => playAt(index)}
@@ -631,6 +633,10 @@
 
 	li.drop-after::after {
 		bottom: -1px;
+	}
+
+	.item.read-only {
+		pointer-events: none;
 	}
 
 	.item {

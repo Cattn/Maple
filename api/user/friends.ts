@@ -20,10 +20,10 @@ function reply(res: Response, outcome: FriendOutcome, message: string) {
 	return res.status(status).json({ error });
 }
 
-export function createFriendsRouter({ auth, friendships, playback, peers }: Services) {
+export function createFriendsRouter({ auth, db, friendships, playback, peers }: Services) {
 	const router = express.Router();
 
-	router.use(requireSession(auth));
+	router.use(requireSession({ auth, db }));
 
 	router.get('/me', (req, res) => {
 		const id = accountId(req);

@@ -1,7 +1,7 @@
 import express, { type ErrorRequestHandler, type Request, type Response } from 'express';
 import multer from 'multer';
 import { accountRoom, disconnectAccount } from '../iomanager/io.js';
-import { accountId, requireSession } from '../middleware/session.js';
+import { accountId, requireSession, requireUser } from '../middleware/session.js';
 import { serverError } from '../middleware/serverError.js';
 import { field } from '../types/record.js';
 import type { Services } from '../types/services.js';
@@ -34,11 +34,34 @@ function uploadedImage(req: Request, res: Response) {
 	return req.file.buffer;
 }
 
-export function createManageUserRouter({ io, auth, profiles, playback, friendships }: Services) {
+export function createManageUserRouter({
+	io,
+	auth,
+	db,
+	profiles,
+	playback,
+	friendships
+}: Services) {
 	const router = express.Router();
+	const session = requireSession({ auth, db });
+	const reporter = requireUser({ auth, db }, 'listening:write');
+
+	router.put('/me/albumArt', reporter, upload.single('albumArt'), reporter, (req, res) => {
+		const playbackId = field(req.body, 'playbackId');
+		if (typeof playbackId !== 'string' || !playbackIdPattern.test(playbackId)) {
+			return res.status(400).json({ error: 'playbackId is invalid.' });
+		}
+		const image = uploadedImage(req, res);
+		if (!image) return;
+
+		if (!req.user || !playback.storeArtwork(req.user, playbackId, image)) {
+			return res.status(409).json({ error: 'Playback is no longer current.' });
+		}
+		return res.status(200).json({ message: 'Album art updated successfully' });
+	});
 
 	router.use(express.json());
-	router.use(requireSession(auth));
+	router.use(session);
 
 	router.patch('/me', (req, res) => {
 		const displayName = displayNameSchema.safeParse(field(req.body, 'displayName'));
@@ -62,7 +85,7 @@ export function createManageUserRouter({ io, auth, profiles, playback, friendshi
 		return res.status(200).json({ message: 'Listening visibility updated successfully' });
 	});
 
-	router.put('/me/pfp', upload.single('pfp'), requireSession(auth), (req, res) => {
+	router.put('/me/pfp', upload.single('pfp'), session, (req, res) => {
 		const image = uploadedImage(req, res);
 		if (!image) return;
 
@@ -70,20 +93,6 @@ export function createManageUserRouter({ io, auth, profiles, playback, friendshi
 			return res.status(404).json({ error: 'User not found' });
 		}
 		return res.status(200).json({ message: 'Profile picture updated successfully' });
-	});
-
-	router.put('/me/albumArt', upload.single('albumArt'), requireSession(auth), (req, res) => {
-		const playbackId = field(req.body, 'playbackId');
-		if (typeof playbackId !== 'string' || !playbackIdPattern.test(playbackId)) {
-			return res.status(400).json({ error: 'playbackId is invalid.' });
-		}
-		const image = uploadedImage(req, res);
-		if (!image) return;
-
-		if (!req.user || !playback.storeArtwork(req.user, playbackId, image)) {
-			return res.status(409).json({ error: 'Playback is no longer current.' });
-		}
-		return res.status(200).json({ message: 'Album art updated successfully' });
 	});
 
 	router.delete('/me', (req, res) => {
