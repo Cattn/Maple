@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { io as connect, type Socket } from 'socket.io-client';
 import { pruneTokens } from '../auth/links.js';
-import { json, next, startMaple, verifiedAccount, type Harness } from './harness.js';
+import { json, next, openPeer, startMaple, verifiedAccount, type Harness } from './harness.js';
 
 const deviceGrant = 'urn:ietf:params:oauth:grant-type:device_code';
 const everything =
@@ -476,8 +476,9 @@ test('lets an app receive songs but not send or list them', async () => {
 		assert.equal((await ask(app, 'peer:respond', { transferId, accepted: true })).ok, true);
 		assert.deepEqual(await decision, { transferId, accepted: true });
 		const connecting = next(web, 'peer:connect');
-		assert.equal((await ask(app, 'peer:ready', { transferId, peerId: 'peer-1' })).ok, true);
-		assert.deepEqual(await connecting, { transferId, peerId: 'peer-1' });
+		const receiver = await openPeer(harness.base, String(transferId));
+		assert.equal(receiver.type, 'OPEN');
+		assert.deepEqual(await connecting, { transferId });
 		const ended = next(web, 'peer:ended');
 		assert.equal((await ask(app, 'peer:finish', { transferId, outcome: 'completed' })).ok, true);
 		assert.deepEqual(await ended, { transferId, reason: 'completed' });
@@ -641,8 +642,8 @@ test('lets an app send songs to Maple, asking unless it may add them', async () 
 		assert.deepEqual(await answered, { transferId });
 		assert.deepEqual(await decision, { transferId, accepted: true });
 		const connecting = next(asking.socket, 'peer:connect');
-		await ask(web, 'peer:ready', { transferId, peerId: 'peer-1' });
-		assert.deepEqual(await connecting, { transferId, peerId: 'peer-1' });
+		await openPeer(harness.base, String(transferId));
+		assert.deepEqual(await connecting, { transferId });
 		assert.equal((await cancel(asking.socket, everywhere.reply)).ok, true);
 
 		const added = await offer(adding.socket);

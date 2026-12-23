@@ -3,12 +3,12 @@ import { toast } from '$lib/toast';
 import { v4 as uuidv4, validate as isUuid } from 'uuid';
 
 import type { DeviceType, OwnDevice, PeerClientEvents, TransferBatch } from '$shared/types/peer';
-import { DEVICE_PROTOCOL } from '$shared/types/peer';
+import { DEVICE_PROTOCOL, senderPeerId } from '$shared/types/peer';
 import type { TransferBatchTrack, TransferEnded, TransferFile } from '$shared/types/peer';
 import type { TransferOffer, TransferReply, ManifestReply } from '$shared/types/peer';
 import type { AppTrackRequest, TrackRequestReply } from '$shared/types/peer';
 
-import type { Peer } from 'peerjs';
+import type { DataConnection, Peer } from 'peerjs';
 import {
 	MAX_ARTWORK_BYTES,
 	MAX_PLAYLIST_DESCRIPTION,
@@ -362,11 +362,16 @@ function recordIncoming(
 	record({ ...base, ...info, ...batchOf(batch?.album, batch?.playlist), direction: 'in' });
 }
 
-function openPeer(transferId: string): Promise<Peer> {
+function openPeer(
+	transferId: string,
+	peerId: string,
+	onConnection?: (conn: DataConnection) => void
+): Promise<Peer> {
 	const opening = (async () => {
 		if (!browser) throw new Error('Peers can only be opened in the browser.');
 		// peerjs needs browser APIs and breaks server rendering, so it loads only when needed.
-		const peer = (await import('./peerManager')).createPeer(PEER_SERVER);
+		const peer = (await import('./peerManager')).createPeer(PEER_SERVER, peerId);
+		if (onConnection) peer.on('connection', onConnection);
 		await new Promise<void>((resolve, reject) => {
 			peer.once('open', () => resolve());
 			peer.once('error', (error) => reject((peer.destroy(), error)));
@@ -592,14 +597,14 @@ export function watchDevices(client: MapleSocket) {
 			outgoingBatch.set(sending);
 			showBatchSending(sending);
 		}
-		openPeer(transferId).catch(() => failOutgoing(transferId, NO_PEER_SERVER));
+		openPeer(transferId, senderPeerId(transferId)).catch(() => failOutgoing(transferId, NO_PEER_SERVER));
 	});
-	client.on('peer:connect', async ({ transferId, peerId }) => {
+	client.on('peer:connect', async ({ transferId }) => {
 		const opening = peers.get(transferId);
 		const offer = outgoing.find(transferId);
 		if (!opening || !offer) return;
 		const { connectToPeer, sendStart, sendChunks, sendEnd } = await import('./peerManager');
-		const conn = await opening.then((peer) => connectToPeer(peer, peerId)).catch(() => null);
+		const conn = await opening.then((peer) => connectToPeer(peer, transferId)).catch(() => null);
 		if (!conn) return failOutgoing(transferId, NO_CONNECTION);
 		if (peers.get(transferId) !== opening) return conn.close();
 		const progress = (sent: number) => outgoing.update(transferId, { sent });
@@ -850,16 +855,13 @@ export async function answerOffer(id: string, accepted: boolean) {
 }
 async function startReceiving(offer: TransferOffer) {
 	const id = offer.id;
-	const opening = openPeer(id);
-	const peer = await opening.catch(() => null);
-	if (!peer) return failIncoming(id, NO_PEER_SERVER);
-	const stale = () => peers.get(id) !== opening;
-	if (stale()) return;
 	// Loaded before listening, so nothing is awaited between connecting and the start message.
 	const { receiveStart, receiveChunks } = await import('./peerManager');
+	if (incoming.find(id)?.status !== 'accepted') return;
+	const stale = () => peers.get(id) !== opening;
 	let connected = false;
-	peer.on('connection', async (conn) => {
-		if (connected) return conn.close();
+	const opening = openPeer(id, id, async (conn) => {
+		if (connected || conn.peer !== senderPeerId(id)) return conn.close();
 		connected = true;
 
 		const chunks: ArrayBuffer[] = [];
@@ -919,8 +921,7 @@ async function startReceiving(offer: TransferOffer) {
 		const reply = await finishTransfer(id, 'completed');
 		if (!reply.ok && !incoming.find(id)?.completed) failIncoming(id, reply.error);
 	});
-	const reply = await request('peer:ready', { transferId: id, peerId: peer.id });
-	if (!reply.ok) failIncoming(id, reply.error);
+	if (!(await opening.catch(() => null))) failIncoming(id, NO_PEER_SERVER);
 }
 function failIncoming(id: string, error: string) {
 	closePeer(id);
@@ -1469,7 +1470,7 @@ export function formatSize(bytes: number): string {
 	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-type Requests = 'peer:offer' | 'peer:respond' | 'peer:cancel' | 'peer:ready' | 'peer:finish';
+type Requests = 'peer:offer' | 'peer:respond' | 'peer:cancel' | 'peer:finish';
 async function request<E extends Requests>(
 	event: E,
 	payload: Parameters<PeerClientEvents[E]>[0]
