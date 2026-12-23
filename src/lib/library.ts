@@ -6,7 +6,7 @@ import { IFS, type LinkedFolder } from '$lib/ifs';
 import { OPFS } from '$lib/opfs';
 import { toast } from '$lib/toast';
 import { v4 as uuidv4, validate as isUuid } from 'uuid';
-import { writable } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 import type {
 	Song,
 	Album,
@@ -33,6 +33,26 @@ declare global {
 const AUDIO_EXT = /\.(mp3|flac|m4a|aac|ogg|opus|wav|wma|aiff|alac|webm)$/i;
 
 export const iosImportOpen = writable(false);
+
+export type ImportedTrack = Pick<Song, 'id' | 'title' | 'artist' | 'album' | 'image'>;
+
+export type ImportProgress = {
+	running: boolean;
+	processed: number;
+	total?: number;
+	added: number;
+	fileName: string;
+	recent: ImportedTrack[];
+};
+
+const RECENT_IMPORTS = 4;
+
+export const importProgress = writable<ImportProgress | null>(null);
+export const importNotices = writable(true);
+
+function updateImport(change: Partial<ImportProgress>) {
+	importProgress.update((current) => current && { ...current, ...change });
+}
 
 export const IOS_AUDIO_ACCEPT =
 	'audio/mpeg,audio/mp3,audio/mp4,audio/x-m4a,audio/aac,audio/wav,audio/x-wav,audio/flac,audio/ogg,audio/opus,audio/webm,.mp3,.m4a,.aac,.wav,.flac,.ogg,.opus';
@@ -472,6 +492,13 @@ async function importSelection(
 	selection: File[] | FileSystemDirectoryHandle,
 	action?: FolderAction
 ) {
+	importProgress.set({
+		running: true,
+		processed: 0,
+		added: 0,
+		fileName: '',
+		recent: []
+	});
 	try {
 		await OPFS.initializeLibrary();
 
@@ -502,6 +529,7 @@ async function importSelection(
 				source: { kind: 'opfs' }
 			}));
 			total = files.length;
+			updateImport({ total });
 		}
 
 		let processedCount = 0;
@@ -520,6 +548,7 @@ async function importSelection(
 				const file = 'file' in entry ? entry.file : await entry.handle.getFile();
 				if (!isAudioFile(file)) continue;
 				processedCount++;
+				updateImport({ processed: processedCount, fileName: file.name });
 				const perSong = mobile || (total ?? processedCount) <= SMALL_IMPORT_LIMIT;
 				if (
 					perSong ||
@@ -528,9 +557,11 @@ async function importSelection(
 					processedCount % 8 === 0
 				) {
 					const progress = total ? `${processedCount} of ${total}` : processedCount;
-					toast(`${progress} | Processing ${file.name}`, {
-						id: IMPORT_TOAST_ID
-					});
+					if (get(importNotices)) {
+						toast(`${progress} | Processing ${file.name}`, {
+							id: IMPORT_TOAST_ID
+						});
+					}
 					await yieldToUI();
 				}
 
@@ -604,6 +635,18 @@ async function importSelection(
 					if (source.kind === 'linked-folder') knownPaths.add(JSON.stringify(source.path));
 					addedIds.push(track.id);
 					successCount++;
+					const { id, title, artist: by, album: on } = track;
+					importProgress.update(
+						(current) =>
+							current && {
+								...current,
+								added: successCount,
+								recent: [
+									{ id, title, artist: by, album: on, image: cover },
+									...current.recent
+								].slice(0, RECENT_IMPORTS)
+							}
+					);
 					if (successCount % IMPORT_FLUSH_EVERY === 0) {
 						await OPFS.flushImport();
 					}
@@ -631,7 +674,7 @@ async function importSelection(
 				toast.success(
 					`Folder relinked. Added ${successCount} new ${successCount === 1 ? 'track' : 'tracks'}.`
 				);
-			} else {
+			} else if (get(importNotices)) {
 				toast.success(`Library added successfully! (${successCount} tracks${skippedNote})`);
 			}
 			await OPFS.requestPersistentStorage();
@@ -650,6 +693,8 @@ async function importSelection(
 		}
 	} catch (error) {
 		reportImportError(error);
+	} finally {
+		updateImport({ running: false });
 	}
 }
 
