@@ -2,6 +2,7 @@
 	import { hasLyrics } from '$lib/lyrics';
 	import LyricsIcon from './LyricsIcon.svelte';
 	import {
+		canControl,
 		isRemote,
 		remoteDeviceName,
 		viewDuration as currentDuration,
@@ -89,17 +90,19 @@
 
 	<div class="center">
 		<div class="controls">
-			<button
-				type="button"
-				use:press
-				class={['toggle focus-none', $shuffleEnabled && 'on']}
-				aria-label="Shuffle"
-				aria-pressed={$shuffleEnabled}
-				title="Shuffle"
-				onclick={toggleShuffle}
-			>
-				{@render icon(ICONS.shuffle)}
-			</button>
+			{#if $canControl('shuffle')}
+				<button
+					type="button"
+					use:press
+					class={['toggle focus-none', $shuffleEnabled && 'on']}
+					aria-label="Shuffle"
+					aria-pressed={$shuffleEnabled}
+					title="Shuffle"
+					onclick={toggleShuffle}
+				>
+					{@render icon(ICONS.shuffle)}
+				</button>
+			{/if}
 
 			<div class="group">
 				<button
@@ -129,26 +132,28 @@
 				</button>
 			</div>
 
-			<button
-				type="button"
-				use:press
-				class={['toggle focus-none', $loopMode !== 'off' && 'on']}
-				aria-label={$loopMode === 'one' ? 'Repeat one' : 'Repeat'}
-				aria-pressed={$loopMode !== 'off'}
-				title={$loopMode === 'one' ? 'Repeat one' : 'Repeat'}
-				onclick={toggleLoop}
-			>
-				{#key $loopMode === 'one'}
-					<span class={$loopMode === 'one' ? 'loop-spin' : 'play-icon'}>
-						{@render icon($loopMode === 'one' ? ICONS.repeatOne : ICONS.repeat)}
-					</span>
-				{/key}
-			</button>
+			{#if $canControl('loop')}
+				<button
+					type="button"
+					use:press
+					class={['toggle focus-none', $loopMode !== 'off' && 'on']}
+					aria-label={$loopMode === 'one' ? 'Repeat one' : 'Repeat'}
+					aria-pressed={$loopMode !== 'off'}
+					title={$loopMode === 'one' ? 'Repeat one' : 'Repeat'}
+					onclick={toggleLoop}
+				>
+					{#key $loopMode === 'one'}
+						<span class={$loopMode === 'one' ? 'loop-spin' : 'play-icon'}>
+							{@render icon($loopMode === 'one' ? ICONS.repeatOne : ICONS.repeat)}
+						</span>
+					{/key}
+				</button>
+			{/if}
 		</div>
 
 		<div class="seek">
 			<span class="time">{formatTime(progress)}</span>
-			<WaveSeek value={progress} max={duration} playing={!paused} onseek={seekTo} />
+			<WaveSeek value={progress} max={duration} playing={!paused} onseek={$canControl('seek') ? seekTo : undefined} />
 			<span class="time">{formatTime(duration)}</span>
 		</div>
 	</div>
@@ -195,7 +200,9 @@
 				<LyricsIcon />
 			</button>
 		{/if}
-		<VolumeControl responsive />
+		{#if $canControl('volume')}
+			<VolumeControl responsive />
+		{/if}
 		{#if !$isRemote}
 		<button
 			bind:this={fullscreenButton}

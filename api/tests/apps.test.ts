@@ -93,7 +93,8 @@ async function open(socket: Socket) {
 }
 
 function device(id: string, name = 'App', deviceType = 'app') {
-	return { id, name, deviceType, capabilities: { receive: true, control: true }, protocol: 1 };
+	const capabilities = { receive: true, control: true };
+	return { id, name, deviceType, capabilities, protocol: 1 };
 }
 
 function ask(socket: Socket, event: string, ...args: unknown[]) {
@@ -117,6 +118,8 @@ async function apps({ client }: Account) {
 		lastUsedAt: string | null;
 	}[];
 }
+
+const basics = ['toggle', 'play', 'pause', 'next', 'previous'];
 
 const state = {
 	track,
@@ -311,11 +314,7 @@ test('checks scopes on routes and socket events', async () => {
 		await listening;
 		assert.equal((await ask(readerSocket, 'playbackStart', playback)).ok, false);
 
-		const registered = await ask(
-			radioSocket,
-			'peer:register',
-			device(randomUUID(), 'Radio', 'game')
-		);
+		const registered = await ask(radioSocket, 'peer:register', device(randomUUID(), 'Radio'));
 		assert.equal(registered.ok, true);
 		assert.equal((await ask(nothingSocket, 'peer:register', device(randomUUID()))).ok, false);
 		for (const [event, body] of [
@@ -357,8 +356,12 @@ test('lets a remote app control devices but not move songs', async () => {
 		assert.deepEqual(
 			listed.map(({ name, deviceType, capabilities }) => [name, deviceType, capabilities]),
 			[
-				['Kitchen Echo', 'app', { receive: false, control: true }],
-				['Watch', 'app', { receive: false, control: false }]
+				[
+					'Kitchen Echo',
+					'app',
+					{ receive: false, control: true, commands: basics, library: false }
+				],
+				['Watch', 'app', { receive: false, control: false, commands: [], library: false }]
 			]
 		);
 
@@ -380,6 +383,80 @@ test('lets a remote app control devices but not move songs', async () => {
 				error: 'Apps cannot start transfers.'
 			});
 		}
+	} finally {
+		await harness.close();
+	}
+});
+
+test('only sends an app the controls it declared', async () => {
+	const harness = await start();
+	try {
+		const account = await verifiedAccount(harness, 'controls', 'controls@example.test');
+		const radio = await link(harness, account, 'maple-radio', 'offline_access connect:device');
+		const web = await open(account.client.socket());
+		const speaker = await open(appSocket(harness, radio.access_token));
+		await ask(web, 'peer:register', device(randomUUID(), 'Laptop', 'desktop'));
+		const devices = next(web, 'peer:devices');
+		const { id } = await ask(speaker, 'peer:register', {
+			id: randomUUID(),
+			name: 'Speaker',
+			capabilities: { control: true, commands: ['volume', 'sendTracks'] }
+		});
+		const listed = (await devices) as { id: string; app?: unknown; capabilities: unknown }[];
+		const shown = listed.find((entry) => entry.id === id);
+		assert.deepEqual(shown?.app, { clientId: 'maple-radio', name: 'Maple Radio', icon: null });
+		assert.deepEqual(shown?.capabilities, {
+			receive: false,
+			control: true,
+			commands: ['toggle', 'play', 'pause', 'next', 'previous', 'volume'],
+			library: false
+		});
+
+		const received: string[] = [];
+		speaker.on('connect:command', ({ command }, reply) => {
+			received.push(command.type);
+			reply({ ok: true });
+		});
+		const command = (command: unknown) =>
+			ask(web, 'connect:command', { targetDeviceId: id, command });
+		assert.deepEqual(await command({ type: 'volume', volume: 20 }), { ok: true });
+		assert.deepEqual(await command({ type: 'seek', position: 5 }), {
+			ok: false,
+			error: "Speaker can't do that."
+		});
+		const query = { targetDeviceId: id, query: { type: 'library' } };
+		assert.equal((await ask(web, 'connect:query', query)).ok, false);
+		assert.deepEqual(received, ['volume']);
+	} finally {
+		await harness.close();
+	}
+});
+
+test('shows who made an app to signed-in users only', async () => {
+	const harness = await start();
+	try {
+		const account = await verifiedAccount(harness, 'maker', 'maker@example.test');
+		registerApp(harness, 'homemade');
+		harness.db.run('UPDATE auth_oauth_client SET "userId" = ?, uri = ? WHERE "clientId" = ?', [
+			account.id,
+			'https://example.com',
+			'homemade'
+		]);
+		const details = (id: string) =>
+			account.client.request(`/api/auth/linked-apps/details?client_id=${id}`);
+		assert.deepEqual(await (await details('homemade')).json(), {
+			clientId: 'homemade',
+			name: 'Test app',
+			icon: null,
+			website: 'https://example.com',
+			owner: 'maker',
+			verified: false
+		});
+		assert.equal((await json(await details('maple-radio'))).verified, true);
+		assert.equal((await details('nobody')).status, 404);
+		const anonymous = harness.client();
+		const refused = await anonymous.request('/api/auth/linked-apps/details?client_id=homemade');
+		assert.equal(refused.status, 401);
 	} finally {
 		await harness.close();
 	}

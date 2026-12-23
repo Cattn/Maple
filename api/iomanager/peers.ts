@@ -4,8 +4,8 @@ import type { SessionUser } from "../types/auth.js";
 import type { MapleServer, MapleSocket } from "../types/socket.js";
 import type { FriendshipManager } from "../user/friendships.js";
 import type { ProfileManager } from "../user/profiles.js";
-import { activeSession, allows } from "../auth/session.js";
-import { appDeviceId } from "./apps.js";
+import { activeSession } from "../auth/session.js";
+import { toAppDevice } from "./apps.js";
 import { accountRoom, audience } from "./io.js";
 import { randomUUID } from "node:crypto";
 import { transferRequestSchema, deviceRegistrationSchema, transferDecisionSchema, transferCancelSchema, transferReadySchema, transferFinishSchema, manifestRequestSchema, manifestSchema } from "../validation/peer.js";
@@ -39,20 +39,10 @@ interface ApprovedBatch {
 }
 
 function toDevice(user: SessionUser, registration: DeviceRegistration): OwnDevice {
+	if (user.kind === 'app') return toAppDevice(user, registration);
 	const { id, name, deviceType, trackCount, protocol = 0 } = registration;
 	const capabilities = registration.capabilities ?? { receive: true, control: false };
-	if (user.kind === 'web') return { id, name, deviceType, trackCount, capabilities, protocol };
-	return {
-		id: appDeviceId(user, id),
-		name,
-		deviceType: deviceType === 'game' ? 'game' : 'app',
-		trackCount,
-		capabilities: {
-			receive: false,
-			control: capabilities.control && allows(user, 'connect:device')
-		},
-		protocol
-	};
+	return { id, name, deviceType, trackCount, capabilities, protocol };
 }
 
 function newestSocket(device: ConnectedDevice): string | undefined {

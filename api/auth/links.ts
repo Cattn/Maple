@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import type { Database } from '../storage/sqlite.js';
+import type { Database, Row } from '../storage/sqlite.js';
+import type { AppIdentity } from '../types/app.js';
 import type { AppUser } from '../types/auth.js';
 import { toScopes } from './scopes.js';
 
@@ -14,9 +15,36 @@ export function hashToken(token: string) {
 	return createHash('sha256').update(token).digest('base64url');
 }
 
+function text(value: Row[string] | undefined) {
+	return typeof value === 'string' && value ? value : null;
+}
+
+function identity(row: Row): AppIdentity {
+	const clientId = String(row.clientId);
+	return { clientId, name: text(row.name) ?? clientId, icon: text(row.icon) };
+}
+
+export function appDetails(db: Database, clientId: string) {
+	const row = db.all(
+		'SELECT client."clientId", client.name, client.icon, client.uri, ' +
+			"json_extract(client.metadata, '$.verified') AS verified, users.username AS owner " +
+			'FROM auth_oauth_client client LEFT JOIN users ON users.id = client."userId" ' +
+			'WHERE client."clientId" = ? AND client.disabled IS NOT 1',
+		[clientId]
+	)[0];
+	return (
+		row && {
+			...identity(row),
+			website: text(row.uri),
+			owner: text(row.owner),
+			verified: row.verified === 1
+		}
+	);
+}
+
 export function appUser(db: Database, token: string): AppUser | undefined {
 	const row = db.all(
-		'SELECT link.id, link."userId", link."clientId", access.scopes FROM auth_oauth_access_token access ' +
+		'SELECT link.id, link."userId", link."clientId", client.name, client.icon, access.scopes FROM auth_oauth_access_token access ' +
 			'JOIN auth_oauth_refresh_token refresh ON refresh.id = access."refreshId" ' +
 			'JOIN auth_app_link link ON link.id = refresh."referenceId" ' +
 			activeSql +
@@ -30,7 +58,7 @@ export function appUser(db: Database, token: string): AppUser | undefined {
 		kind: 'app',
 		id: String(row.userId),
 		linkId,
-		clientId: String(row.clientId),
+		app: identity(row),
 		scopes: toScopes(row.scopes)
 	};
 }
@@ -68,13 +96,11 @@ export function linkedApps(db: Database, userId: string) {
 		)
 		.map((row) => ({
 			id: String(row.id),
-			clientId: String(row.clientId),
-			name: typeof row.name === 'string' ? row.name : String(row.clientId),
-			website: typeof row.uri === 'string' ? row.uri : null,
-			icon: typeof row.icon === 'string' ? row.icon : null,
+			...identity(row),
+			website: text(row.uri),
 			scopes: [...toScopes(row.scopes)],
 			createdAt: String(row.createdAt),
-			lastUsedAt: typeof row.lastUsedAt === 'string' ? row.lastUsedAt : null
+			lastUsedAt: text(row.lastUsedAt)
 		}));
 }
 

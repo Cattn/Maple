@@ -6,7 +6,7 @@
 		max,
 		playing,
 		onseek
-	}: { value: number; max: number; playing: boolean; onseek: (time: number) => void } = $props();
+	}: { value: number; max: number; playing: boolean; onseek?: (time: number) => void } = $props();
 
 	const WAVE_HEIGHT = 20;
 	const STROKE = 4;
@@ -20,8 +20,9 @@
 	let phase = $state(0);
 	let dragging = $state(false);
 
-	const seekable = $derived(max > 0 && Number.isFinite(max));
-	const fraction = $derived(seekable ? Math.min(1, Math.max(0, value / max)) : 0);
+	const known = $derived(max > 0 && Number.isFinite(max));
+	const seekable = $derived(known && !!onseek);
+	const fraction = $derived(known ? Math.min(1, Math.max(0, value / max)) : 0);
 
 	$effect(() => {
 		const target = playing && width > 0 ? 1 : 0;
@@ -63,7 +64,7 @@
 		if (!trackEl || !seekable) return;
 		const rect = trackEl.getBoundingClientRect();
 		const pct = rect.width ? Math.min(Math.max((event.clientX - rect.left) / rect.width, 0), 1) : 0;
-		onseek(pct * max);
+		onseek?.(pct * max);
 	}
 
 	function handleDown(event: PointerEvent) {
@@ -105,11 +106,11 @@
 			aria-label="Seek"
 			aria-valuetext={`${formatTime(value)} of ${formatTime(max)}`}
 			min={0}
-			max={seekable ? max : 0}
+			max={known ? max : 0}
 			step={1}
 			{value}
 			disabled={!seekable}
-			oninput={(e) => onseek(Number(e.currentTarget.value))}
+			oninput={(e) => onseek?.(Number(e.currentTarget.value))}
 		/>
 		<svg class="wave" {width} height={WAVE_HEIGHT} aria-hidden="true">
 			{#if wavePath}

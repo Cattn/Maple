@@ -1,10 +1,15 @@
-export type DeviceType = 'desktop' | 'mobile' | 'game' | 'app';
+import type { ConnectCommand } from './connect.js';
+import type { AppIdentity } from './app.js';
+
+export type DeviceType = 'desktop' | 'mobile' | 'app';
 
 export const DEVICE_PROTOCOL = 1;
 
 export interface DeviceCapabilities {
 	receive: boolean;
 	control: boolean;
+	commands?: ConnectCommand['type'][];
+	library?: boolean;
 }
 
 export interface OwnDevice {
@@ -14,6 +19,7 @@ export interface OwnDevice {
     trackCount?: number;
     capabilities: DeviceCapabilities;
     protocol: number;
+    app?: AppIdentity;
 }
 
 export interface TransferFile {

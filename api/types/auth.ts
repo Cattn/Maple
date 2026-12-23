@@ -1,4 +1,4 @@
-import type { Scope } from '../auth/scopes.js';
+import type { AppIdentity, Scope } from './app.js';
 
 export interface WebUser {
 	kind: 'web';
@@ -10,7 +10,7 @@ export interface AppUser {
 	kind: 'app';
 	id: string;
 	linkId: string;
-	clientId: string;
+	app: AppIdentity;
 	scopes: ReadonlySet<Scope>;
 }
 

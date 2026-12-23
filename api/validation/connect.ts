@@ -53,6 +53,23 @@ const continueSnapshot = z.object({
 	})
 });
 
+export const commandTypes = [
+	'toggle',
+	'play',
+	'pause',
+	'next',
+	'previous',
+	'seek',
+	'volume',
+	'shuffle',
+	'loop',
+	'playIndex',
+	'playCollection',
+	'continue',
+	'expectFrom',
+	'sendTracks'
+] as const;
+
 export const connectCommandSchema = z.discriminatedUnion('type', [
 	z.object({ type: z.literal('toggle') }),
 	z.object({ type: z.literal('play') }),

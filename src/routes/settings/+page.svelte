@@ -36,6 +36,7 @@
 	import { clearTransferHistory } from '$lib/transferHistory';
 	import { prepareProfilePhoto } from '$lib/profilePhoto';
 	import AccountSecurity from '$lib/components/AccountSecurity.svelte';
+	import LinkedApps from '$lib/components/LinkedApps.svelte';
 	import ThemeColorPicker from '$lib/components/ThemeColorPicker.svelte';
 	import SelectMenu from '$lib/components/SelectMenu.svelte';
 	import { OPFS } from '$lib/opfs';
@@ -52,6 +53,7 @@
 	);
 	let hasManuallyNavigated = linkedSection !== undefined;
 	let mobileTabsEl: HTMLElement | undefined = $state();
+	let hasRevealedTab = false;
 	let tabsCanScrollLeft = $state(false);
 	let tabsCanScrollRight = $state(false);
 
@@ -343,7 +345,13 @@
 		const el = mobileTabsEl;
 		navItems.length;
 		if (!el) return;
-		const frame = requestAnimationFrame(updateTabsScrollState);
+		const frame = requestAnimationFrame(() => {
+			if (!hasRevealedTab) {
+				hasRevealedTab = true;
+				el.querySelector('[aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+			}
+			updateTabsScrollState();
+		});
 		const observer = new ResizeObserver(updateTabsScrollState);
 		observer.observe(el);
 		return () => {
@@ -1504,7 +1512,7 @@
 						</h2>
 						<p class="text-on-surface-variant text-sm">
 							{$isLoggedIn
-								? 'Control social visibility, live sync, and Discord sharing.'
+								? 'Control social visibility, linked apps, and Discord sharing.'
 								: 'Connect Maple playback with external webhooks.'}
 						</p>
 					</div>
@@ -1546,6 +1554,8 @@
 								</div>
 							</div>
 						</div>
+
+						<LinkedApps />
 					{/if}
 
 					<!-- Discord Group -->

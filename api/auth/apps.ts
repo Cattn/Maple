@@ -13,7 +13,7 @@ import {
 } from '@better-auth/oauth-provider';
 import type { Database } from '../storage/sqlite.js';
 import { field } from '../types/record.js';
-import { hashToken, linkedApps, removeLink } from './links.js';
+import { appDetails, hashToken, linkedApps, removeLink } from './links.js';
 import { appScopes, refreshScope, type Scope } from './scopes.js';
 
 const DAY_SECONDS = 24 * 60 * 60;
@@ -28,8 +28,8 @@ export function seedApps(db: Database) {
 	for (const { clientId, name, scopes } of builtInApps) {
 		db.run(
 			'INSERT INTO auth_oauth_client (id, "clientId", name, scopes, "grantTypes", "redirectUris", ' +
-				'"tokenEndpointAuthMethod", "applicationType", "createdAt", "updatedAt") ' +
-				"VALUES (?, ?, ?, ?, ?, '[]', 'none', 'native', ?, ?) " +
+				'"tokenEndpointAuthMethod", "applicationType", metadata, "createdAt", "updatedAt") ' +
+				"VALUES (?, ?, ?, ?, ?, '[]', 'none', 'native', '{\"verified\":true}', ?, ?) " +
 				'ON CONFLICT ("clientId") DO UPDATE SET name = excluded.name, scopes = excluded.scopes, ' +
 				'"grantTypes" = excluded."grantTypes"',
 			[
@@ -108,6 +108,23 @@ function linkedAppsPlugin(db: Database, onLinksChanged: () => void) {
 				'/linked-apps',
 				{ method: 'GET', use: [sessionMiddleware], requireHeaders: true },
 				async (ctx) => ctx.json(linkedApps(db, ctx.context.session.user.id))
+			),
+			getAppDetails: createAuthEndpoint(
+				'/linked-apps/details',
+				{
+					method: 'GET',
+					query: z.object({ client_id: z.string().min(1).max(191) }),
+					use: [sessionMiddleware],
+					requireHeaders: true
+				},
+				async (ctx) => {
+					const app = appDetails(db, ctx.query.client_id);
+					if (app) return ctx.json(app);
+					throw APIError.from('NOT_FOUND', {
+						code: 'APP_NOT_FOUND',
+						message: 'That app no longer exists.'
+					});
+				}
 			),
 			removeLinkedApp: createAuthEndpoint(
 				'/linked-apps/remove',

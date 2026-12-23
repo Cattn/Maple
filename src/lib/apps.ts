@@ -1,0 +1,61 @@
+import type { AppIdentity, Scope } from '$shared/types/app';
+import { authClient } from '$lib/api/auth';
+
+type ApiError = { code?: string; message?: string };
+
+export interface AppDetails extends AppIdentity {
+	website: string | null;
+	owner: string | null;
+	verified: boolean;
+}
+
+export interface LinkedApp extends AppIdentity {
+	id: string;
+	website: string | null;
+	scopes: Scope[];
+	createdAt: string;
+	lastUsedAt: string | null;
+}
+
+export interface Permission {
+	title: string;
+	detail?: string;
+}
+
+export const IDENTITY: Permission = {
+	title: 'Know who you are on Maple',
+	detail: 'Your username, display name and profile picture'
+};
+
+export const SCOPES: Record<Scope, Permission> = {
+	'listening:read': { title: 'See what you’re listening to' },
+	'listening:write': {
+		title: 'Share what you’re listening to',
+		detail: 'Your friends and Discord can see the songs you play in this app'
+	},
+	'connect:device': { title: 'Appear in Maple Connect' },
+	'connect:remote': { title: 'See and control your Maple devices' }
+};
+
+export function toScopes(value: string | undefined) {
+	const requested = (value ?? '').split(' ');
+	return (Object.keys(SCOPES) as Scope[]).filter((scope) => requested.includes(scope));
+}
+
+export function appDetails(clientId: string) {
+	return authClient.$fetch<AppDetails, ApiError>('/linked-apps/details', {
+		method: 'GET',
+		query: { client_id: clientId }
+	});
+}
+
+export function listLinkedApps() {
+	return authClient.$fetch<LinkedApp[], ApiError>('/linked-apps', { method: 'GET' });
+}
+
+export function removeLinkedApp(id: string) {
+	return authClient.$fetch<{ status: boolean }, ApiError>('/linked-apps/remove', {
+		method: 'POST',
+		body: { id }
+	});
+}

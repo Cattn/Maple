@@ -1,9 +1,10 @@
 import type { Database } from '../storage/sqlite.js';
-import type { ConnectCommand, ConnectDeviceState, ConnectQueryReply, ConnectReply, ConnectState } from '../types/connect.js';
+import type { ConnectDeviceState, ConnectQueryReply, ConnectReply, ConnectState } from '../types/connect.js';
 import type { OwnDevice } from '../types/peer.js';
 import type { MapleServer, MapleSocket } from '../types/socket.js';
 import type { PeerManager } from './peers.js';
 import { activeSession } from '../auth/session.js';
+import { transferCommands } from './apps.js';
 import { audience } from './io.js';
 import {
 	connectCommandRequestSchema,
@@ -15,7 +16,6 @@ import {
 const COMMAND_TIMEOUT_MS = 6_000;
 const QUERY_TIMEOUT_MS = 10_000;
 const MAX_QUERY_BYTES = 900_000;
-const TRANSFER_COMMANDS: ConnectCommand['type'][] = ['sendTracks', 'expectFrom'];
 
 interface StoredState {
 	state: ConnectState;
@@ -104,11 +104,15 @@ export class ConnectManager {
 			if (!this.sessionValid(client)) return reply({ ok: false, error: 'Your session has expired.' });
 			const parsed = connectCommandRequestSchema.safeParse(request);
 			if (!parsed.success) return reply({ ok: false, error: 'Invalid command.' });
-			if (client.data.user.kind === 'app' && TRANSFER_COMMANDS.includes(parsed.data.command.type)) {
+			if (client.data.user.kind === 'app' && transferCommands.includes(parsed.data.command.type)) {
 				return reply({ ok: false, error: 'Apps cannot start transfers.' });
 			}
 			const route = this.resolve(client, parsed.data.targetDeviceId);
 			if (!route.ok) return reply(route);
+			const { commands } = route.target.capabilities;
+			if (commands && !commands.includes(parsed.data.command.type)) {
+				return reply({ ok: false, error: `${route.target.name} can't do that.` });
+			}
 			try {
 				const answer: ConnectReply = await route.socket
 					.timeout(COMMAND_TIMEOUT_MS)
@@ -134,6 +138,9 @@ export class ConnectManager {
 			if (!parsed.success) return reply({ ok: false, error: 'Invalid request.' });
 			const route = this.resolve(client, parsed.data.targetDeviceId);
 			if (!route.ok) return reply(route);
+			if (route.target.capabilities.library === false) {
+				return reply({ ok: false, error: `${route.target.name} has no library to show.` });
+			}
 			let answer: ConnectQueryReply;
 			try {
 				answer = await route.socket.timeout(QUERY_TIMEOUT_MS).emitWithAck('connect:query', {

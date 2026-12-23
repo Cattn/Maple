@@ -3,6 +3,8 @@ import type { Scope } from '../auth/scopes.js';
 import { activeSession, allows } from '../auth/session.js';
 import type { Database } from '../storage/sqlite.js';
 import type { AppUser } from '../types/auth.js';
+import type { ConnectCommand } from '../types/connect.js';
+import type { DeviceRegistration, OwnDevice } from '../types/peer.js';
 import type { MapleServer, MapleSocket } from '../types/socket.js';
 
 const appEvents = new Map<string, Scope[]>([
@@ -15,6 +17,30 @@ const appEvents = new Map<string, Scope[]>([
 	['connect:command', ['connect:remote']],
 	['connect:query', ['connect:remote']]
 ]);
+
+const basicCommands: ConnectCommand['type'][] = ['toggle', 'play', 'pause', 'next', 'previous'];
+export const transferCommands: ConnectCommand['type'][] = ['sendTracks', 'expectFrom'];
+
+export function toAppDevice(user: AppUser, registration: DeviceRegistration): OwnDevice {
+	const { id, name, trackCount, capabilities, protocol = 0 } = registration;
+	const control = !!capabilities?.control && allows(user, 'connect:device');
+	const commands = new Set([...basicCommands, ...(capabilities?.commands ?? [])]);
+	for (const command of transferCommands) commands.delete(command);
+	return {
+		id: appDeviceId(user, id),
+		name,
+		deviceType: 'app',
+		trackCount,
+		capabilities: {
+			receive: false,
+			control,
+			commands: control ? [...commands] : [],
+			library: control && !!capabilities?.library
+		},
+		protocol,
+		app: user.app
+	};
+}
 
 export function guardApp(client: MapleSocket, user: AppUser) {
 	client.use(([event, ...args], next) => {
