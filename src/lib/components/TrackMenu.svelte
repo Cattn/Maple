@@ -123,12 +123,17 @@
 		}
 	}
 
-	function handlePlaylistHover() {
+	function handlePlaylistHover(event: PointerEvent) {
+		if (event.pointerType === 'mouse') openPlaylistSubmenu();
+	}
+
+	function openPlaylistSubmenu() {
 		clearSubmenuTimeout();
 		showPlaylistSubmenu = true;
 	}
 
-	function handlePlaylistLeave() {
+	function handlePlaylistLeave(event: PointerEvent) {
+		if (event.pointerType !== 'mouse') return;
 		hideSubmenuTimeout = setTimeout(() => {
 			showPlaylistSubmenu = false;
 			hideSubmenuTimeout = null;
@@ -164,8 +169,9 @@
 		{/if}
 		<div class="relative">
 			<button
-				onmouseenter={handlePlaylistHover}
-				onmouseleave={handlePlaylistLeave}
+				onpointerenter={handlePlaylistHover}
+				onpointerleave={handlePlaylistLeave}
+				onclick={openPlaylistSubmenu}
 				class="text-on-surface hover:bg-surface-container-high flex w-full items-center justify-between px-4 py-3 text-left transition-colors duration-150"
 			>
 				<div class="flex items-center">
@@ -196,8 +202,8 @@
 				<div
 					role="menu"
 					tabindex="-1"
-					onmouseenter={handlePlaylistHover}
-					onmouseleave={handlePlaylistLeave}
+					onpointerenter={handlePlaylistHover}
+					onpointerleave={handlePlaylistLeave}
 					class="bg-surface border-outline absolute top-0 mr-1 min-w-40 rounded-xl border py-2 shadow-2xl"
 					style:right={'100%'}
 					style="z-index: 2100;"

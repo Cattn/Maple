@@ -42,7 +42,7 @@ export async function collectionSongs(kind: CollectionKind, id: string): Promise
 	const byId = new Map((await OPFS.get().tracks()).map((song) => [song.id, song]));
 	const pick = (ids: string[] = []) =>
 		[...new Set(ids)].map((trackId) => byId.get(trackId)).filter((song): song is Song => !!song);
-	if (kind === 'album') return pick((await OPFS.get().album(id))?.tracks).sort(albumOrder);
+	if (kind === 'album') return albumItems(pick((await OPFS.get().album(id))?.tracks));
 	if (kind === 'playlist') return pick((await OPFS.get().playlist(id))?.tracks);
 	return pick((await OPFS.get().artist(id))?.tracks).sort((a, b) => a.title.localeCompare(b.title));
 }
