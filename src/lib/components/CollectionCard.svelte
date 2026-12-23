@@ -1,7 +1,7 @@
 <script lang="ts">
-	import type { Album, Artist, Playlist } from '$lib/types';
+	import type { Album, Artist, Playlist, Song } from '$lib/types';
 	import { collectionSongs, type CollectionKind } from '$lib/collections';
-	import { isRemote, viewPlaying } from '$lib/nowPlaying';
+	import { isRemote, viewPlaying, viewSong } from '$lib/nowPlaying';
 	import { startPlayback, togglePlay } from '$lib/player';
 	import { PLAYER_ICONS as ICONS, press } from '$lib/playerUi';
 	import { queueState } from '$lib/store';
@@ -12,16 +12,24 @@
 		kind,
 		item,
 		caption,
-		playable = true
+		playable = true,
+		queue = []
 	}: {
-		kind: CollectionKind;
-		item: Playlist | Album | Artist;
+		kind: CollectionKind | 'track';
+		item: Playlist | Album | Artist | Song;
 		caption: string;
 		playable?: boolean;
+		queue?: Song[];
 	} = $props();
 
+	const LIBRARY = { type: 'tracks', label: 'Library' } as const;
+
+	const name = $derived('title' in item ? item.title : item.name);
+	const label = $derived('title' in item ? item.album || item.title : item.name);
 	const current = $derived(
-		!$isRemote && $queueState.source.type === kind && $queueState.source.id === item.id
+		kind === 'track'
+			? $viewSong.id === item.id
+			: !$isRemote && $queueState.source.type === kind && $queueState.source.id === item.id
 	);
 	const playing = $derived(current && $viewPlaying);
 	const cardProps = $derived(
@@ -29,7 +37,9 @@
 			? { album: item as Album }
 			: kind === 'artist'
 				? { artist: item as Artist }
-				: { playlist: item as Playlist }
+				: kind === 'track'
+					? { track: item as Song, queue, queueSource: LIBRARY }
+					: { playlist: item as Playlist }
 	);
 
 	async function play(event: MouseEvent) {
@@ -38,9 +48,13 @@
 			togglePlay();
 			return;
 		}
+		if (kind === 'track') {
+			await startPlayback([...queue], item.id, LIBRARY);
+			return;
+		}
 		const songs = await collectionSongs(kind, item.id);
 		if (!songs.length) return;
-		await startPlayback(songs, songs[0], { type: kind, id: item.id, label: item.name });
+		await startPlayback(songs, songs[0], { type: kind, id: item.id, label: name });
 	}
 </script>
 
@@ -49,16 +63,22 @@
 {/snippet}
 
 <Track {...cardProps} type={kind}>
-	{#snippet card(openMenu)}
+	{#snippet card()}
 		<div class={['card', current && 'current']}>
 			<div class="cover">
-				<Artwork path={item.image} label={item.name} alt="" {kind} class="cover-img" />
+				<Artwork
+					path={item.image}
+					{label}
+					alt=""
+					kind={kind === 'track' ? 'song' : kind}
+					class="cover-img"
+				/>
 				{#if playable}
 					<button
 						type="button"
 						use:press
 						class={['play focus-none', playing && 'playing']}
-						aria-label="{playing ? 'Pause' : 'Play'} {item.name}"
+						aria-label="{playing ? 'Pause' : 'Play'} {name}"
 						title={playing ? 'Pause' : 'Play'}
 						onclick={(e) => play(e)}
 					>
@@ -67,22 +87,10 @@
 				{/if}
 			</div>
 			<div class="info">
-				<div class="text">
-					<p class="name" title={item.name}>{item.name}</p>
-					<p class="meta">
-						{caption}
-					</p>
-				</div>
-				<button
-					type="button"
-					use:press
-					class="more focus-none"
-					aria-label="More options for {item.name}"
-					title="More options"
-					onclick={openMenu}
-				>
-					{@render icon(ICONS.more)}
-				</button>
+				<p class="name" title={name}>{name}</p>
+				<p class="meta">
+					{caption}
+				</p>
 			</div>
 		</div>
 	{/snippet}
@@ -196,15 +204,8 @@
 	}
 
 	.info {
-		display: flex;
-		align-items: center;
-		gap: 0.25rem;
-		padding-left: 0.25rem;
-	}
-
-	.text {
 		min-width: 0;
-		flex: 1;
+		padding-inline: 0.25rem;
 	}
 
 	.name {
@@ -232,13 +233,6 @@
 		font-variant-numeric: tabular-nums;
 	}
 
-	.more {
-		width: 2.25rem;
-		height: 2.25rem;
-		border-radius: 1.125rem;
-		color: rgb(var(--m3-scheme-on-surface-variant));
-	}
-
 	@media (hover: hover) {
 		button:hover::before {
 			opacity: 0.08;
@@ -256,16 +250,6 @@
 			opacity: 1;
 			translate: none;
 		}
-
-		.more {
-			opacity: 0;
-			transition: opacity var(--m3-util-easing);
-		}
-
-		.card:hover .more,
-		.more:focus-visible {
-			opacity: 1;
-		}
 	}
 
 	@media (hover: none) {
@@ -282,10 +266,6 @@
 		.name {
 			font-size: 0.9375rem;
 			line-height: 1.25rem;
-		}
-
-		.more {
-			margin-right: -0.375rem;
 		}
 	}
 </style>

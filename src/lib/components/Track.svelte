@@ -15,6 +15,7 @@
 	import { confirmDialog } from '$lib/confirm.svelte';
 	import { openSendPopup, sendAlbum, sendPlaylist } from '$lib/devices';
 	import { addToQueue } from '$lib/queue';
+	import { longPress } from '$lib/longPress';
 	import { collectionSongs } from '$lib/collections';
 
 	const CONTEXT_MENU_EVENT = 'track-context-menu-open';
@@ -23,6 +24,7 @@
 	let menu = $state({ h: 0, w: 0 });
 	let browser = $state({ h: 0, w: 0 });
 	let showMenu = $state(false);
+	let heldOpen = false;
 	let showPlaylistSubmenu = $state(false);
 	const spaceRight = $derived(browser.w - pos.x - menu.w);
 	const submenuLeft = $derived(spaceRight < 220 && pos.x > spaceRight);
@@ -49,19 +51,10 @@
 		queue?: Song[];
 		queueSource?: { type?: QueueSource; id?: string; label?: string };
 		onDelete?: () => void;
-		card?: Snippet<[(e: MouseEvent) => void]>;
+		card?: Snippet;
 	} = $props();
 
-	const coverPath = $derived(track?.image ?? album?.image ?? artist?.image);
-	const coverLabel = $derived(
-		track ? track.album || track.title : (album?.name ?? artist?.name ?? '')
-	);
-	const coverKind = $derived(type === 'artist' ? 'artist' : 'album');
-	const coverAlt = $derived(
-		[track?.title || album?.name || artist?.name, track?.artist || album?.artist]
-			.filter(Boolean)
-			.join(' - ')
-	);
+	const coverAlt = $derived([track?.title, track?.artist].filter(Boolean).join(' - '));
 
 	function portalToBody(node: HTMLElement) {
 		if (typeof document !== 'undefined' && node.parentNode !== document.body) {
@@ -102,7 +95,16 @@
 	function rightClickContextMenu(e: MouseEvent): void {
 		e.preventDefault();
 		e.stopPropagation();
+		heldOpen = false;
+		openMenuAt(e.clientX, e.clientY);
+	}
 
+	function openMenuFromHold(x: number, y: number): void {
+		heldOpen = true;
+		openMenuAt(x, y);
+	}
+
+	function openMenuAt(x: number, y: number): void {
 		window.dispatchEvent(
 			new CustomEvent(CONTEXT_MENU_EVENT, {
 				detail: content
@@ -115,8 +117,8 @@
 		};
 
 		pos = {
-			x: e.clientX,
-			y: e.clientY
+			x,
+			y
 		};
 
 		if (browser.h - pos.y < menu.h) pos.y -= menu.h;
@@ -174,7 +176,7 @@
 			y: Math.max(8, Math.min(pos.y, window.innerHeight - menu.h - 8))
 		};
 		content = node;
-		node.querySelector('button')?.focus({ preventScroll: true });
+		if (!heldOpen) node.querySelector('button')?.focus({ preventScroll: true });
 	}
 
 	async function handleDelete() {
@@ -572,12 +574,13 @@
 		class="custom-card focus-none"
 		role="button"
 		tabindex="0"
-		aria-label={playlist?.name ?? album?.name ?? artist?.name}
+		aria-label={track?.title ?? playlist?.name ?? album?.name ?? artist?.name}
 		onclick={handleTrackClick}
 		onkeydown={handleCardKeydown}
 		oncontextmenu={rightClickContextMenu}
+		use:longPress={openMenuFromHold}
 	>
-		{@render customCard(rightClickContextMenu)}
+		{@render customCard()}
 	</div>
 {:else}
 	<div
@@ -587,6 +590,7 @@
 		tabindex="0"
 		onkeydown={handleCardKeydown}
 		oncontextmenu={rightClickContextMenu}
+		use:longPress={openMenuFromHold}
 	>
 		<button
 			type="button"
@@ -596,9 +600,9 @@
 			aria-label={coverAlt}
 		>
 			<Artwork
-				path={coverPath}
-				label={coverLabel}
-				kind={coverKind}
+				path={track?.image}
+				label={track?.album || track?.title}
+				kind="song"
 				alt={coverAlt}
 				class="h-full w-full"
 			/>
@@ -606,12 +610,12 @@
 		<div class="flex w-44 flex-col select-none md:w-full md:max-w-60 lg:max-w-64">
 			<p
 				class="song-titles mt-2"
-				title={track?.title || album?.name || artist?.name || ''}
+				title={track?.title}
 			>
-				{track?.title || album?.name || artist?.name}
+				{track?.title}
 			</p>
-			<p class="song-artists" title={track?.artist || '' || album?.artist || ''}>
-				{track?.artist || '' || album?.artist || ''}
+			<p class="song-artists" title={track?.artist}>
+				{track?.artist}
 			</p>
 		</div>
 	</div>
@@ -666,6 +670,11 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		width: 100%;
+	}
+
+	.custom-card,
+	.track-card {
+		-webkit-touch-callout: none;
 	}
 
 	.custom-card {

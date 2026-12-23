@@ -1,22 +1,21 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
-	import { cubicOut } from 'svelte/easing';
 	import { resolve } from '$app/paths';
-	import type { Album, Artist, Playlist } from '$lib/types';
+	import type { Album, Artist, Playlist, Song } from '$lib/types';
 	import CollectionCard from './CollectionCard.svelte';
 	import SearchField from './SearchField.svelte';
 	import SortControls from './SortControls.svelte';
 	import { albums, artists, playlists, refreshLibrary, tracks } from '$lib/global.svelte';
 	import { sortCache, title } from '$lib/store';
 	import type { CollectionKind } from '$lib/collections';
-	import { visibleFlip } from '$lib/animate';
+	import { FlipList } from '$lib/flip.svelte';
 	import { fillScroller } from '$lib/scroller';
 	import { sortItems } from '$lib/sort';
 	import { PLAYER_ICONS as ICONS } from '$lib/playerUi';
 
-	type Item = Playlist | Album | Artist;
+	type Item = Playlist | Album | Artist | Song;
 
-	let { kind }: { kind: CollectionKind } = $props();
+	let { kind }: { kind: CollectionKind | 'track' } = $props();
 
 	const VIEWS = {
 		playlist: {
@@ -44,10 +43,22 @@
 			items: artists,
 			descending: false,
 			sorts: [{ id: 'name', name: 'Name' }]
+		},
+		track: {
+			heading: 'Library',
+			items: tracks,
+			descending: false,
+			sorts: [
+				{ id: 'title', name: 'Title' },
+				{ id: 'artist', name: 'Artist' },
+				{ id: 'album', name: 'Album' },
+				{ id: 'year', name: 'Year' },
+				{ id: 'duration', name: 'Duration' }
+			]
 		}
 	};
 	const view = untrack(() => VIEWS[kind]);
-	const plural = view.heading.toLowerCase();
+	const plural = untrack(() => `${kind}s`);
 	const cached = sortCache[plural];
 
 	let loaded = $state(false);
@@ -55,6 +66,7 @@
 	let sortKey = $state<string>(cached?.sortKey ?? view.sorts[0].id);
 	let descending = $state(cached?.descending ?? view.descending);
 	let searchField = $state<SearchField>();
+	let list = $state<HTMLUListElement>();
 
 	const all = $derived<Item[]>(view.items());
 	const sorted = $derived(sortItems(all, sortKey as keyof Item, descending));
@@ -72,12 +84,20 @@
 		sortCache[plural] = { items: all, sortKey, descending, sorted };
 	});
 
-	const countTracks = (item: Item) => (item.tracks ?? []).filter((id) => libraryIds.has(id)).length;
+	const rendered = new FlipList(
+		() => shown,
+		() => list
+	);
+
+	const countTracks = (item: Item) =>
+		'title' in item ? 1 : (item.tracks ?? []).filter((id) => libraryIds.has(id)).length;
 
 	const searchText = (item: Item) =>
-		'artist' in item
-			? [item.name, item.artist, String(item.year || '')]
-			: [item.name, 'description' in item ? item.description : ''];
+		'title' in item
+			? [item.title, item.artist, item.album, String(item.year || '')]
+			: 'artist' in item
+				? [item.name, item.artist, String(item.year || '')]
+				: [item.name, 'description' in item ? item.description : ''];
 
 	const caption = (item: Item, count: number) =>
 		'artist' in item
@@ -93,7 +113,7 @@
 
 	onMount(async () => {
 		title.set(view.heading);
-		await refreshLibrary();
+		if (!all.length) await refreshLibrary();
 		loaded = true;
 	});
 </script>
@@ -130,10 +150,12 @@
 			{@render blank(
 				ICONS.note,
 				`No ${plural} yet`,
-				`Upload some music and its ${plural} will show up here.`
+				kind === 'track'
+					? 'Upload some music and it will show up here.'
+					: `Upload some music and its ${plural} will show up here.`
 			)}
 		{:else}
-			<ul class="md:grid-cols-library grid grid-cols-2">
+			<ul class="md:grid-cols-library grid grid-cols-2" bind:this={list}>
 				{#if kind === 'playlist'}
 					<li>
 						<a class="card create focus-none" href={resolve('/playlists/create')}>
@@ -142,10 +164,16 @@
 						</a>
 					</li>
 				{/if}
-				{#each shown as item (item.id)}
+				{#each rendered.items as item (item.id)}
 					{@const count = countTracks(item)}
-					<li animate:visibleFlip={{ duration: 300, easing: cubicOut }}>
-						<CollectionCard {kind} {item} playable={count > 0} caption={caption(item, count)} />
+					<li>
+						<CollectionCard
+							{kind}
+							{item}
+							playable={count > 0}
+							caption={caption(item, count)}
+							queue={kind === 'track' ? (shown as Song[]) : undefined}
+						/>
 					</li>
 				{/each}
 			</ul>
@@ -227,6 +255,8 @@
 
 	li {
 		min-width: 0;
+		content-visibility: auto;
+		contain-intrinsic-size: auto 17rem;
 	}
 
 	.card {
