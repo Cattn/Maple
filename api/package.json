@@ -32,7 +32,9 @@
 	},
 	"homepage": "https://github.com/Cattn/Maple#readme",
 	"dependencies": {
+		"@better-auth/core": "1.7.13",
 		"@better-auth/kysely-adapter": "1.7.13",
+		"@better-auth/oauth-provider": "1.7.13",
 		"@better-auth/passkey": "1.7.13",
 		"bcrypt": "^6.0.0",
 		"better-auth": "1.7.13",

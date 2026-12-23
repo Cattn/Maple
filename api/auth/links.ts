@@ -1,0 +1,96 @@
+import { createHash } from 'node:crypto';
+import type { Database } from '../storage/sqlite.js';
+import type { AppUser } from '../types/auth.js';
+import { toScopes } from './scopes.js';
+
+const USED_INTERVAL_MS = 5 * 60 * 1000;
+const ROTATED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
+const activeSql =
+	'JOIN auth_oauth_client client ON client."clientId" = link."clientId" AND client.disabled IS NOT 1 ' +
+	'JOIN auth_user ON auth_user.id = link."userId" AND auth_user."emailVerified" = 1 ';
+
+export function hashToken(token: string) {
+	return createHash('sha256').update(token).digest('base64url');
+}
+
+export function appUser(db: Database, token: string): AppUser | undefined {
+	const row = db.all(
+		'SELECT link.id, link."userId", link."clientId", access.scopes FROM auth_oauth_access_token access ' +
+			'JOIN auth_oauth_refresh_token refresh ON refresh.id = access."refreshId" ' +
+			'JOIN auth_app_link link ON link.id = refresh."referenceId" ' +
+			activeSql +
+			'WHERE access.token = ? AND access."expiresAt" > ? AND access.revoked IS NULL',
+		[hashToken(token), new Date().toISOString()]
+	)[0];
+	if (!row) return undefined;
+	const linkId = String(row.id);
+	markUsed(db, linkId);
+	return {
+		kind: 'app',
+		id: String(row.userId),
+		linkId,
+		clientId: String(row.clientId),
+		scopes: toScopes(row.scopes)
+	};
+}
+
+export function linkExpiry(db: Database, { id, linkId }: AppUser) {
+	const row = db.all(
+		'SELECT MAX(refresh."expiresAt") AS "expiresAt" FROM auth_app_link link ' +
+			'JOIN auth_oauth_refresh_token refresh ON refresh."referenceId" = link.id ' +
+			activeSql +
+			'WHERE link.id = ? AND link."userId" = ?',
+		[linkId, id]
+	)[0];
+	return Date.parse(String(row?.expiresAt));
+}
+
+function markUsed(db: Database, linkId: string) {
+	const now = Date.now();
+	db.run(
+		'UPDATE auth_app_link SET "lastUsedAt" = ? WHERE id = ? AND ("lastUsedAt" IS NULL OR "lastUsedAt" < ?)',
+		[new Date(now).toISOString(), linkId, new Date(now - USED_INTERVAL_MS).toISOString()]
+	);
+}
+
+export function linkedApps(db: Database, userId: string) {
+	const now = new Date().toISOString();
+	return db
+		.all(
+			'SELECT link.id, link."clientId", client.name, client.uri, client.icon, refresh.scopes, ' +
+				'link."createdAt", link."lastUsedAt" FROM auth_app_link link ' +
+				'JOIN auth_oauth_client client ON client."clientId" = link."clientId" ' +
+				'JOIN auth_oauth_refresh_token refresh ON refresh."referenceId" = link.id ' +
+				'AND refresh.revoked IS NULL AND refresh."expiresAt" > ? ' +
+				'WHERE link."userId" = ? ORDER BY COALESCE(link."lastUsedAt", link."createdAt") DESC',
+			[now, userId]
+		)
+		.map((row) => ({
+			id: String(row.id),
+			clientId: String(row.clientId),
+			name: typeof row.name === 'string' ? row.name : String(row.clientId),
+			website: typeof row.uri === 'string' ? row.uri : null,
+			icon: typeof row.icon === 'string' ? row.icon : null,
+			scopes: [...toScopes(row.scopes)],
+			createdAt: String(row.createdAt),
+			lastUsedAt: typeof row.lastUsedAt === 'string' ? row.lastUsedAt : null
+		}));
+}
+
+export function removeLink(db: Database, userId: string, linkId: string) {
+	return db.run('DELETE FROM auth_app_link WHERE id = ? AND "userId" = ?', [linkId, userId]) > 0;
+}
+
+export function pruneTokens(db: Database) {
+	const now = new Date().toISOString();
+	const rotated = new Date(Date.now() - ROTATED_RETENTION_MS).toISOString();
+	db.transaction((transaction) => {
+		transaction.run('DELETE FROM auth_oauth_access_token WHERE "expiresAt" <= ?', [now]);
+		transaction.run(
+			'DELETE FROM auth_oauth_refresh_token WHERE "expiresAt" <= ? OR "rotatedAt" <= ?',
+			[now, rotated]
+		);
+		transaction.run('DELETE FROM auth_device_code WHERE "expiresAt" <= ?', [now]);
+	});
+}

@@ -115,7 +115,7 @@
 	}
 
 	const typeLabel = (device: OwnDevice) =>
-		({ mobile: 'Mobile', desktop: 'Desktop', game: 'Game' })[device.deviceType] ?? 'Desktop';
+		({ mobile: 'Mobile', desktop: 'Desktop', game: 'Game', app: 'App' })[device.deviceType] ?? 'Desktop';
 </script>
 
 {#snippet deviceIcon(device: OwnDevice, highlighted = false)}

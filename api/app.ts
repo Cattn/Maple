@@ -8,8 +8,11 @@ import { clientIPHeader, type Config } from './config.js';
 import type { Database } from './storage/sqlite.js';
 import type { MapleServer } from './types/socket.js';
 import { createAuth } from './auth/auth.js';
+import { seedApps } from './auth/apps.js';
+import { pruneTokens } from './auth/links.js';
 import { createArtworkLinks } from './auth/artworkLinks.js';
 import { createEmailSender, type SendEmail } from './auth/email.js';
+import { disconnectRemovedApps } from './iomanager/apps.js';
 import { disconnectSession } from './iomanager/io.js';
 import { PlaybackManager } from './iomanager/playback.js';
 import { setupSocket } from './iomanager/socket.js';
@@ -24,6 +27,8 @@ import { PeerManager } from './iomanager/peers.js';
 import { ConnectManager } from './iomanager/connect.js';
 import { mountPeerServer } from './iomanager/peerServer.js';
 
+const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
 export function createMaple(
 	config: Config,
 	db: Database,
@@ -33,11 +38,16 @@ export function createMaple(
 	const server = http.createServer(app);
 	const corsOptions = { origin: config.corsOrigins, credentials: true };
 	const io: MapleServer = new Server(server, { cors: corsOptions });
+	seedApps(db);
+	pruneTokens(db);
+	const pruning = setInterval(() => pruneTokens(db), PRUNE_INTERVAL_MS).unref();
+	server.on('close', () => clearInterval(pruning));
 	const auth = createAuth({
 		config,
 		db,
 		sendEmail,
-		onSessionRevoked: (sessionId) => disconnectSession(io, sessionId)
+		onSessionRevoked: (sessionId) => disconnectSession(io, sessionId),
+		onLinksChanged: () => disconnectRemovedApps(io, db)
 	});
 	const links = createArtworkLinks(config.authSecret, config.apiURL);
 	const profiles = new ProfileManager(db);

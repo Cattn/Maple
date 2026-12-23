@@ -1,4 +1,4 @@
-export type DeviceType = 'desktop' | 'mobile' | 'game';
+export type DeviceType = 'desktop' | 'mobile' | 'game' | 'app';
 
 export const DEVICE_PROTOCOL = 1;
 
@@ -87,6 +87,8 @@ export interface DeviceRegistration {
     protocol?: number;
 }
 
+export type RegisterReply = { ok: true; id: string } | { ok: false; error: string };
+
 export interface ManifestTrack {
     id: string;
     title: string;
@@ -102,7 +104,7 @@ export type ManifestReply = | { ok: true; tracks: ManifestTrack[] } | { ok: fals
 export type TransferReply = | { ok: true; transferId: string } | { ok: false; error: string};
 
 export interface PeerClientEvents {
-	'peer:register': (device: DeviceRegistration) => void;
+	'peer:register': (device: DeviceRegistration, reply?: (result: RegisterReply) => void) => void;
     'peer:offer': (
         request: TransferRequest,
         reply: (result: TransferReply) => void

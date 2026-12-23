@@ -1,10 +1,12 @@
 import type { Database } from "../storage/sqlite.js";
-import type { OwnDevice, TransferOffer, TransferEnded, TransferFile } from "../types/peer.js";
+import type { DeviceRegistration, OwnDevice, RegisterReply, TransferOffer, TransferEnded, TransferFile } from "../types/peer.js";
+import type { SessionUser } from "../types/auth.js";
 import type { MapleServer, MapleSocket } from "../types/socket.js";
 import type { FriendshipManager } from "../user/friendships.js";
 import type { ProfileManager } from "../user/profiles.js";
-import { activeSession } from "../auth/session.js";
-import { accountRoom } from "./io.js";
+import { activeSession, allows } from "../auth/session.js";
+import { appDeviceId } from "./apps.js";
+import { accountRoom, audience } from "./io.js";
 import { randomUUID } from "node:crypto";
 import { transferRequestSchema, deviceRegistrationSchema, transferDecisionSchema, transferCancelSchema, transferReadySchema, transferFinishSchema, manifestRequestSchema, manifestSchema } from "../validation/peer.js";
 
@@ -34,6 +36,23 @@ interface ApprovedBatch {
 	nextIndex: number;
 	remainingBytes: number;
 	timer?: ReturnType<typeof setTimeout>;
+}
+
+function toDevice(user: SessionUser, registration: DeviceRegistration): OwnDevice {
+	const { id, name, deviceType, trackCount, protocol = 0 } = registration;
+	const capabilities = registration.capabilities ?? { receive: true, control: false };
+	if (user.kind === 'web') return { id, name, deviceType, trackCount, capabilities, protocol };
+	return {
+		id: appDeviceId(user, id),
+		name,
+		deviceType: deviceType === 'game' ? 'game' : 'app',
+		trackCount,
+		capabilities: {
+			receive: false,
+			control: capabilities.control && allows(user, 'connect:device')
+		},
+		protocol
+	};
 }
 
 function newestSocket(device: ConnectedDevice): string | undefined {
@@ -155,14 +174,16 @@ export class PeerManager {
 				);
 			}
 
-			const room = accountRoom(user.id);
-			this.io.to(room).emit('peer:devices', devices);
+			this.io.to(audience(user.id, 'connect:remote')).emit('peer:devices', devices);
 		};
 
 		// Sent before registering, so a device that has transfers turned off still sees who's online.
-		client.emit('peer:friends', this.onlineFriends(user.id));
+		if (user.kind === 'web') client.emit('peer:friends', this.onlineFriends(user.id));
 
-        client.on('peer:register', (registration) => {
+        client.on('peer:register', (registration, reply) => {
+			const respond = (result: RegisterReply) => {
+				if (typeof reply === 'function') reply(result);
+			};
 			const sessionExpiresAt = activeSession(this.db, user);
 			// if the session has expired, disconnect the client
 			if (sessionExpiresAt === undefined) {
@@ -173,15 +194,15 @@ export class PeerManager {
 			// validate the data
 			const parsed = deviceRegistrationSchema.safeParse(registration);
 			if (!parsed.success) {
+				respond({ ok: false, error: 'Invalid device registration.' });
 				return;
 			}
 
-			const { id, name, deviceType, trackCount } = parsed.data;
-			const capabilities = parsed.data.capabilities ?? { receive: true, control: false };
-			const protocol = parsed.data.protocol ?? 0;
-			const device: OwnDevice = { id, name, deviceType, trackCount, capabilities, protocol };
+			const device = toDevice(user, parsed.data);
+			const { id } = device;
 
 			if (registeredDeviceId !== undefined && registeredDeviceId !== id) {
+				respond({ ok: false, error: 'This connection already registered another device.' });
 				return;
 			}
 
@@ -213,6 +234,7 @@ export class PeerManager {
 			this.changed(user.id, id, entry.device);
 			publish();
 			if (cameOnline) this.publishPresence(user.id);
+			respond({ ok: true, id });
 		});
 
 		client.on('peer:manifest', async (request, reply) => {

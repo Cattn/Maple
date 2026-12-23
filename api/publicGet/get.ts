@@ -1,13 +1,13 @@
 import express from 'express';
-import { optionalSession } from '../middleware/session.js';
+import { optionalViewer } from '../middleware/session.js';
 import { serverError } from '../middleware/serverError.js';
 import type { Services } from '../types/services.js';
 import { sendImage } from './image.js';
 
-export function createPublicGetRouter({ auth, profiles, playback }: Services) {
+export function createPublicGetRouter({ auth, db, profiles, playback }: Services) {
 	const router = express.Router();
 
-	router.use(['/user/id', '/albumArt'], optionalSession(auth));
+	router.use(['/user/id', '/albumArt'], optionalViewer({ auth, db }));
 
 	router.get('/user/:username', (req, res) => {
 		const profile = profiles.byUsername(req.params.username);
