@@ -40,7 +40,8 @@
 	import SelectMenu from '$lib/components/SelectMenu.svelte';
 	import { OPFS } from '$lib/opfs';
 	import { IFS, type LinkedFolder } from '$lib/ifs';
-	import { createLibrary, refreshLinkedFolder, relinkFolder } from '$lib/library';
+	import { createLibrary, refreshLinkedFolder, relinkFolder, unlinkFolder } from '$lib/library';
+	import { grantRadioAccess, radioNeedsAccess, scheduleRadioWrite } from '$lib/radio';
 	import { albums, playlists, refreshLibrary, tracks } from '$lib/global.svelte';
 
 	type SectionId = 'account' | 'appearance' | 'library' | 'connections' | 'app';
@@ -122,6 +123,23 @@
 	// Preferences state
 	const preferencesSettings = new Settings('preferences');
 	let externalLyrics = $state<boolean>(UserSettings.preferences.addExternalLyrics);
+	let inGameRadio = $state<boolean>(UserSettings.preferences.inGameRadio);
+	let initialInGameRadio = $state<boolean>(UserSettings.preferences.inGameRadio);
+	let libraryRadio = $state<boolean>(UserSettings.preferences.libraryRadio);
+	let initialLibraryRadio = $state<boolean>(UserSettings.preferences.libraryRadio);
+	let radioAccessMissing = $state(false);
+	async function checkRadioAccess() {
+		radioAccessMissing = initialInGameRadio && (await radioNeedsAccess());
+	}
+	async function allowRadioAccess() {
+		await grantRadioAccess();
+		await checkRadioAccess();
+		scheduleRadioWrite();
+	}
+	$effect(() => {
+		void $linkedFolders;
+		void checkRadioAccess();
+	});
 	let initialExternalLyrics = $state<boolean>(UserSettings.preferences.addExternalLyrics);
 
 	const initialSocketValue =
@@ -236,11 +254,38 @@
 		};
 	});
 
-	async function refreshSource(folder: LinkedFolder) {
-		if (refreshingFolder || clearingLibrary) return;
-		refreshingFolder = folder.id;
+	let unlinkTarget = $state<LinkedFolder | null>(null);
+	let unlinkOpen = $state(false);
+	let unlinking = $state(false);
+	const detached = $derived.by(() => {
+		const linked = new Set($linkedFolders.map(({ id }) => id));
+		const examples = new Map<string, string>();
+		for (const { source } of tracks()) {
+			if (source?.kind === 'linked-folder' && !linked.has(source.folderId)) {
+				examples.set(source.folderId, source.path.join('/'));
+			}
+		}
+		return [...examples];
+	});
+
+	async function unlinkSource() {
+		if (!unlinkTarget || unlinking) return;
+		unlinkOpen = false;
+		unlinking = true;
 		try {
-			if (unavailableFolders.includes(folder.id)) await relinkFolder(folder);
+			await unlinkFolder(unlinkTarget.id);
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : 'Could not unlink folder.');
+		} finally {
+			unlinking = false;
+		}
+	}
+
+	async function refreshSource(id: string, folder?: LinkedFolder) {
+		if (refreshingFolder || clearingLibrary) return;
+		refreshingFolder = id;
+		try {
+			if (!folder || unavailableFolders.includes(id)) await relinkFolder(id);
 			else await refreshLinkedFolder(folder);
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : 'Could not access the linked folder.');
@@ -386,7 +431,10 @@
 		($isLoggedIn
 			? Number(listeningPublic !== initialListeningPublic) +
 				Number(discordRpcEnabled !== initialDiscordRpcEnabled)
-			: 0) + Number(webhookEnabled !== initialWebhookEnabled || webhookUrl !== initialWebhookUrl)
+			: 0) +
+			Number(webhookEnabled !== initialWebhookEnabled || webhookUrl !== initialWebhookUrl) +
+			Number(inGameRadio !== initialInGameRadio) +
+			Number(libraryRadio !== initialLibraryRadio)
 	);
 	let appChanges = $derived(
 		($isLoggedIn
@@ -436,6 +484,8 @@
 		switchModeValue = initialSwitchModeValue;
 		switchToastsEnabled = initialSwitchToastsEnabled;
 		externalLyrics = initialExternalLyrics;
+		inGameRadio = initialInGameRadio;
+		libraryRadio = initialLibraryRadio;
 		socketCommunicationEnabled = initialSocketCommunicationEnabled;
 		jellyfinModeEnabled = initialJellyfinModeEnabled;
 		transferLocation = initialTransferLocation;
@@ -508,6 +558,19 @@
 				preferencesSettings.set('addExternalLyrics', externalLyrics);
 				UserSettings.preferences.addExternalLyrics = externalLyrics;
 				initialExternalLyrics = externalLyrics;
+			}
+
+			if (inGameRadio !== initialInGameRadio || libraryRadio !== initialLibraryRadio) {
+				const turnedOn = inGameRadio && !initialInGameRadio;
+				preferencesSettings.set('inGameRadio', inGameRadio);
+				preferencesSettings.set('libraryRadio', libraryRadio);
+				UserSettings.preferences.inGameRadio = inGameRadio;
+				UserSettings.preferences.libraryRadio = libraryRadio;
+				initialInGameRadio = inGameRadio;
+				initialLibraryRadio = libraryRadio;
+				if (turnedOn) await grantRadioAccess();
+				void checkRadioAccess();
+				scheduleRadioWrite();
 			}
 
 			if (jellyfinModeEnabled !== initialJellyfinModeEnabled) {
@@ -1257,14 +1320,39 @@
 									<Button
 										variant="tonal"
 										aria-label={`${missing ? 'Relink' : 'Refresh'} ${folder.handle.name}`}
-										disabled={refreshingFolder !== null || clearingLibrary}
-										onclick={() => refreshSource(folder)}
+										disabled={refreshingFolder !== null || clearingLibrary || unlinking}
+										onclick={() => refreshSource(folder.id, folder)}
 									>
 										{#if missing}
 											{refreshingFolder === folder.id ? 'Relinking…' : 'Relink'}
 										{:else}
 											{refreshingFolder === folder.id ? 'Refreshing…' : 'Refresh'}
 										{/if}
+									</Button>
+									<button
+										class="text-on-surface-variant hover:bg-error/10 hover:text-error grid size-10 shrink-0 place-items-center rounded-full transition-colors"
+										aria-label={`Unlink ${folder.handle.name}`}
+										title="Unlink folder"
+										disabled={refreshingFolder !== null || clearingLibrary || unlinking}
+										onclick={() => {
+											unlinkTarget = folder;
+											unlinkOpen = true;
+										}}
+									>
+										<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24">
+											<path fill="currentColor" d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6zm3-9h2v8H9zm4 0h2v8h-2zM15.5 4l-1-1h-5l-1 1H5v2h14V4z" />
+										</svg>
+									</button>
+								</li>
+							{/each}
+							{#each detached as [id, path] (id)}
+								<li class="flex items-center justify-between gap-4 px-5 py-4">
+									<div class="min-w-0 flex-1">
+										<p class="text-on-surface text-sm font-semibold">Unlinked folder · {sourceCounts.get(id)} tracks</p>
+										<p class="text-on-surface-variant mt-0.5 text-xs wrap-anywhere">Choose the folder containing {path}</p>
+									</div>
+									<Button variant="tonal" disabled={refreshingFolder !== null || clearingLibrary || unlinking} onclick={() => refreshSource(id)}>
+										{refreshingFolder === id ? 'Relinking…' : 'Relink'}
 									</Button>
 								</li>
 							{/each}
@@ -1400,7 +1488,7 @@
 							<button
 								type="button"
 								onclick={() => (clearDialogOpen = true)}
-								disabled={clearingLibrary || refreshingFolder !== null}
+								disabled={clearingLibrary || unlinking || refreshingFolder !== null}
 								class="bg-error text-on-error hover:bg-error/90 shrink-0 cursor-pointer rounded-full border-none px-4 py-2.5 text-sm font-semibold transition disabled:opacity-50"
 							>
 								Clear library
@@ -1544,6 +1632,76 @@
 									</div>
 								{/if}
 							</div>
+						</div>
+					</div>
+
+					<!-- Game radio -->
+					<div
+						class="bg-surface-container-low border-outline-variant/50 overflow-hidden rounded-3xl border"
+					>
+						<div class="border-outline-variant/40 border-b px-5 py-3.5">
+							<h3 class="text-on-surface-variant text-xs font-semibold tracking-wider uppercase">
+								Game radio
+							</h3>
+						</div>
+
+						<div class="divide-outline-variant/40 divide-y">
+							<div class="flex items-center justify-between gap-4 px-5 py-4">
+								<div class="min-w-0 flex-1">
+									<label
+										for="in-game-radio"
+										class="text-on-surface block cursor-pointer text-sm font-semibold"
+									>
+										In-game radio
+									</label>
+									<p
+										id="in-game-radio-help"
+										class="text-on-surface-variant mt-0.5 text-xs leading-relaxed"
+									>
+										Your Library and playlists become stations in the Maple radio game mod (the first 8 show on the wheel).
+									</p>
+								</div>
+								<label class="shrink-0 cursor-pointer">
+									<Switch
+										id="in-game-radio"
+										bind:checked={inGameRadio}
+										aria-describedby="in-game-radio-help"
+									/>
+								</label>
+							</div>
+							{#if inGameRadio}
+								<div class="flex items-center justify-between gap-4 px-5 py-4">
+									<div class="min-w-0 flex-1">
+										<label
+											for="library-radio"
+											class="text-on-surface block cursor-pointer text-sm font-semibold"
+										>
+											Library station
+										</label>
+										<p
+											id="library-radio-help"
+											class="text-on-surface-variant mt-0.5 text-xs leading-relaxed"
+										>
+											A station that shuffles every song, first on the wheel.
+										</p>
+									</div>
+									<label class="shrink-0 cursor-pointer">
+										<Switch
+											id="library-radio"
+											bind:checked={libraryRadio}
+											aria-describedby="library-radio-help"
+										/>
+									</label>
+								</div>
+								{#if radioAccessMissing && initialInGameRadio}
+									<div class="flex items-center justify-between gap-4 px-5 py-4">
+										<p class="text-on-surface-variant min-w-0 flex-1 text-xs leading-relaxed">
+											Maple needs permission to save the station list in your linked folders.
+										</p>
+										<Button variant="tonal" onclick={allowRadioAccess}>Allow</Button>
+									</div>
+								{/if}
+							{/if}
 						</div>
 					</div>
 				</section>
@@ -1868,6 +2026,17 @@
 		</div>
 	</div>
 {/if}
+
+<Dialog bind:open={unlinkOpen} headline={`Unlink “${unlinkTarget?.handle.name}”?`}>
+	<p>
+		Its songs are removed from your library and playlists. The files in the folder stay where they
+		are.
+	</p>
+	{#snippet buttons()}
+		<Button variant="text" onclick={() => (unlinkOpen = false)}>Cancel</Button>
+		<Button variant="filled" onclick={unlinkSource}>Unlink</Button>
+	{/snippet}
+</Dialog>
 
 <Dialog bind:open={clearDialogOpen} headline="Clear library?">
 	<p>This permanently deletes all music, playlists, and artwork stored on this device.</p>

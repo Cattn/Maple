@@ -5,6 +5,7 @@ import { dir, file, write } from 'opfs-tools';
 import { toast } from '$lib/toast';
 
 export const IMAGE_CHANGED_EVENT = 'maple:image-changed';
+export const LIBRARY_CHANGED_EVENT = 'maple:library-changed';
 export const TRACKS_CHANGED_EVENT = 'maple:tracks-changed';
 export class OPFS {
 	private static albumsCache: Album[] | null = null;
@@ -38,6 +39,9 @@ export class OPFS {
 	private static async writeCache<T>(path: string, cache: T[]): Promise<void> {
 		if (this.deferJsonWrites) return;
 		await write(path, JSON.stringify(cache));
+		if (typeof window !== 'undefined') {
+			window.dispatchEvent(new CustomEvent(LIBRARY_CHANGED_EVENT, { detail: path }));
+		}
 	}
 
 	private static async readTracksCache(): Promise<Song[]> {
@@ -608,6 +612,31 @@ export class OPFS {
 			return deleted;
 		}
 	});
+
+	public static async removeFolderTracks(folderId: string) {
+		const tracks = await this.get().tracks();
+		const removed = new Set(
+			tracks.filter(({ source }) => source?.kind === 'linked-folder' && source.folderId === folderId)
+				.map(({ id }) => id)
+		);
+		if (!removed.size) return removed;
+		const keep = (id: string) => !removed.has(id);
+		const playlists = await this.get().playlists();
+		for (const playlist of playlists) {
+			if (!playlist.tracks?.some((id) => removed.has(id))) continue;
+			playlist.tracks = playlist.tracks.filter(keep);
+			playlist.modifiedAt = Date.now();
+		}
+		await this.writeCache('/playlists/playlists.json', playlists);
+		for (const collection of [...(await this.get().albums()), ...(await this.get().artists())]) {
+			if (collection.tracks) collection.tracks = collection.tracks.filter(keep);
+		}
+		this.tracksCache = tracks.filter(({ id }) => keep(id));
+		await this.flushImport();
+		await this.pruneEmptyCollections();
+		for (const id of removed) await file(`/images/${id}.image`).remove().catch(() => {});
+		return removed;
+	}
 
 	private static async deleteTracksById(ids: string[]) {
 		const deleted: string[] = [];

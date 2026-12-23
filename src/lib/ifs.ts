@@ -47,6 +47,14 @@ export class IFS {
 		return loading;
 	}
 
+	public static async unlinkFolder(id: string) {
+		await navigator.locks.request('maple-linked-folders', async () => {
+			await this.folders.delete(id);
+			this.handles.delete(id);
+			this.folderList.update((folders) => folders.filter((folder) => folder.id !== id));
+		});
+	}
+
 	public static async linkFolder(
 		handle: FileSystemDirectoryHandle,
 		replacement?: { id: string; paths: string[][] }
@@ -54,7 +62,7 @@ export class IFS {
 		return navigator.locks.request('maple-linked-folders', async () => {
 			const replaceId = replacement?.id;
 			const folders = await this.folders.values();
-			if (replaceId && !folders.some((folder) => folder.id === replaceId)) {
+			if (replacement && !replacement.paths.length && !folders.some((folder) => folder.id === replaceId)) {
 				throw new Error('This source is no longer linked.');
 			}
 			for (const folder of folders) {
@@ -241,6 +249,7 @@ export class IFS {
 	}
 
 	public static async openFile(source: LinkedSource): Promise<File> {
+		await this.requestReadAccess([source]);
 		const handle = await this.fileAtPath(await this.getFolder(source.folderId), source.path);
 		return handle.getFile();
 	}
