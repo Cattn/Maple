@@ -154,7 +154,7 @@ async function measureInBrowser(directory, target, add, details) {
 			NODE_ENV: 'production'
 		}
 	);
-	const { send, on, run, freshPage, product } = await openBrowser(directory);
+	const { send, on, run, call, freshPage, product } = await openBrowser(directory);
 	details.browser = product;
 	const lib = (name) => readFileSync(new URL('./lib/' + name, import.meta.url), 'utf8');
 
@@ -206,13 +206,17 @@ async function measureInBrowser(directory, target, add, details) {
 		await delay(500);
 	}
 	async function press(selector, text, button = 'left') {
-		const point = await run(`(() => {
-			const element = __bench.find(${JSON.stringify(selector)}, ${JSON.stringify(text ?? '')});
-			if (!element) throw Error('Nothing to click: ' + ${JSON.stringify(selector + ' ' + (text ?? ''))});
-			element.scrollIntoView({ block: 'nearest' });
-			const { left, top, width, height } = element.getBoundingClientRect();
-			return { x: left + width / 2, y: top + height / 2 };
-		})()`);
+		const point = await call(
+			(selector, text) => {
+				const element = __bench.find(selector, text);
+				if (!element) throw Error('Nothing to click: ' + selector + ' ' + text);
+				element.scrollIntoView({ block: 'nearest' });
+				const { left, top, width, height } = element.getBoundingClientRect();
+				return { x: left + width / 2, y: top + height / 2 };
+			},
+			selector,
+			text ?? ''
+		);
 		const params = { ...point, button, clickCount: 1 };
 		await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...params });
 		await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...params });
@@ -224,9 +228,9 @@ async function measureInBrowser(directory, target, add, details) {
 	}
 	async function link(path) {
 		const selector = `nav a[href="${path}"]`;
-		if (!(await run(`!!__bench.find(${JSON.stringify(selector)})`))) {
+		if (!(await call((selector) => !!__bench.find(selector), selector))) {
 			await press('nav button', 'More');
-			await until(`() => __bench.find(${JSON.stringify(selector)})`);
+			await call((selector) => __bench.until(() => __bench.find(selector)), selector);
 			await delay(300);
 		}
 		return selector;
@@ -234,7 +238,7 @@ async function measureInBrowser(directory, target, add, details) {
 	const card = (place) =>
 		`ul.grid > li:is([aria-posinset="${place}"], :not([aria-posinset]):nth-child(${place})) .name`;
 	const reveal = (selector, text = '') =>
-		run(`__bench.reveal(${JSON.stringify(selector)}, ${JSON.stringify(text)})`);
+		call((selector, text) => __bench.reveal(selector, text), selector, text);
 	async function repeat(work) {
 		for (let i = -warmup; i < runs; i++) {
 			const row = await work(i + warmup);
@@ -354,10 +358,12 @@ async function measureInBrowser(directory, target, add, details) {
 					})
 				);
 				await delay(500);
-				const first = await run(`document.querySelector('ul.grid .name').textContent`);
+				await call(() => {
+					__bench.state.first = document.querySelector('ul.grid .name').textContent;
+				});
 				const sort = await timed(
 					'click',
-					`() => __bench.rows() === ${tracks} && document.querySelector('ul.grid .name').textContent !== ${JSON.stringify(first)}`,
+					`() => __bench.rows() === ${tracks} && document.querySelector('ul.grid .name').textContent !== __bench.state.first`,
 					() => press('button[aria-label^="Sorted"]')
 				);
 				return { searchTypeMs: type.ms, searchClearMs: clear.ms, sortMs: sort.ms };
@@ -537,9 +543,12 @@ async function measureInBrowser(directory, target, add, details) {
 				await press('button', 'Delete');
 				await until(`() => __bench.find('dialog[open] button', 'Delete')`);
 				await delay(400);
+				await call((target) => {
+					__bench.state.deleteName = target;
+				}, name);
 				const { ms } = await timed(
 					'click',
-					`() => __bench.rows() === ${before - 1} && !__bench.find('ul.grid .name', '${name}')`,
+					`() => __bench.rows() === ${before - 1} && !__bench.find('ul.grid .name', __bench.state.deleteName)`,
 					() => press('dialog[open] button', 'Delete')
 				);
 				return { deleteAlbumMs: ms };

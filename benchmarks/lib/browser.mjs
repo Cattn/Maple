@@ -124,6 +124,24 @@ export async function openBrowser(directory) {
 		return result.value;
 	}
 
+	async function call(fn, ...args) {
+		const { result: root } = await send('Runtime.evaluate', { expression: 'globalThis' });
+		try {
+			const { result, exceptionDetails } = await send('Runtime.callFunctionOn', {
+				objectId: root.objectId,
+				functionDeclaration: fn.toString(),
+				arguments: args.map((value) => ({ value })),
+				awaitPromise: true,
+				returnByValue: true
+			});
+			if (exceptionDetails)
+				throw Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+			return result.value;
+		} finally {
+			if (root?.objectId) send('Runtime.releaseObject', { objectId: root.objectId }).catch(() => {});
+		}
+	}
+
 	const { product } = await command('Browser.getVersion');
-	return { send, on, run, freshPage, product };
+	return { send, on, run, call, freshPage, product };
 }
