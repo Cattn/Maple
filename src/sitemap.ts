@@ -16,6 +16,8 @@ export const sitemap = (<const>{
    "/onboard": false,
    "/playlists": true,
    "/playlists/create": false,
+   "/playlists/mix/[slug]": false,
+   "/playlists/mix": true,
    "/playlists/playlist/[slug]": false,
    "/playlists/playlist": true,
    "/register": false,

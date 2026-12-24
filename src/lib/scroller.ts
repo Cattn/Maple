@@ -37,3 +37,20 @@ export function fillScroller(node: HTMLElement) {
 		}
 	};
 }
+
+export function markPosition(root: HTMLElement) {
+	const scroller = findScroller(root);
+	if (!scroller?.scrollTop) return null;
+	const offsetOf = (node: Element) =>
+		node.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+	const mark = [...root.children].find((node) => offsetOf(node) >= 0) ?? root.lastElementChild;
+	if (!mark) return null;
+	const offset = offsetOf(mark);
+	return () => {
+		const observer = new ResizeObserver(() => {
+			observer.disconnect();
+			scroller.scrollTop += offsetOf(mark) - offset;
+		});
+		observer.observe(root);
+	};
+}

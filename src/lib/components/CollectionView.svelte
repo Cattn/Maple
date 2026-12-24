@@ -36,6 +36,7 @@
 		details = [],
 		albums = [],
 		creating = false,
+		mix,
 		picked = new SvelteSet(),
 		onSave,
 		onCancel,
@@ -60,6 +61,7 @@
 		details?: string[];
 		albums?: Album[];
 		creating?: boolean;
+		mix?: { saved: boolean; onToggle: () => void; onCopy: () => Promise<void> };
 		picked?: SvelteSet<string>;
 		onSave?: (name: string, description: string, image: Blob | null) => Promise<void>;
 		onCancel?: () => void;
@@ -80,6 +82,10 @@
 		send: 'M7 23q-.825 0-1.412-.587T5 21V3q0-.825.588-1.412T7 1h10q.825 0 1.413.588T19 3v3.1q.45.175.725.55T20 7.5v2q0 .475-.275.85T19 10.9V21q0 .825-.587 1.413T17 23zm0-2h10V3H7zm1-10v2h4.15l-1.55 1.6L12 16l4-4l-4-4l-1.4 1.4l1.55 1.6z',
 		trash:
 			'M7 21q-.825 0-1.412-.587T5 19V6H4V4h5V3h6v1h5v2h-1v13q0 .825-.587 1.413T17 21zM17 6H7v13h10zM9 17h2V8H9zm4 0h2V8h-2z',
+		bookmark:
+			'M5 21V5q0-.825.588-1.412T7 3h10q.825 0 1.413.588T19 5v16l-7-3zm2-3.05l5-2.15l5 2.15V5H7z',
+		bookmarked: 'M5 21V5q0-.825.588-1.412T7 3h10q.825 0 1.413.588T19 5v16l-7-3z',
+		copy: 'M9 18q-.825 0-1.412-.587T7 16V4q0-.825.588-1.412T9 2h9q.825 0 1.413.588T20 4v12q0 .825-.587 1.413T18 18zm0-2h9V4H9zm-4 6q-.825 0-1.412-.587T3 20V6h2v14h11v2z',
 		photo:
 			'M5 21q-.825 0-1.412-.587T3 19V5q0-.825.588-1.412T5 3h8v2H5v14h14v-8h2v8q0 .825-.587 1.413T19 21zm1-4h12l-3.75-5l-3 4L9 13zm11-8V7h-2V5h2V3h2v2h2v2h-2v2z'
 	};
@@ -111,11 +117,15 @@
 	];
 	const ALBUM_CACHE = 'artist-albums';
 	const KIND_NAMES = { playlist: 'Playlist', album: 'Album', artist: 'Artist' };
-	const SORT_CACHE = untrack(() => `${kind}-tracks`);
+	const SORT_CACHE = untrack(() => `${mix ? 'mix' : kind}-tracks`);
 	const isAlbum = $derived(kind === 'album');
 	const isArtist = $derived(kind === 'artist');
-	const kindName = $derived(KIND_NAMES[kind]);
-	const hasTools = $derived(!!onSend || !!onSave);
+	const kindName = $derived(mix ? 'Mix' : KIND_NAMES[kind]);
+	const sourceType = $derived(mix ? 'custom' : kind);
+	const sortOptions = $derived(
+		mix ? [{ ...SORTS[kind][0], name: 'Mix order' }, ...SORTS[kind].slice(1)] : SORTS[kind]
+	);
+	const hasTools = $derived(!!onSend || !!onSave || !!mix);
 
 	const touch = new MediaQuery('(max-width: 767.98px), (pointer: coarse)');
 
@@ -178,14 +188,14 @@
 	const isSource = $derived(
 		!!collection &&
 			!$isRemote &&
-			$queueState.source.type === kind &&
+			$queueState.source.type === sourceType &&
 			$queueState.source.id === collection.id
 	);
 	const playing = $derived(isSource && $viewPlaying);
 
 	function playFrom(list: Song[], start: Song) {
 		void startPlayback([...list], start, {
-			type: kind,
+			type: sourceType,
 			id: collection?.id,
 			label: collection?.name ?? kindName
 		});
@@ -564,16 +574,44 @@
 								>
 									{@render icon(ICONS.queue)} Queue
 								</button>
-								<button
-									type="button"
-									use:press
-									class="tool focus-none"
-									disabled={!items.length}
-									title="Send to a device"
-									onclick={onSend}
-								>
-									{@render icon(ICONS.send)} Send
-								</button>
+								{#if onSend}
+									<button
+										type="button"
+										use:press
+										class="tool focus-none"
+										disabled={!items.length}
+										title="Send to a device"
+										onclick={onSend}
+									>
+										{@render icon(ICONS.send)} Send
+									</button>
+								{/if}
+								{#if mix}
+									<button
+										type="button"
+										use:press
+										class={['tool focus-none', mix.saved && 'on']}
+										disabled={!collection}
+										aria-pressed={mix.saved}
+										title={mix.saved
+											? 'Remove from Playlists'
+											: 'Keep in Playlists and let it update'}
+										onclick={mix.onToggle}
+									>
+										{@render icon(mix.saved ? ICONS.bookmarked : ICONS.bookmark)}
+										{mix.saved ? 'Saved' : 'Save'}
+									</button>
+									<button
+										type="button"
+										use:press
+										class="tool focus-none"
+										disabled={!items.length}
+										title="Copy to a playlist that stays as it is now"
+										onclick={mix.onCopy}
+									>
+										{@render icon(ICONS.copy)} Copy
+									</button>
+								{/if}
 								{#if onSave}
 									<button
 										type="button"
@@ -759,9 +797,9 @@
 									<SearchField
 										bind:this={searchField}
 										bind:value={query}
-										label="Search this {kind}"
+										label="Search this {kindName.toLowerCase()}"
 									/>
-									<SortControls options={SORTS[kind]} bind:sortKey bind:descending />
+									<SortControls options={sortOptions} bind:sortKey bind:descending />
 								</div>
 							{/if}
 							{#if onAdd}
@@ -780,16 +818,18 @@
 						{#if loaded && !items.length}
 							{@render blank(
 								ICONS.note,
-								`This ${kind} is empty`,
+								`This ${kindName.toLowerCase()} is empty`,
 								onAdd
 									? 'Add tracks from your library to get it going.'
-									: 'Its tracks may have been deleted from this device.'
+									: mix
+										? 'Nothing in your library fits it right now.'
+										: 'Its tracks may have been deleted from this device.'
 							)}
 						{:else if needle && !shown.length}
 							{@render blank(
 								ICONS.search,
 								'No matches',
-								`Nothing in this ${kind} matches “${query.trim()}”.`
+								`Nothing in this ${kindName.toLowerCase()} matches “${query.trim()}”.`
 							)}
 						{:else}
 							<ul
@@ -1400,6 +1440,11 @@
 
 	.tool:global([data-pressed]) {
 		border-radius: 0.75rem;
+	}
+
+	.tool.on {
+		background: rgb(var(--m3-scheme-secondary-container));
+		color: rgb(var(--m3-scheme-on-secondary-container));
 	}
 
 	.tool.danger {

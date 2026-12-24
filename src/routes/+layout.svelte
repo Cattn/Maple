@@ -30,6 +30,8 @@
 	import ConnectPanel from '$lib/components/ConnectPanel.svelte';
 	import { hasLyrics } from '$lib/lyrics';
 	import { startRadio } from '$lib/radio';
+	import { startSession } from '$lib/session';
+	import { setSidePanelOpen } from '$lib/sidePanel';
 
 	let { children, data } = $props();
 	const initialSession = browser ? loadSession() : null;
@@ -48,6 +50,7 @@
 	const showLyrics = $derived(lyricsOpen && hasLyrics($activeSong));
 	const onboarding = $derived($page.url.pathname === '/onboard');
 	const showSidePanel = $derived(!onboarding && (queueOpen || showLyrics || connectOpen));
+	setSidePanelOpen(() => showSidePanel);
 	const immersiveMobile = $derived(onboarding || $page.url.pathname === '/wrapped');
 	const desktopLayout = new MediaQuery('min-width: 768px');
 	const mobileToastOffset = $derived({
@@ -115,6 +118,8 @@
 	});
 
 	onMount(() => startRadio());
+
+	onMount(() => startSession());
 
 	onMount(() => {
 		const refreshSession = () => {

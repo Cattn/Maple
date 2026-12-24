@@ -6,7 +6,9 @@
 	import SearchField from './SearchField.svelte';
 	import SortControls from './SortControls.svelte';
 	import { albums, artists, playlists, refreshLibrary, tracks } from '$lib/global.svelte';
-	import { sortCache, title } from '$lib/store';
+	import { get } from 'svelte/store';
+	import { findMix, savedMixes, type Mix } from '$lib/mixes';
+	import { sortCache, stats, statsLoaded, title } from '$lib/store';
 	import type { CollectionKind } from '$lib/collections';
 	import { fillScroller } from '$lib/scroller';
 	import { sortItems } from '$lib/sort';
@@ -68,7 +70,25 @@
 	let searchField = $state<SearchField>();
 	let list = $state<HTMLUListElement>();
 
-	const all = $derived<Item[]>(view.items());
+	const mixes = $derived.by(() => {
+		if (kind !== 'playlist' || !$statsLoaded) return [];
+		const songs = tracks();
+		return $savedMixes.flatMap(({ id, at }): { mix: Mix; item: Playlist }[] => {
+			const mix = untrack(() => findMix(id, songs, get(stats)));
+			if (!mix) return [];
+			const item = {
+				id: `mix:${id}`,
+				name: mix.title,
+				description: '',
+				tracks: mix.songs.map((song) => song.id),
+				image: mix.cover?.image,
+				createdAt: at,
+				modifiedAt: at
+			};
+			return [{ mix, item }];
+		});
+	});
+	const all = $derived<Item[]>([...view.items(), ...mixes.map(({ item }) => item)]);
 	const sorted = $derived(sortItems(all, sortKey as keyof Item, descending));
 	const needle = $derived(query.trim().toLowerCase());
 	const shown = $derived(
@@ -179,6 +199,7 @@
 				{/if}
 				{#each rendered.entries as { item, index, margin } (item.id)}
 					{@const count = countTracks(item)}
+					{@const mix = mixes.find((entry) => entry.item.id === item.id)?.mix}
 					<li
 						aria-posinset={index + 1}
 						aria-setsize={rendered.count}
@@ -188,7 +209,8 @@
 							{kind}
 							{item}
 							playable={count > 0}
-							caption={caption(item, count)}
+							caption={mix ? `Mix · ${caption(item, count)}` : caption(item, count)}
+							{mix}
 							queue={kind === 'track' ? (shown as Song[]) : undefined}
 						/>
 					</li>

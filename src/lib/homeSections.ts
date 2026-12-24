@@ -1,0 +1,67 @@
+import { get } from 'svelte/store';
+import {
+	jumpBackIn,
+	listeningWeek,
+	newAlbums,
+	pickAlbums,
+	spotlight,
+	startedAlbums,
+	topArtists,
+	type HomeCard,
+	type Library
+} from '$lib/home';
+import { buildMixes, libraryDecades, savedMixes } from '$lib/mixes';
+import { viewSong } from '$lib/nowPlaying';
+import { savedSession, sourceVisits } from '$lib/session';
+import { queueState, recentlyPlayed, stats } from '$lib/store';
+import type { Song } from '$lib/types';
+
+export function buildHome(library: Library) {
+	const { tracks, albums, artists } = library;
+	const history = get(stats);
+	const byId = new Map(tracks.map((song) => [song.id, song]));
+	const played = get(recentlyPlayed)
+		.map((song) => song && byId.get(song.id))
+		.filter((song): song is Song => !!song);
+	const session = get(savedSession)?.snapshot;
+	const top =
+		byId.get(get(viewSong).id) ?? byId.get(session?.current.id ?? '') ?? played[0] ?? null;
+	const source = get(queueState).source.id ?? (get(viewSong).id ? '' : session?.source.id);
+	const seen = new Set([
+		source,
+		...albums.filter(({ tracks }) => top && tracks?.includes(top.id)).map(({ id }) => id)
+	]);
+	const take = (cards: HomeCard[], least: number) => {
+		const left = cards.filter(({ item }) => !seen.has(item.id)).slice(0, 8);
+		if (left.length < least) return [];
+		for (const { item } of left) seen.add(item.id);
+		return left;
+	};
+	const mixes = buildMixes(tracks, history, get(savedMixes));
+	const cards = take(jumpBackIn(library, get(sourceVisits), history), 3);
+	const songs = played.filter(({ id }) => id !== top?.id);
+	const returning = cards.length > 0;
+	const albumsLeft = take(returning ? newAlbums(albums, history) : pickAlbums(albums), 2);
+	const started = take(startedAlbums(library, history), 2);
+	const favourites = take(topArtists(artists, history), 3);
+	const days = listeningWeek(history.dailySeconds);
+	const week = days.filter(({ seconds }) => seconds > 0).length > 1 ? days : null;
+	const known = new Set([
+		top?.artist ?? '',
+		...favourites.map(({ item }) => item.name),
+		...mixes.map(({ title }) => title)
+	]);
+	const decades = libraryDecades(tracks);
+	return {
+		mixes,
+		cards,
+		songs: songs.length >= 3 ? songs.slice(0, 9) : [],
+		returning,
+		started,
+		favourites,
+		albumsLeft,
+		week,
+		artist: week ? null : spotlight(library, history, known),
+		decades: decades.length > 1 ? decades : []
+	};
+}

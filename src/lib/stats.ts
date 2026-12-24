@@ -30,7 +30,22 @@ export type StatsSnapshot = {
 	songLastPlayedAt: Record<string, string>;
 	dateAdded: Record<string, string>;
 	uniqueSongIds: string[];
+	dailySeconds: Record<string, number>;
 };
+
+const DAYS_KEPT = 60;
+
+export function dayKey(date: Date) {
+	const pad = (value: number) => String(value).padStart(2, '0');
+	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function addToDay(days: Record<string, number>, seconds: number) {
+	const today = dayKey(new Date());
+	const next = { ...days, [today]: (days[today] ?? 0) + seconds };
+	if (today in days) return next;
+	return Object.fromEntries(Object.entries(next).sort().slice(-DAYS_KEPT));
+}
 
 const createDefaultStats = (): StatsSnapshot => ({
 	playCount: 0,
@@ -59,7 +74,8 @@ const createDefaultStats = (): StatsSnapshot => ({
 	songFirstPlayedAt: {},
 	songLastPlayedAt: {},
 	dateAdded: {},
-	uniqueSongIds: []
+	uniqueSongIds: [],
+	dailySeconds: {}
 });
 
 export function normalizeStats(partial?: Partial<StatsSnapshot> | null): StatsSnapshot {
@@ -79,7 +95,8 @@ export function normalizeStats(partial?: Partial<StatsSnapshot> | null): StatsSn
 		songFirstPlayedAt: { ...defaults.songFirstPlayedAt, ...partial.songFirstPlayedAt },
 		songLastPlayedAt: { ...defaults.songLastPlayedAt, ...partial.songLastPlayedAt },
 		dateAdded: { ...defaults.dateAdded, ...partial.dateAdded },
-		uniqueSongIds: Array.isArray(partial.uniqueSongIds) ? partial.uniqueSongIds : []
+		uniqueSongIds: Array.isArray(partial.uniqueSongIds) ? partial.uniqueSongIds : [],
+		dailySeconds: { ...defaults.dailySeconds, ...partial.dailySeconds }
 	};
 }
 
@@ -141,6 +158,7 @@ class StatsManager {
 		this.apply((state) => {
 			state.secondsListened += seconds;
 			state.minutesListened = Math.floor(state.secondsListened / 60);
+			state.dailySeconds = addToDay(state.dailySeconds, seconds);
 			state.perSourceSeconds = {
 				...state.perSourceSeconds,
 				[sourceType]: (state.perSourceSeconds[sourceType] ?? 0) + seconds

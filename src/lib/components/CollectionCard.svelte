@@ -1,6 +1,9 @@
 <script lang="ts">
 	import type { Album, Artist, Playlist, Song } from '$lib/types';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { collectionSongs, type CollectionKind } from '$lib/collections';
+	import { mixSlug, playMix, type Mix } from '$lib/mixes';
 	import { isRemote, viewPlaying, viewSong } from '$lib/nowPlaying';
 	import { startPlayback, togglePlay } from '$lib/player';
 	import { PLAYER_ICONS as ICONS, press } from '$lib/playerUi';
@@ -13,13 +16,15 @@
 		item,
 		caption,
 		playable = true,
-		queue = []
+		queue = [],
+		mix
 	}: {
 		kind: CollectionKind | 'track';
 		item: Playlist | Album | Artist | Song;
 		caption: string;
 		playable?: boolean;
 		queue?: Song[];
+		mix?: Mix;
 	} = $props();
 
 	const LIBRARY = { type: 'tracks', label: 'Library' } as const;
@@ -29,7 +34,9 @@
 	const current = $derived(
 		kind === 'track'
 			? $viewSong.id === item.id
-			: !$isRemote && $queueState.source.type === kind && $queueState.source.id === item.id
+			: !$isRemote &&
+					$queueState.source.type === (mix ? 'custom' : kind) &&
+					$queueState.source.id === (mix?.id ?? item.id)
 	);
 	const playing = $derived(current && $viewPlaying);
 	const cardProps = $derived(
@@ -48,6 +55,10 @@
 			togglePlay();
 			return;
 		}
+		if (mix) {
+			await playMix(mix);
+			return;
+		}
 		if (kind === 'track') {
 			await startPlayback([...queue], item.id, LIBRARY);
 			return;
@@ -56,14 +67,17 @@
 		if (!songs.length) return;
 		await startPlayback(songs, songs[0], { type: kind, id: item.id, label: name });
 	}
+
+	function openMix() {
+		if (mix) void goto(resolve('/playlists/mix/[slug]', { slug: mixSlug(mix.id) }));
+	}
 </script>
 
 {#snippet icon(d: string)}
 	<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" {d} /></svg>
 {/snippet}
 
-<Track {...cardProps} type={kind}>
-	{#snippet card()}
+{#snippet card()}
 		<div class={['card', current && 'current']}>
 			<div class="cover">
 				<Artwork
@@ -93,8 +107,22 @@
 				</p>
 			</div>
 		</div>
-	{/snippet}
-</Track>
+{/snippet}
+
+{#if mix}
+	<div
+		class="mix-card focus-none"
+		role="link"
+		tabindex="0"
+		aria-label={name}
+		onclick={openMix}
+		onkeydown={(e) => e.target === e.currentTarget && e.key === 'Enter' && openMix()}
+	>
+		{@render card()}
+	</div>
+{:else}
+	<Track {...cardProps} type={kind} {card} />
+{/if}
 
 <style>
 	button {
@@ -136,6 +164,17 @@
 		flex: none;
 		width: 1.25rem;
 		height: 1.25rem;
+	}
+
+	.mix-card {
+		border-radius: 1.5rem;
+		cursor: pointer;
+		user-select: none;
+	}
+
+	.mix-card:focus-visible {
+		outline: 3px solid rgb(var(--m3-scheme-primary));
+		outline-offset: -3px;
 	}
 
 	.card {

@@ -13,6 +13,7 @@ export const pendingRequests = writable<FriendRequests>({ incoming: [], outgoing
 export const friends = writable<Friend[]>([]);
 export const onlineFriends = writable<ReadonlySet<string>>(new Set());
 export const isLoggedIn = writable(false);
+export const sessionReady = writable(false);
 /** The "socket" preference. socketManager connects or disconnects whenever it changes. */
 export const socketEnabled = writable(UserSettings.preferences.socket);
 /** The "p2p" preference. While it's off this device doesn't register, so it can't send or receive. */
@@ -311,6 +312,7 @@ if (browser) {
 
 const STATS_SAVE_INTERVAL_MS = 12_000;
 let statsReady = false;
+export const statsLoaded = writable(false);
 let statsSaveTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingStats: StatsSnapshot | null = null;
 
@@ -339,6 +341,7 @@ const loadStats = async () => {
 		stats.set(normalizeStats(stored));
 	}
 	statsReady = true;
+	statsLoaded.set(true);
 };
 loadStats();
 
