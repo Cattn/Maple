@@ -21,6 +21,7 @@ const { values } = parseArgs({
 	options: {
 		tests: { type: 'string', default: 'all' },
 		runs: { type: 'string', default: '5' },
+		warmup: { type: 'string', default: '1' },
 		'idle-ms': { type: 'string', default: '5000' },
 		'api-port': { type: 'string' },
 		'frontend-port': { type: 'string' },
@@ -29,9 +30,17 @@ const { values } = parseArgs({
 	}
 });
 const runs = Number(values.runs),
+	warmup = Number(values.warmup),
 	idle = Number(values['idle-ms']);
-if (!Number.isSafeInteger(runs) || runs < 1 || !Number.isSafeInteger(idle) || idle < 0)
-	throw Error('Invalid runs or idle delay');
+if (
+	!Number.isSafeInteger(runs) ||
+	runs < 1 ||
+	!Number.isSafeInteger(warmup) ||
+	warmup < 0 ||
+	!Number.isSafeInteger(idle) ||
+	idle < 0
+)
+	throw Error('Invalid runs, warmup or idle delay');
 const available = ['html', 'connect', 'reconnect', 'manifest', 'transfer'];
 const requestedTests = values.tests.split(',').map((name) => name.trim());
 if (requestedTests.some((name) => name !== 'all' && !available.includes(name)))
@@ -84,8 +93,8 @@ const report =
 	(port === 3100 && web === 5174
 		? 'benchmarks/results.json'
 		: `benchmarks/results-${port}-${web}.json`);
-const api = 'http://localhost:' + port;
-const origin = 'http://localhost:' + web;
+const api = `http://${host}:${port}`;
+const origin = `http://${host}:${web}`;
 process.env.PUBLIC_API_URL = api;
 process.env.PUBLIC_PEER_SERVER = api + '/peerjs';
 const dir = mkdtempSync(join(tmpdir(), 'maple-bench-'));
@@ -197,7 +206,7 @@ try {
 							res.setHeader('Content-Type', 'text/html; charset=utf-8');
 							res.end(
 								'<pre>Running Maple benchmarks…</pre><script>window.settings=' +
-									JSON.stringify({ api, runs, idle, tests }) +
+									JSON.stringify({ api, runs, warmup, idle, tests }) +
 									'</script><script type="module" src="/benchmarks/browser.js"></script>'
 							);
 						} else if (
@@ -250,7 +259,7 @@ try {
 			console.error('Benchmark timed out. Retry with --manual to inspect the page.');
 			void stop(1);
 		},
-		120000 + runs * (idle + 60000)
+		120000 + (runs + warmup) * (idle + 60000)
 	).unref();
 } catch (error) {
 	console.error(error);
