@@ -11,12 +11,13 @@ import type {
 } from '../types/playback.js';
 import type { ListeningProfile, ListeningRecord } from '../types/profile.js';
 import type { MapleServer, MapleSocket } from '../types/socket.js';
-import type { Activity, DiscordManager } from '../user/discord.js';
+import type { DiscordManager, Presence } from '../user/discord.js';
 import type { FriendshipManager } from '../user/friendships.js';
 import type { ProfileManager } from '../user/profiles.js';
 import { accountRoom, audience } from './io.js';
 
 const LEASE_MS = 90000;
+const PAGEHIDE_WINDOW_MS = 2000;
 const SEEK_SECONDS = 2;
 const DISCORD_TEXT_LENGTH = 128;
 const DEFAULT_COVER = 'https://play.maple.music/web-app-manifest-512x512.png';
@@ -45,6 +46,10 @@ function positionNow(playback: Playback) {
 
 export class PlaybackManager {
 	private readonly playbacks = new Map<string, Playback>();
+	private readonly recentStops = new Map<
+		string,
+		{ owner: MapleSocket; discord: boolean; at: number }
+	>();
 
 	constructor(
 		private readonly io: MapleServer,
@@ -58,6 +63,7 @@ export class PlaybackManager {
 		const id = client.data.user.id;
 		const { playbackId, discord = true, playing, position, playbackRate, ...track } = start;
 		if (!this.profiles.recordPlay(id, track)) return false;
+		this.recentStops.delete(id);
 		clearTimeout(this.playbacks.get(id)?.lease);
 		this.playbacks.set(id, {
 			...track,
@@ -97,22 +103,25 @@ export class PlaybackManager {
 			lease: this.lease(id)
 		});
 		if (changed) this.publish(id);
-		else this.discord.show(id, this.activity(id));
+		else this.discord.show(id, this.presence(id));
 		return true;
 	}
 
 	stop(client: MapleSocket, { playbackId }: PlaybackStop) {
-		if (!this.owned(client, playbackId)) return false;
-		this.end(client.data.user.id);
+		const playback = this.owned(client, playbackId);
+		if (!playback) return false;
+		const id = client.data.user.id;
+		this.recentStops.set(id, { owner: client, discord: playback.discord, at: Date.now() });
+		this.end(id, 'stopped');
 		return true;
 	}
 
-	end(id: string) {
+	end(id: string, reason: 'stopped' | 'disconnected' = 'stopped') {
 		const playback = this.playbacks.get(id);
 		if (!playback) return;
 		clearTimeout(playback.lease);
 		this.playbacks.delete(id);
-		this.publish(id, true);
+		this.publish(id, true, playback.discord ? reason : null);
 	}
 
 	connect(client: MapleSocket) {
@@ -128,7 +137,18 @@ export class PlaybackManager {
 
 	disconnect(client: MapleSocket) {
 		const id = client.data.user.id;
-		if (this.playbacks.get(id)?.owner === client) this.end(id);
+		if (this.playbacks.get(id)?.owner === client) {
+			this.recentStops.delete(id);
+			this.end(id, 'disconnected');
+			return;
+		}
+		const stopped = this.recentStops.get(id);
+		if (stopped?.owner === client) {
+			this.recentStops.delete(id);
+			if (stopped.discord && Date.now() - stopped.at <= PAGEHIDE_WINDOW_MS) {
+				this.discord.show(id, 'disconnected');
+			}
+		}
 	}
 
 	storeArtwork(user: SessionUser, playbackId: string, image: Buffer) {
@@ -177,7 +197,7 @@ export class PlaybackManager {
 	}
 
 	private lease(id: string) {
-		return setTimeout(() => this.end(id), LEASE_MS);
+		return setTimeout(() => this.end(id, 'disconnected'), LEASE_MS);
 	}
 
 	private current(id: string): CurrentPlayback | null {
@@ -195,9 +215,10 @@ export class PlaybackManager {
 		};
 	}
 
-	private activity(id: string): Activity | null {
+	private presence(id: string): Presence {
 		const playback = this.playbacks.get(id);
-		if (!playback?.discord || !playback.playing) return null;
+		if (!playback?.discord) return null;
+		if (!playback.playing) return 'paused';
 		const { title, artist, artwork, position, duration, playbackRate, receivedAt } = playback;
 		const start = Math.round(receivedAt - (position / playbackRate) * 1000);
 		const cover = artwork && this.links.url(id, artwork);
@@ -214,7 +235,7 @@ export class PlaybackManager {
 		};
 	}
 
-	private publish(id: string, ownership = false) {
+	private publish(id: string, ownership = false, presence: Presence = this.presence(id)) {
 		const playback = this.playbacks.get(id);
 		if (ownership) {
 			this.io
@@ -222,7 +243,7 @@ export class PlaybackManager {
 				.emit('playbackOwnership', { playbackId: playback?.playbackId ?? null });
 		}
 		this.publishListening(id);
-		this.discord.show(id, this.activity(id));
+		this.discord.show(id, presence);
 	}
 
 	private publishListening(id: string, visibilityChanged = false) {
