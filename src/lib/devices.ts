@@ -2,7 +2,7 @@ import { derived, writable, get, type Readable, type Writable } from 'svelte/sto
 import { toast } from '$lib/toast';
 import { v4 as uuidv4, validate as isUuid } from 'uuid';
 
-import type { DeviceType, OwnDevice, PeerClientEvents, TransferBatch } from '$shared/types/peer';
+import type { DeviceType, IceServer, OwnDevice, PeerClientEvents, TransferBatch } from '$shared/types/peer';
 import { DEVICE_PROTOCOL, senderPeerId } from '$shared/types/peer';
 import type { TransferBatchTrack, TransferEnded, TransferFile } from '$shared/types/peer';
 import type { TransferOffer, TransferReply, ManifestReply } from '$shared/types/peer';
@@ -386,12 +386,13 @@ function recordIncoming(
 function openPeer(
 	transferId: string,
 	peerId: string,
+	iceServers?: IceServer[],
 	onConnection?: (conn: DataConnection) => void
 ): Promise<Peer> {
 	const opening = (async () => {
 		if (!browser) throw new Error('Peers can only be opened in the browser.');
 		// peerjs needs browser APIs and breaks server rendering, so it loads only when needed.
-		const peer = (await import('./peerManager')).createPeer(PEER_SERVER, peerId);
+		const peer = (await import('./peerManager')).createPeer(PEER_SERVER, peerId, iceServers);
 		if (onConnection) peer.on('connection', onConnection);
 		await new Promise<void>((resolve, reject) => {
 			peer.once('open', () => resolve());
@@ -601,7 +602,7 @@ export function watchDevices(client: MapleSocket) {
 			}
 		}
 	});
-	client.on('peer:decision', ({ transferId, accepted }) => {
+	client.on('peer:decision', ({ transferId, accepted, iceServers }) => {
 		const offer = outgoing.find(transferId);
 		if (offer?.status !== 'pending' || offer.cancelling) return;
 		if (!accepted) return endOutgoing(offer, 'cancelled');
@@ -618,7 +619,9 @@ export function watchDevices(client: MapleSocket) {
 			outgoingBatch.set(sending);
 			showBatchSending(sending);
 		}
-		openPeer(transferId, senderPeerId(transferId)).catch(() => failOutgoing(transferId, NO_PEER_SERVER));
+		openPeer(transferId, senderPeerId(transferId), iceServers).catch(() =>
+			failOutgoing(transferId, NO_PEER_SERVER)
+		);
 	});
 	client.on('peer:connect', async ({ transferId }) => {
 		const opening = peers.get(transferId);
@@ -865,7 +868,7 @@ export async function answerOffer(id: string, accepted: boolean) {
 	if (incoming.find(id)?.status !== 'answering') return; // it ended meanwhile; keep that reason
 	if (reply.ok) {
 		incoming.update(id, { status: 'accepted' });
-		return startReceiving(transfer.offer);
+		return startReceiving(transfer.offer, reply.iceServers);
 	}
 	incoming.update(id, { status: 'failed', error: reply.error });
 	recordIncoming(transfer, 'failed', reply.error);
@@ -874,14 +877,14 @@ export async function answerOffer(id: string, accepted: boolean) {
 	void cancelTransfer(id); // so the sender isn't left waiting for this file
 	endIncomingBatch(transfer.batchId, 'failed', reply.error);
 }
-async function startReceiving(offer: TransferOffer) {
+async function startReceiving(offer: TransferOffer, iceServers?: IceServer[]) {
 	const id = offer.id;
 	// Loaded before listening, so nothing is awaited between connecting and the start message.
 	const { receiveStart, receiveChunks } = await import('./peerManager');
 	if (incoming.find(id)?.status !== 'accepted') return;
 	const stale = () => peers.get(id) !== opening;
 	let connected = false;
-	const opening = openPeer(id, id, async (conn) => {
+	const opening = openPeer(id, id, iceServers, async (conn) => {
 		if (connected || conn.peer !== senderPeerId(id)) return conn.close();
 		connected = true;
 
@@ -1492,13 +1495,14 @@ export function formatSize(bytes: number): string {
 }
 
 type Requests = 'peer:offer' | 'peer:respond' | 'peer:cancel' | 'peer:finish';
+type ReplyTo<E extends Requests> = Parameters<Parameters<PeerClientEvents[E]>[1]>[0];
 async function request<E extends Requests>(
 	event: E,
 	payload: Parameters<PeerClientEvents[E]>[0]
-): Promise<TransferReply> {
+): Promise<ReplyTo<E> | typeof OFFLINE | typeof NO_REPLY> {
 	if (!socket?.connected) return OFFLINE;
 	const timed = socket.timeout(OFFER_TIMEOUT_MS) as unknown as {
-		emitWithAck(...args: unknown[]): Promise<TransferReply>;
+		emitWithAck(...args: unknown[]): Promise<ReplyTo<E>>;
 	};
 	return timed.emitWithAck(event, payload).catch(() => NO_REPLY);
 }
