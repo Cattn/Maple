@@ -24,7 +24,7 @@
 	import TransfersList from '$lib/components/TransfersList.svelte';
 	import DevicesList from '$lib/components/DevicesList.svelte';
 	import SelectTracks from '$lib/components/SelectTracks.svelte';
-	import { devices } from '$lib/devices';
+	import { transferDevices } from '$lib/devices';
 
 	const REQUESTS_HIDDEN_KEY = 'friends.requestsHidden';
 
@@ -518,7 +518,7 @@
 					>
 						<span>{tab.label}</span>
 						<!-- device count next to the tab -->
-						{#if tab.id === 'devices' && $devices.length > 0}
+						{#if tab.id === 'devices' && $transferDevices.length > 0}
 							<span
 								class={[
 									'rounded-full px-1.5 py-0.5 text-[10px] leading-none font-bold',
@@ -527,7 +527,7 @@
 										: 'bg-surface-container-highest text-on-surface-variant'
 								]}
 							>
-								{$devices.length}
+								{$transferDevices.length}
 							</span>
 						{/if}
 					</button>

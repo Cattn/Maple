@@ -24,6 +24,8 @@ export interface OwnDevice {
     capabilities: DeviceCapabilities;
     protocol: number;
     app?: AppIdentity;
+    group?: string;
+    host?: string;
 }
 
 export interface TransferFile {
@@ -90,6 +92,7 @@ export interface TransferEnded {
 
 export interface DeviceRegistration {
 	id: string;
+	host?: string;
 	name: string;
 	deviceType: DeviceType;
     trackCount?: number;
