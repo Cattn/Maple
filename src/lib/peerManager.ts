@@ -10,6 +10,7 @@ import {
 	type TransferredPlaylistMetadata,
 	type TransferredTrackMetadata
 } from './types';
+import type { IceServer } from '$shared/types/peer';
 import { createSHA256 } from 'hash-wasm';
 import * as z from 'zod';
 
@@ -23,9 +24,10 @@ const READ_BLOCK_BYTES = 16 * CHUNK_SIZE;
 
 const CONNECT_TIMEOUT = 15_000;
 
-const ICE_SERVERS: RTCIceServer[] = [
-	{ urls: 'stun:stun.l.google.com:19302' },
-	{ urls: 'stun:stun.cloudflare.com:3478' }
+// Used when the server has no TURN server. Set explicitly because PeerJS's own defaults include
+// TURN servers that no longer exist.
+const DEFAULT_ICE_SERVERS: IceServer[] = [
+	{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }
 ];
 
 const offeredWindows = new WeakMap<DataConnection, number>();
@@ -90,7 +92,7 @@ function parseArtwork(value: unknown): TransferredArtwork | undefined {
 	return { bytes: buffer, type };
 }
 
-export function createPeer(serverUrl: string, id: string) {
+export function createPeer(serverUrl: string, id: string, iceServers = DEFAULT_ICE_SERVERS) {
     const url = new URL(serverUrl);
     const secure = url.protocol === 'https:';
 
@@ -99,7 +101,7 @@ export function createPeer(serverUrl: string, id: string) {
         port: url.port ? Number(url.port) : secure ? 443 : 80,
         path: url.pathname,
         secure: secure,
-        config: { iceServers: ICE_SERVERS }
+        config: { iceServers }
     });
 
     peer.on('error', (error) => console.error('[PeerJS] peer error:', error));

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../config.js';
 import { apiRoot, databasePath } from '../storage/config.js';
-import { testEnv } from './harness.js';
+import { testEnv, turnEnv } from './harness.js';
 
 const expectedRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const devEnv = { BETTER_AUTH_SECRET: testEnv.BETTER_AUTH_SECRET };
@@ -108,5 +108,53 @@ test('config accepts a deployment port and rejects invalid ports', () => {
 	assert.equal(loadConfig({ ...testEnv, PORT: '8080' }, false).port, 8080);
 	for (const port of ['0', '-1', '65536', '3.5', 'invalid']) {
 		assert.throws(() => loadConfig({ ...testEnv, PORT: port }, false), /PORT/);
+	}
+});
+
+test('TURN is off until its URLs and secret are both set', () => {
+	assert.equal(loadConfig(testEnv, false).turn, undefined);
+	const blank = { ...testEnv, TURN_URLS: '', TURN_SECRET: '', TURN_TTL_SECONDS: '' };
+	assert.equal(loadConfig(blank, false).turn, undefined);
+	const { TURN_URLS, TURN_SECRET } = turnEnv;
+	assert.throws(() => loadConfig({ ...testEnv, TURN_URLS }, false), /set together/);
+	assert.throws(() => loadConfig({ ...testEnv, TURN_SECRET }, false), /set together/);
+	assert.deepEqual(loadConfig({ ...testEnv, ...turnEnv }, false).turn, {
+		urls: ['turn:turn.example.test:3478?transport=udp', 'turns:turn.example.test:5349'],
+		secret: TURN_SECRET,
+		ttlSeconds: 600
+	});
+});
+
+test('config rejects unusable TURN settings without printing the secret', () => {
+	const load = (env: Record<string, string>) =>
+		loadConfig({ ...testEnv, ...turnEnv, ...env }, false);
+	assert.deepEqual(load({ TURN_URLS: 'turn:[2001:db8::1]:3478' }).turn?.urls, [
+		'turn:[2001:db8::1]:3478'
+	]);
+	for (const url of ['turn:turn.example.test:1', 'turns:turn.example.test:65535?transport=tcp']) {
+		assert.deepEqual(load({ TURN_URLS: url }).turn?.urls, [url]);
+	}
+	const urls = Array.from({ length: 17 }, (_, index) => `turn:turn${index}.example.test`);
+	assert.equal(load({ TURN_URLS: urls.slice(0, 16).join(',') }).turn?.urls.length, 16);
+	assert.throws(() => load({ TURN_URLS: urls.join(',') }), /TURN_URLS must list at most 16/);
+	assert.equal(load({ TURN_TTL_SECONDS: '3600' }).turn?.ttlSeconds, 3600);
+	for (const url of [
+		'https://turn.example.test',
+		'stun:turn.example.test',
+		'turn:user@turn.example.test',
+		'turn:turn.example.test?transport=sctp',
+		'turn:',
+		'turn:turn.example.test:0',
+		'turn:turn.example.test:65536',
+		'turns:[2001:db8::1]:99999?transport=tcp'
+	]) {
+		assert.throws(() => load({ TURN_URLS: `${turnEnv.TURN_URLS},${url}` }), /TURN_URLS/, url);
+	}
+	assert.throws(
+		() => load({ TURN_SECRET: 'too-short' }),
+		(error: Error) => /TURN_SECRET/.test(error.message) && !error.message.includes('too-short')
+	);
+	for (const ttl of ['0', '59', '86401', '90.5', 'soon']) {
+		assert.throws(() => load({ TURN_TTL_SECONDS: ttl }), /TURN_TTL_SECONDS/, ttl);
 	}
 });

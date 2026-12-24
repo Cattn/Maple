@@ -114,6 +114,83 @@ may be in `-wal`. Never delete live `-wal` or `-shm` files. Restore a backup onl
 with all API processes stopped and ensure no stale sidecars remain at the restore
 destination. Database files and SQL dumps are gitignored; keep backups separately.
 
+## TURN server for transfers
+
+Transfers connect devices directly. Some networks block that, and those transfers only
+work through a TURN server, which relays the encrypted traffic. Maple doesn't include or
+default to one. Without it, clients use STUN only and transfers on those networks fail.
+
+Maple works with any TURN server that supports time-limited shared-secret credentials,
+such as [coturn](https://github.com/coturn/coturn) with `use-auth-secret`. Generate a
+secret for it (don't reuse `BETTER_AUTH_SECRET`) and set both values in `api/.env`:
+
+```dotenv
+TURN_URLS=turn:turn.example.com:3478?transport=udp,turns:turn.example.com:5349?transport=tcp
+TURN_SECRET=paste-generated-value-here
+```
+
+`TURN_SECRET` must be at least 32 characters. The API won't start if only one of the two is
+set or a URL is invalid. A `turns:` URL over TCP helps on networks that block UDP.
+
+A starting point for `turnserver.conf`, on a host with a public address:
+
+```conf
+use-auth-secret
+static-auth-secret=paste-generated-value-here
+realm=turn.example.com
+cert=/path/to/fullchain.pem
+pkey=/path/to/privkey.pem
+fingerprint
+no-multicast-peers
+# Limit relays per account and overall.
+user-quota=12
+total-quota=1200
+# Keep the relay from reaching private networks. Add your own internal ranges.
+denied-peer-ip=0.0.0.0-0.255.255.255
+denied-peer-ip=10.0.0.0-10.255.255.255
+denied-peer-ip=100.64.0.0-100.127.255.255
+denied-peer-ip=127.0.0.0-127.255.255.255
+denied-peer-ip=169.254.0.0-169.254.255.255
+denied-peer-ip=172.16.0.0-172.31.255.255
+denied-peer-ip=192.168.0.0-192.168.255.255
+denied-peer-ip=::1
+denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+```
+
+Open the listening ports and the relay port range (49152-65535/udp by default) in the
+firewall, and keep both servers' clocks in sync, since credentials expire by time.
+
+Credentials last 10 minutes. They're checked when a relay starts, so longer transfers
+normally keep going. If your TURN server also rejects expired credentials on refresh, raise
+`TURN_TTL_SECONDS` above your longest transfer. To revoke every issued credential, change
+the secret on both servers.
+
+### What clients receive
+
+The shared secret stays on the server. When an offer is accepted, the two devices in that
+transfer each get their own credentials with a message they already receive:
+
+- the receiver, in the reply to `peer:respond`: `{ ok: true, transferId, iceServers }`
+- the sender, in the `peer:decision` event: `{ transferId, accepted: true, iceServers }`
+
+`iceServers` is a complete `RTCConfiguration.iceServers` list, STUN included:
+
+```json
+[
+	{ "urls": ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] },
+	{
+		"urls": ["turn:turn.example.com:3478?transport=udp"],
+		"username": "1798070400:6f1c…",
+		"credential": "…"
+	}
+]
+```
+
+Use it only for that transfer, and don't store or log it. Every file in a batch is accepted
+separately and gets its own. The field is missing when TURN isn't configured; use
+the STUN servers above then, not PeerJS's defaults, whose TURN servers are gone.
+
 ## Managing linked apps
 
 Anyone with an account can make an app under Settings → App → Your apps. To see, verify

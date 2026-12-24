@@ -1,13 +1,15 @@
 import type { Database } from "../storage/sqlite.js";
 import type { ConnectCommand } from "../types/connect.js";
 import { senderPeerId } from "../types/peer.js";
-import type { DeviceRegistration, OwnDevice, ManifestTrack, RegisterReply, TrackRequestReply, TransferOffer, TransferEnded, TransferFile } from "../types/peer.js";
+import type { DeviceRegistration, IceServer, OwnDevice, ManifestTrack, RegisterReply, TrackRequestReply, TransferOffer, TransferEnded, TransferFile } from "../types/peer.js";
 import type { SessionUser } from "../types/auth.js";
+import type { TurnConfig } from "../config.js";
 import type { MapleServer, MapleSocket } from "../types/socket.js";
 import type { FriendshipManager } from "../user/friendships.js";
 import type { ProfileManager } from "../user/profiles.js";
 import { activeSession, allows } from "../auth/session.js";
 import { toAppDevice } from "./apps.js";
+import { createIceServers } from "./ice.js";
 import { accountRoom, audience } from "./io.js";
 import { randomUUID } from "node:crypto";
 import { isRecord } from "../types/record.js";
@@ -103,8 +105,13 @@ export class PeerManager {
 		private io: MapleServer,
 		private db: Database,
 		private friendships: FriendshipManager,
-		private profiles: ProfileManager
+		private profiles: ProfileManager,
+		private turn?: TurnConfig
 	) {}
+
+	private iceServers(accountId: string): { iceServers?: IceServer[] } {
+		return this.turn ? { iceServers: createIceServers(this.turn, accountId) } : {};
+	}
 
 	onDeviceChange(listener: (accountId: string, deviceId: string, device: OwnDevice | undefined) => void): void {
 		this.deviceListeners.push(listener);
@@ -687,10 +694,11 @@ export class PeerManager {
 
 			this.io.to(pending.senderSocketId).emit('peer:decision', {
 				transferId,
-				accepted
+				accepted,
+				...(accepted ? this.iceServers(pending.senderAccountId) : {})
 			});
 
-			reply({ ok: true, transferId });
+			reply({ ok: true, transferId, ...(accepted ? this.iceServers(user.id) : {}) });
 		})
 
 		client.on('peer:finish', (request, reply) => {
