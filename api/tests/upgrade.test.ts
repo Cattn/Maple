@@ -2,18 +2,20 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createFile } from '../storage/create-file.js';
 import { importSnapshot, type Source } from '../storage/import.js';
 import { openDatabase } from '../storage/sqlite.js';
 import { currentVersion, tables, tablesAt } from '../storage/schema.js';
+import { hashPicture } from '../storage/pictures.js';
+import { createTempDirectory } from '../storage/temp-directory.js';
 import { inspectFile, upgradeFile } from '../storage/upgrade.js';
+import { ProfileManager } from '../user/profiles.js';
 
-const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'maple-upgrade-test-'));
+const { directory, remove } = createTempDirectory('maple-upgrade-test-');
 
-after(() => fs.rmSync(directory, { recursive: true, force: true }));
+after(remove);
 
 type Rows = Record<string, Record<string, unknown>[]>;
 
@@ -471,6 +473,9 @@ test('validates auth tables, indexes and triggers at startup', async () => {
 	for (const change of [
 		'DROP TRIGGER auth_user_profile',
 		'DROP INDEX auth_account_credential',
+		'DROP INDEX users_profile',
+		'DROP INDEX live_status_listening',
+		'DROP TRIGGER users_pfp_changed',
 		'ALTER TABLE auth_user ADD COLUMN extra TEXT'
 	]) {
 		const altered = await claimedFile(`altered-${randomUUID()}.sqlite`);
@@ -541,6 +546,127 @@ test('upgrades version 4 files with empty linked app tables', async () => {
 	try {
 		assert.deepEqual(db.all('SELECT * FROM auth_app_link'), []);
 		assert.deepEqual(db.all('SELECT * FROM auth_oauth_client'), []);
+	} finally {
+		db.close();
+	}
+});
+
+test('upgrades version 7 files with picture hashes and keeps every row', async () => {
+	const v7 = file('seventh.sqlite');
+	const picture = Buffer.alloc(300_000, 7);
+	const artwork = Buffer.alloc(200_000, 9);
+	await createFile(
+		v7,
+		(database) => {
+			const user = database.prepare(
+				'INSERT INTO users (id, username, password, pfp, name, creation_date, last_login, listening_visibility) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+			);
+			const dates = ['2020-01-01 00:00:00', '2021-01-01 00:00:00'];
+			user.run('a1', 'Alice', null, picture, 'Alice A', ...dates, 'private');
+			user.run('b2', 'Bob', '$2b$10$hash', null, null, ...dates, 'public');
+			user.run('c3', 'Empty', '$2b$10$hash', Buffer.alloc(0), null, ...dates, 'public');
+			database
+				.prepare(
+					'INSERT INTO live_status (user_id, playing, albumArt, artwork_id) VALUES (?, ?, ?, ?)'
+				)
+				.run('A1', '{"title":"Song","artist":"Band","album":"LP"}', artwork, 'art-1');
+			database.exec(`
+				INSERT INTO friends_db VALUES ('a1', 'b2'), ('a1', 'b2'), ('c3', NULL);
+				INSERT INTO pending_requests VALUES ('c3', 'A1');
+				INSERT INTO auth_user VALUES ('a1', 'Alice', 'a@example.test', 1, NULL,
+					'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 'alice', 'Alice');
+				INSERT INTO auth_account (id, accountId, providerId, userId, password, createdAt, updatedAt)
+					VALUES ('acc', 'a1', 'credential', 'a1', 'hash',
+					'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+				INSERT INTO auth_session VALUES ('ses', '2027-01-01T00:00:00.000Z', 'token',
+					'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', NULL, NULL, 'a1');
+				INSERT INTO auth_oauth_client (id, clientId, name, redirectUris) VALUES ('app', 'client', 'App', '[]');
+				INSERT INTO auth_app_icon VALUES ('client', x'00ff');
+				INSERT INTO auth_oauth_refresh_token (id, token, clientId, userId, expiresAt, createdAt, scopes)
+					VALUES ('link', 'refresh', 'client', 'a1', '2027-01-01', '2026-01-01', '[]');
+				INSERT INTO discord_accounts VALUES ('a1', 'listener', 'Listener', 'encrypted', 'session');
+			`);
+		},
+		undefined,
+		7,
+		7
+	);
+	assert.throws(() => openDatabase(v7), /version 7 is outdated/);
+	const before = hash(v7);
+	const output = file('seventh-v8.sqlite');
+	await upgradeFile(v7, output);
+	assert.equal(hash(v7), before);
+
+	const rows = (filename: string) => {
+		const database = new DatabaseSync(filename, { readOnly: true });
+		try {
+			return Object.fromEntries(
+				Object.entries(tablesAt(7)).map(([table, columns]) => [
+					table,
+					database
+						.prepare(
+							`SELECT rowid, ${columns.map(({ name }) => `"${name}"`).join(', ')} FROM "${table}" ORDER BY rowid`
+						)
+						.all()
+				])
+			);
+		} finally {
+			database.close();
+		}
+	};
+	const upgraded = rows(output);
+	assert.deepEqual(upgraded, rows(v7));
+	assert.equal(upgraded.auth_user?.length, 1);
+	assert.equal(upgraded.auth_app_link?.length, 1);
+	assert.equal(upgraded.discord_accounts?.length, 1);
+
+	const db = openDatabase(output);
+	try {
+		assert.deepEqual(db.all('PRAGMA foreign_key_check'), []);
+		assert.deepEqual(db.all('SELECT pfp_hash FROM users ORDER BY rowid'), [
+			{ pfp_hash: hashPicture(picture) },
+			{ pfp_hash: null },
+			{ pfp_hash: null }
+		]);
+		const profiles = new ProfileManager(db);
+		assert.equal(profiles.pictureHash('A1'), hashPicture(picture));
+		assert.equal(profiles.pictureHash('b2'), null);
+		assert.equal(profiles.pictureHash('c3'), null);
+		assert.equal(profiles.pictureHash('gone'), undefined);
+		assert.equal(profiles.byId('a1')?.lastPlayed?.artwork, 'art-1');
+		assert.deepEqual(profiles.byUsername('ALICE'), {
+			id: 'a1',
+			username: 'Alice',
+			name: 'Alice A'
+		});
+	} finally {
+		db.close();
+	}
+});
+
+test('picture hashes follow every write to a picture', async () => {
+	const filename = file('hashes.sqlite');
+	await createFile(filename, () => undefined);
+	const db = openDatabase(filename);
+	try {
+		db.run("INSERT INTO users (id, username, pfp) VALUES ('a1', 'alice', x'01')");
+		const profiles = new ProfileManager(db);
+		const stored = () => db.all('SELECT pfp_hash FROM users')[0]?.pfp_hash;
+		assert.equal(stored(), null);
+		assert.equal(profiles.pictureHash('a1'), hashPicture(Buffer.from([1])));
+		assert.equal(stored(), hashPicture(Buffer.from([1])));
+
+		assert.equal(profiles.setPicture('a1', Buffer.from([2])), true);
+		assert.equal(stored(), hashPicture(Buffer.from([2])));
+		profiles.rename('a1', 'Alice');
+		profiles.setVisibility('a1', 'private');
+		assert.equal(stored(), hashPicture(Buffer.from([2])));
+
+		db.run("UPDATE users SET pfp = x'03'");
+		assert.equal(stored(), null);
+		assert.equal(profiles.pictureHash('a1'), hashPicture(Buffer.from([3])));
+		db.run('UPDATE users SET pfp = NULL');
+		assert.equal(profiles.pictureHash('a1'), null);
 	} finally {
 		db.close();
 	}

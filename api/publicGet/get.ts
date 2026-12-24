@@ -23,6 +23,17 @@ export function createPublicGetRouter({ auth, db, profiles, playback, ownApps }:
 
 	router.get('/pfp/:id', (req, res) => {
 		const id = req.params.id;
+		const hash = profiles.pictureHash(id);
+		if (hash) {
+			res.set('ETag', `"${hash}"`);
+			res.set(
+				'Cache-Control',
+				req.query.v === hash
+					? 'public, max-age=31536000, immutable'
+					: 'public, max-age=0, must-revalidate'
+			);
+			if (req.fresh) return res.status(304).end();
+		}
 		const image = profiles.picture(id);
 		if (image === undefined) return res.status(404).json({ error: 'User not found' });
 		if (image === null) return res.status(404).json({ error: 'User has no pfp' });

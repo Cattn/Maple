@@ -10,7 +10,10 @@ export function createGetRouter({ auth, db, profiles, playback }: Services) {
 	router.use(requireUser({ auth, db }));
 
 	router.get('/me', (req, res) => {
-		const own = profiles.ownWithListening(accountId(req));
+		const own = profiles.ownWithListening(
+			accountId(req),
+			req.query.pfp === 'hash' ? 'hash' : 'image'
+		);
 		if (!own) return res.status(404).json({ error: 'User not found' });
 		const { profile, record } = own;
 		if (!req.user || !allows(req.user, 'listening:read')) {
