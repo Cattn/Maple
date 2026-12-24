@@ -135,7 +135,7 @@ export function createMaple(
 	const friendships = new FriendshipManager(db, io);
 	const discord = new DiscordManager(db, io, config.authSecret);
 	const playback = new PlaybackManager(io, profiles, friendships, links, discord);
-	const peers = new PeerManager(io, db, friendships, profiles);
+	const peers = new PeerManager(io, db, friendships, profiles, config.turn);
 	const connect = new ConnectManager(io, db, peers);
 	const ownApps = new OwnAppManager(db);
 	const services = {

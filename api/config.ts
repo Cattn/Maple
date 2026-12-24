@@ -9,11 +9,19 @@ const productionOrigins = [
 ];
 
 const productionPasskeyOrigins = ['https://play.maple.music', 'https://beta.maple.music'];
+const turnURL = /^turns?:(\[[\da-f:.]+\]|[a-z\d.-]+)(?::(\d{1,5}))?(\?transport=(udp|tcp))?$/i;
+const maxTurnURLs = 16;
 export const clientIPHeader = 'x-maple-client-ip';
 
 export interface EmailConfig {
 	apiKey: string;
 	from: string;
+}
+
+export interface TurnConfig {
+	urls: string[];
+	secret: string;
+	ttlSeconds: number;
 }
 
 export interface Config {
@@ -28,6 +36,7 @@ export interface Config {
 	trustedProxies: string[];
 	passkey: { rpID: string; origins: string[] };
 	email: EmailConfig | undefined;
+	turn: TurnConfig | undefined;
 }
 
 export function loadEnv() {
@@ -51,6 +60,40 @@ function url(name: string, value: string) {
 	} catch {
 		throw new Error(`${name} must be an absolute URL.`);
 	}
+}
+
+function isTurnURL(value: string) {
+	const match = turnURL.exec(value);
+	if (!match) return false;
+	const port = match[2];
+	return port === undefined || (Number(port) >= 1 && Number(port) <= 65535);
+}
+
+function turnConfig(env: NodeJS.ProcessEnv): TurnConfig | undefined {
+	const urls = list(env.TURN_URLS) ?? [];
+	const secret = env.TURN_SECRET;
+	if (!urls.length && !secret) return undefined;
+	if (!urls.length || !secret) {
+		throw new Error('TURN_URLS and TURN_SECRET must be set together.');
+	}
+	if (!urls.every(isTurnURL)) {
+		throw new Error(
+			'TURN_URLS must be a comma-separated list of turn: or turns: URLs with ports from 1 to 65535.'
+		);
+	}
+	// The iOS app ignores every ICE server if one of them lists more URLs than this.
+	if (urls.length > maxTurnURLs) {
+		throw new Error(`TURN_URLS must list at most ${maxTurnURLs} URLs.`);
+	}
+	// Clients see values signed with this secret, so a short one could be guessed offline.
+	if (secret.length < 32) {
+		throw new Error('TURN_SECRET must be at least 32 random characters.');
+	}
+	const ttlSeconds = Number(env.TURN_TTL_SECONDS || 600);
+	if (!Number.isInteger(ttlSeconds) || ttlSeconds < 60 || ttlSeconds > 86400) {
+		throw new Error('TURN_TTL_SECONDS must be an integer between 60 and 86400.');
+	}
+	return { urls, secret, ttlSeconds };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv, dev: boolean): Config {
@@ -97,6 +140,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, dev: boolean): Config {
 			rpID: env.PASSKEY_RP_ID || (dev ? 'localhost' : 'maple.music'),
 			origins: list(env.PASSKEY_ORIGINS) ?? (dev ? [frontendURL] : productionPasskeyOrigins)
 		},
-		email
+		email,
+		turn: turnConfig(env)
 	};
 }
