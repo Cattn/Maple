@@ -59,7 +59,7 @@ export class OPFS {
 	private static pendingImport: Promise<void> = Promise.resolve();
 	private static pendingImages: Promise<unknown> = Promise.resolve();
 	private static imagePaths = new WeakMap<Blob, Promise<string>>();
-	private static managedTracks: { tracks: Song[]; keys: Set<string> } | null = null;
+	private static managedTracks: { tracks: Song[]; byKey: Map<string, Song[]> } | null = null;
 
 	private static async writeJson<T>(path: string, items: T[]): Promise<void> {
 		const pending = (this.pendingWrites.get(path) ?? Promise.resolve()).then(() =>
@@ -500,22 +500,27 @@ export class OPFS {
 		await write(`/tracks/${id}.${extension}`, fileContent);
 	}
 
-	private static managedKeys(tracks: Song[]): Set<string> {
+	private static managedByKey(tracks: Song[]): Map<string, Song[]> {
 		if (this.managedTracks?.tracks !== tracks) {
-			this.managedTracks = {
-				tracks,
-				keys: new Set(
-					tracks
-						.filter((t) => t.source?.kind !== 'linked-folder')
-						.map((t) => trackKey(t.title, t.artist))
-				)
-			};
+			const byKey = new Map<string, Song[]>();
+			for (const track of tracks) {
+				if (track.source?.kind === 'linked-folder') continue;
+				const key = trackKey(track.title, track.artist);
+				const existing = byKey.get(key);
+				if (existing) existing.push(track);
+				else byKey.set(key, [track]);
+			}
+			this.managedTracks = { tracks, byKey };
 		}
-		return this.managedTracks.keys;
+		return this.managedTracks.byKey;
 	}
 
 	public static async hasTrack(title: string, artist: string): Promise<boolean> {
-		return this.managedKeys(await this.readTracksCache()).has(trackKey(title, artist));
+		return this.managedByKey(await this.readTracksCache()).has(trackKey(title, artist));
+	}
+
+	public static async findManagedTracks(title: string, artist: string): Promise<Song[]> {
+		return [...(this.managedByKey(await this.readTracksCache()).get(trackKey(title, artist)) ?? [])];
 	}
 
 	public static async discardImportedTrack(track: Song): Promise<void> {
@@ -534,16 +539,22 @@ export class OPFS {
 		if (
 			!allowDuplicate &&
 			track.source?.kind !== 'linked-folder' &&
-			this.managedKeys(tracks).has(trackKey(track.title, track.artist))
+			this.managedByKey(tracks).has(trackKey(track.title, track.artist))
 		) {
 			return false;
 		}
 
 		const add = (image: Song['image']) => {
 			const current = this.tracksCache ?? tracks;
-			const keys = this.managedKeys(current);
-			current.push({ ...track, image });
-			if (track.source?.kind !== 'linked-folder') keys.add(trackKey(track.title, track.artist));
+			const byKey = this.managedByKey(current);
+			const saved = { ...track, image };
+			current.push(saved);
+			if (track.source?.kind !== 'linked-folder') {
+				const key = trackKey(track.title, track.artist);
+				const list = byKey.get(key);
+				if (list) list.push(saved);
+				else byKey.set(key, [saved]);
+			}
 			return current;
 		};
 		const updated =

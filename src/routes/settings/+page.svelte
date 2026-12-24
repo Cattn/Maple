@@ -28,7 +28,7 @@
 	import { gridColumns, setGridColumns, persistGridColumns, GRID_COLUMN_OPTIONS } from '$lib/theme/grid';
 	import { UserManager } from '$lib/api/UserManager';
 	import { loadSession } from '$lib/api/auth';
-	import UserSettings from '$lib/preferences/usersettings';
+	import UserSettings, { type LinkedFolderDuplicates } from '$lib/preferences/usersettings';
 	import {
 		changedSettings,
 		networkSettings,
@@ -41,6 +41,7 @@
 	import LinkedApps from '$lib/components/LinkedApps.svelte';
 	import ThemeColorPicker from '$lib/components/ThemeColorPicker.svelte';
 	import NetworkSettings from '$lib/components/NetworkSettings.svelte';
+	import SelectMenu from '$lib/components/SelectMenu.svelte';
 	import { OPFS } from '$lib/opfs';
 	import { IFS, type LinkedFolder } from '$lib/ifs';
 	import { createLibrary, refreshLinkedFolder, relinkFolder, unlinkFolder } from '$lib/library';
@@ -159,6 +160,17 @@
 			: false;
 	let jellyfinModeEnabled = $state<boolean>(initialJellyfinValue);
 	let initialJellyfinModeEnabled = $state<boolean>(initialJellyfinValue);
+
+	let linkedFolderDuplicates = $state<LinkedFolderDuplicates>(
+		UserSettings.preferences.linkedFolderDuplicates
+	);
+	let initialLinkedFolderDuplicates = $state<LinkedFolderDuplicates>(
+		UserSettings.preferences.linkedFolderDuplicates
+	);
+	const linkedDuplicateOptions: { id: LinkedFolderDuplicates; name: string }[] = [
+		{ id: 'skip', name: 'Ignore folder copies' },
+		{ id: 'replace', name: 'Replace internal copies' }
+	];
 
 	const initialLoggingValue =
 		preferencesSettings.get('showLogging') !== null
@@ -393,6 +405,7 @@
 	);
 	let libraryChanges = $derived(
 		Number(jellyfinModeEnabled !== initialJellyfinModeEnabled) +
+			Number(linkedFolderDuplicates !== initialLinkedFolderDuplicates) +
 			Number(externalLyrics !== initialExternalLyrics)
 	);
 	let connectionsChanges = $derived(
@@ -450,6 +463,7 @@
 		inGameRadio = initialInGameRadio;
 		libraryRadio = initialLibraryRadio;
 		jellyfinModeEnabled = initialJellyfinModeEnabled;
+		linkedFolderDuplicates = initialLinkedFolderDuplicates;
 		loggingEnabled = initialLoggingEnabled;
 		developerModeEnabled = initialDeveloperModeEnabled;
 		previewTheme(initialThemeSourceColor, initialThemeDarkMode);
@@ -525,6 +539,12 @@
 				preferencesSettings.set('jellyfinMode', jellyfinModeEnabled);
 				UserSettings.preferences.jellyfinMode = jellyfinModeEnabled;
 				initialJellyfinModeEnabled = jellyfinModeEnabled;
+			}
+
+			if (linkedFolderDuplicates !== initialLinkedFolderDuplicates) {
+				preferencesSettings.set('linkedFolderDuplicates', linkedFolderDuplicates);
+				UserSettings.preferences.linkedFolderDuplicates = linkedFolderDuplicates;
+				initialLinkedFolderDuplicates = linkedFolderDuplicates;
 			}
 
 			if (networkChanges) {
@@ -1324,6 +1344,37 @@
 										aria-describedby="jellyfin-import-help"
 									/>
 								</label>
+							</div>
+
+							<div
+								class="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
+							>
+								<div class="min-w-0 flex-1">
+									<label
+										for="linked-folder-duplicates"
+										class="text-on-surface block cursor-pointer text-sm font-semibold"
+									>
+										Linked folder duplicates
+									</label>
+									<p
+										id="linked-folder-duplicates-help"
+										class="text-on-surface-variant mt-0.5 text-xs leading-relaxed"
+									>
+										{linkedFolderDuplicates === 'replace'
+											? 'Remove matching tracks from internal storage and use the linked folder copy instead.'
+											: 'Keep tracks already in internal storage and ignore matching files in linked folders.'}
+									</p>
+								</div>
+								<SelectMenu
+									id="linked-folder-duplicates"
+									describedby="linked-folder-duplicates-help"
+									options={linkedDuplicateOptions}
+									bind:value={
+										() => linkedFolderDuplicates,
+										(value) => (linkedFolderDuplicates = value as LinkedFolderDuplicates)
+									}
+									class="w-full shrink-0 sm:w-56"
+								/>
 							</div>
 
 							<div class="flex items-center justify-between gap-4 px-5 py-4">
