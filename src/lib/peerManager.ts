@@ -10,6 +10,7 @@ import {
 	type TransferredPlaylistMetadata,
 	type TransferredTrackMetadata
 } from './types';
+import type { IceServer } from '$shared/types/peer';
 import { createSHA256 } from 'hash-wasm';
 import * as z from 'zod';
 
@@ -17,6 +18,10 @@ export const CHUNK_SIZE = 16 * 1024; // may change these later depending on spee
 export const SEND_WINDOW = 256 * 1024;
 
 const CONNECT_TIMEOUT = 15_000;
+
+// Used when the server has no TURN server. Set explicitly because PeerJS's own defaults include
+// TURN servers that no longer exist.
+const DEFAULT_ICE_SERVERS: IceServer[] = [{ urls: ['stun:stun.l.google.com:19302'] }];
 
 const transferredTrackSchema = z.object({
 	id: z.uuid(),
@@ -76,7 +81,7 @@ function parseArtwork(value: unknown): TransferredArtwork | undefined {
 	return { bytes: buffer, type };
 }
 
-export function createPeer(serverUrl: string, id: string) {
+export function createPeer(serverUrl: string, id: string, iceServers = DEFAULT_ICE_SERVERS) {
     const url = new URL(serverUrl);
     const secure = url.protocol === 'https:';
 
@@ -84,7 +89,8 @@ export function createPeer(serverUrl: string, id: string) {
         host: url.hostname,
         port: url.port ? Number(url.port) : secure ? 443 : 80,
         path: url.pathname,
-        secure: secure
+        secure: secure,
+        config: { iceServers }
     });
 
     peer.on('error', (error) => console.error('[PeerJS] peer error:', error));

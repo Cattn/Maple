@@ -24,6 +24,11 @@ export const testEnv = {
 	EMAIL_FROM: 'Maple <noreply@example.test>'
 };
 
+export const turnEnv = {
+	TURN_URLS: 'turn:turn.example.test:3478?transport=udp, turns:turn.example.test:5349',
+	TURN_SECRET: 'test-turn-secret-that-is-long-enough'
+};
+
 export class Mailbox {
 	messages: Email[] = [];
 	failing = false;
