@@ -178,7 +178,7 @@ transfer each get their own credentials with a message they already receive:
 
 ```json
 [
-	{ "urls": ["stun:stun.l.google.com:19302"] },
+	{ "urls": ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] },
 	{
 		"urls": ["turn:turn.example.com:3478?transport=udp"],
 		"username": "1798070400:6f1c…",
@@ -189,7 +189,7 @@ transfer each get their own credentials with a message they already receive:
 
 Use it only for that transfer, and don't store or log it. Every file in a batch is accepted
 separately and gets its own. The field is missing when TURN isn't configured; use
-`stun:stun.l.google.com:19302` then, not PeerJS's defaults, whose TURN servers are gone.
+the STUN servers above then, not PeerJS's defaults, whose TURN servers are gone.
 
 ## Managing linked apps
 

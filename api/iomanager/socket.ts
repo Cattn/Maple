@@ -1,6 +1,6 @@
 import type { ZodType } from 'zod';
 import { appScopes } from '../auth/scopes.js';
-import { activeSession, sessionUser } from '../auth/session.js';
+import { activeSession, verifySession } from '../auth/session.js';
 import type { PlaybackReply } from '../types/playback.js';
 import type { Services } from '../types/services.js';
 import type { MapleSocket } from '../types/socket.js';
@@ -17,6 +17,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 function watchSession({ db }: Services, client: MapleSocket) {
 	let timer: NodeJS.Timeout | undefined;
+	const schedule = (expiresAt: number) => {
+		timer = setTimeout(check, Math.min(expiresAt - Date.now(), DAY_MS));
+	};
 	const check = () => {
 		clearTimeout(timer);
 		const expiresAt = activeSession(db, client.data.user);
@@ -24,25 +27,32 @@ function watchSession({ db }: Services, client: MapleSocket) {
 			client.disconnect(true);
 			return false;
 		}
-		timer = setTimeout(check, Math.min(expiresAt - Date.now(), DAY_MS));
+		schedule(expiresAt);
+		return true;
+	};
+	const start = (verifiedUntil: number | undefined) => {
+		if (verifiedUntil === undefined || !(verifiedUntil > Date.now())) return check();
+		schedule(verifiedUntil);
 		return true;
 	};
 	client.on('disconnect', () => clearTimeout(timer));
-	return check;
+	return { start, check };
 }
 
 export function setupSocket(services: Services, origins: string[]) {
 	const { io, playback } = services;
+	const verifiedUntil = new WeakMap<MapleSocket, number>();
 
 	io.use((socket, next) => {
 		const origin = socket.handshake.headers.origin;
 		if (origin && !origins.includes(origin)) {
 			return next(new Error('Authentication error: Untrusted origin'));
 		}
-		sessionUser(services, socket.handshake.headers).then(
-			(user) => {
-				if (!user) return next(new Error('Authentication error: Invalid session'));
-				socket.data.user = user;
+		verifySession(services, socket.handshake.headers).then(
+			(session) => {
+				if (!session) return next(new Error('Authentication error: Invalid session'));
+				socket.data.user = session.user;
+				if (session.expiresAt !== undefined) verifiedUntil.set(socket, session.expiresAt);
 				next();
 			},
 			() => next(new Error('Authentication error: Session check failed'))
@@ -53,8 +63,8 @@ export function setupSocket(services: Services, origins: string[]) {
 		const { user } = client.data;
 		const { id } = user;
 		console.log('[SOCKET] User connected: ' + id);
-		const sessionActive = watchSession(services, client);
-		if (!sessionActive()) return;
+		const { start, check: sessionActive } = watchSession(services, client);
+		if (!start(verifiedUntil.get(client))) return;
 		if (user.kind === 'web') {
 			void client.join([accountRoom(id), sessionRoom(user.sessionId)]);
 		} else {

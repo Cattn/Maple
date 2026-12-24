@@ -13,20 +13,19 @@ export class OPFS {
 	private static tracksCache: Song[] | null = null;
 	private static playlistsCache: Playlist[] | null = null;
 	private static statsCache: StatsSnapshot | null = null;
+	private static readonly MAX_IMAGE_URL_CACHE = 450;
 	private static imageUrlCache: Map<string, string> = new Map();
 	private static SERVER = SERVER;
 
 	private static async getCache<T>(path: string, cache: T[] | null): Promise<T[]> {
-		if (cache !== null && cache.length > 0) return cache;
+		if (cache !== null) return cache;
 		try {
 			const content = await file(path).text();
-			if (!content?.trim()) return cache ?? [];
+			if (!content?.trim()) return [];
 			const json = JSON.parse(content);
-			const data = Array.isArray(json) ? json : [];
-			return data.length > 0 ? data : (cache ?? []);
+			return Array.isArray(json) ? json : [];
 		} catch (error) {
 			console.error(`OPFS: failed to read ${path}`, error);
-			if (cache !== null) return cache;
 			throw error;
 		}
 	}
@@ -46,8 +45,8 @@ export class OPFS {
 
 	private static async readTracksCache(): Promise<Song[]> {
 		const cached = this.tracksCache;
-		if (cached?.length) return cached;
-		this.pendingTrackRead ??= this.getCache('/tracks/tracks.json', cached)
+		if (cached !== null) return cached;
+		this.pendingTrackRead ??= this.getCache<Song>('/tracks/tracks.json', cached)
 			.then((tracks) => {
 				if (this.tracksCache === cached) this.tracksCache = tracks;
 				return this.tracksCache ?? tracks;
@@ -172,18 +171,20 @@ export class OPFS {
 			)
 		);
 
-		for (const f of files) {
-			try {
-				const exists = await file(f.path).exists();
-				if (exists) {
-					const content = await file(f.path).text();
-					if (content?.trim()) continue;
+		await Promise.all(
+			files.map(async (f) => {
+				try {
+					const exists = await file(f.path).exists();
+					if (exists) {
+						const content = await file(f.path).text();
+						if (content?.trim()) return;
+					}
+					await write(f.path, f.content);
+				} catch (error) {
+					console.error(`OPFS: skip init write for ${f.path}`, error);
 				}
-				await write(f.path, f.content);
-			} catch (error) {
-				console.error(`OPFS: skip init write for ${f.path}`, error);
-			}
-		}
+			})
+		);
 	}
 
 	public static async ifExists(path: string) {
@@ -210,6 +211,7 @@ export class OPFS {
 				.catch(() => {})
 		]);
 		this.resetLibraryCache();
+		this.clearImageUrlCache();
 		localStorage.removeItem('recentlyPlayed');
 		this.rememberLibrarySize(0);
 		toast('Library cleared');
@@ -222,6 +224,47 @@ export class OPFS {
 		this.playlistsCache = [];
 	}
 
+	public static invalidateLibraryCache() {
+		this.tracksCache = null;
+		this.albumsCache = null;
+		this.artistsCache = null;
+		this.playlistsCache = null;
+	}
+
+	private static clearImageUrlCache() {
+		for (const url of this.imageUrlCache.values()) {
+			URL.revokeObjectURL(url);
+		}
+		this.imageUrlCache.clear();
+	}
+
+	private static touchImageUrl(path: string): string | undefined {
+		const url = this.imageUrlCache.get(path);
+		if (url === undefined) return undefined;
+		this.imageUrlCache.delete(path);
+		this.imageUrlCache.set(path, url);
+		return url;
+	}
+
+	private static storeImageUrl(path: string, url: string): string {
+		const existing = this.imageUrlCache.get(path);
+		if (existing !== undefined) {
+			if (existing !== url) URL.revokeObjectURL(url);
+			this.imageUrlCache.delete(path);
+			this.imageUrlCache.set(path, existing);
+			return existing;
+		}
+		this.imageUrlCache.set(path, url);
+		while (this.imageUrlCache.size > this.MAX_IMAGE_URL_CACHE) {
+			const oldestKey = this.imageUrlCache.keys().next().value;
+			if (oldestKey === undefined) break;
+			const oldestUrl = this.imageUrlCache.get(oldestKey);
+			this.imageUrlCache.delete(oldestKey);
+			if (oldestUrl) URL.revokeObjectURL(oldestUrl);
+		}
+		return url;
+	}
+
 	public static async libraryExists() {
 		const exists = await file('/tracks/tracks.json').exists();
 		if (!exists) this.resetLibraryCache();
@@ -229,7 +272,15 @@ export class OPFS {
 	}
 
 	public static cachedImageUrl(path: string) {
-		return this.imageUrlCache.get(path);
+		return this.touchImageUrl(path);
+	}
+
+	public static cacheImageBlob(path: string, blob: Blob): string {
+		const existing = this.touchImageUrl(path);
+		if (existing) return existing;
+		if (blob.size === 0) throw new Error(`Image is empty or missing: ${path}`);
+		const url = URL.createObjectURL(blob);
+		return this.storeImageUrl(path, url);
 	}
 
 	public static forgetImage(path: string) {
@@ -242,17 +293,13 @@ export class OPFS {
 	}
 
 	public static async getImageUrl(path: string) {
-		const cached = this.imageUrlCache.get(path);
+		const cached = this.touchImageUrl(path);
 		if (cached) return cached;
-		const response = await OPFS.get().image(path);
-		const arrayBuffer = await response.arrayBuffer();
-		if (arrayBuffer.byteLength === 0) throw new Error(`Image is empty or missing: ${path}`);
-		const existing = this.imageUrlCache.get(path);
-		if (existing) return existing;
-		const blob = new Blob([arrayBuffer]);
-		const url = URL.createObjectURL(blob);
-		this.imageUrlCache.set(path, url);
-		return url;
+		const originFile = await file(path, 'r').getOriginFile();
+		if (!originFile || originFile.size === 0) {
+			throw new Error(`Image is empty or missing: ${path}`);
+		}
+		return this.cacheImageBlob(path, originFile);
 	}
 
 	private static saveStatsQueue: Promise<void> = Promise.resolve();
@@ -434,7 +481,7 @@ export class OPFS {
 				? await track.image.arrayBuffer()
 				: await new Response(track.image).arrayBuffer();
 		await write(imagePath, imageArrayBuffer);
-		this.imageUrlCache.delete(imagePath);
+		this.forgetImage(imagePath);
 		tracks[index] = { ...track, image: imagePath };
 		await this.writeTracksCache(tracks);
 
@@ -677,6 +724,7 @@ export class OPFS {
 					const imageArrayBuffer = await new Response(artist.image).arrayBuffer();
 					await write(`/images/${imageFileName}`, imageArrayBuffer);
 					artist.image = `/images/${imageFileName}`;
+					this.forgetImage(artist.image);
 				}
 				this.artistsCache[index] = artist;
 				await this.writeCache('/artists/artists.json', this.artistsCache);

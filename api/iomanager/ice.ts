@@ -2,7 +2,9 @@ import { createHmac } from 'node:crypto';
 import type { TurnConfig } from '../config.js';
 import type { IceServer } from '../types/peer.js';
 
-const STUN_SERVER: IceServer = { urls: ['stun:stun.l.google.com:19302'] };
+const STUN_SERVER: IceServer = {
+	urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478']
+};
 
 /**
  * The ICE servers for one side of an accepted transfer, with TURN credentials that expire.

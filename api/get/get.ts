@@ -10,10 +10,9 @@ export function createGetRouter({ auth, db, profiles, playback }: Services) {
 	router.use(requireUser({ auth, db }));
 
 	router.get('/me', (req, res) => {
-		const id = accountId(req);
-		const profile = profiles.own(id);
-		const record = profiles.byId(id);
-		if (!profile || !record) return res.status(404).json({ error: 'User not found' });
+		const own = profiles.ownWithListening(accountId(req));
+		if (!own) return res.status(404).json({ error: 'User not found' });
+		const { profile, record } = own;
 		if (!req.user || !allows(req.user, 'listening:read')) {
 			const { username, name, pfp } = profile;
 			return res.status(200).json({ id: profile.id, username, name, pfp });

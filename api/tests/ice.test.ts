@@ -8,7 +8,7 @@ import { next, startMaple, testEnv, turnEnv, verifiedAccount } from './harness.j
 
 const turn = loadConfig({ ...testEnv, ...turnEnv }, false).turn;
 assert.ok(turn);
-const stun = { urls: ['stun:stun.l.google.com:19302'] };
+const stun = { urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] };
 // What coturn's `use-auth-secret` expects for `turnEnv.TURN_SECRET`, computed outside this code
 // with Python's hmac and Perl's Digest::SHA.
 const vectors = [

@@ -1,3 +1,89 @@
+<script module lang="ts">
+	type ObserverEntry = {
+		observer: IntersectionObserver;
+		callbacks: WeakMap<Element, () => void>;
+		count: number;
+	};
+
+	const viewportKey = {};
+	const observerRegistry: Record<string, WeakMap<object, ObserverEntry>> = Object.create(null);
+
+	function getObserverKey(options: IntersectionObserverInit): string {
+		const margin = options.rootMargin ?? '0px';
+		const threshold = Array.isArray(options.threshold)
+			? options.threshold.join(',')
+			: String(options.threshold ?? 0);
+		return `${margin}|${threshold}`;
+	}
+
+	function observeVisibility(
+		node: Element,
+		onVisible: () => void,
+		options: IntersectionObserverInit = { rootMargin: '300px' }
+	): () => void {
+		const optionsKey = getObserverKey(options);
+		const rootKey: object = options.root ?? viewportKey;
+		let byRoot = observerRegistry[optionsKey];
+		if (!byRoot) {
+			byRoot = new WeakMap();
+			observerRegistry[optionsKey] = byRoot;
+		}
+
+		let entry = byRoot.get(rootKey);
+		if (!entry) {
+			const callbacks = new WeakMap<Element, () => void>();
+			const currentRootMap = byRoot;
+			const created: ObserverEntry = {
+				observer: new IntersectionObserver((entries) => {
+					for (const item of entries) {
+						if (!item.isIntersecting) continue;
+						const callback = callbacks.get(item.target);
+						if (!callback) continue;
+						callbacks.delete(item.target);
+						created.observer.unobserve(item.target);
+						created.count = Math.max(0, created.count - 1);
+						if (created.count === 0) {
+							created.observer.disconnect();
+							if (currentRootMap.get(rootKey) === created) {
+								currentRootMap.delete(rootKey);
+							}
+						}
+						callback();
+					}
+				}, options),
+				callbacks,
+				count: 0
+			};
+			currentRootMap.set(rootKey, created);
+			entry = created;
+		}
+
+		const activeEntry = entry;
+		const currentRootMap = byRoot;
+		let active = true;
+		activeEntry.callbacks.set(node, () => {
+			active = false;
+			onVisible();
+		});
+		activeEntry.count += 1;
+		activeEntry.observer.observe(node);
+
+		return () => {
+			if (!active) return;
+			active = false;
+			activeEntry.callbacks.delete(node);
+			activeEntry.observer.unobserve(node);
+			activeEntry.count = Math.max(0, activeEntry.count - 1);
+			if (activeEntry.count === 0) {
+				activeEntry.observer.disconnect();
+				if (currentRootMap.get(rootKey) === activeEntry) {
+					currentRootMap.delete(rootKey);
+				}
+			}
+		};
+	}
+</script>
+
 <script lang="ts">
 	import { COVER_SHAPES, COVER_SHAPE_VIEWBOX } from '$lib/shapes';
 	import {
@@ -117,20 +203,15 @@
 			visible = true;
 			return;
 		}
-		const observer = new IntersectionObserver(
-			(entries) => {
-				if (entries.some((entry) => entry.isIntersecting)) {
-					visible = true;
-					observer.disconnect();
-				}
+		const unobserve = observeVisibility(
+			node,
+			() => {
+				visible = true;
 			},
 			{ rootMargin: '300px' }
 		);
-		observer.observe(node);
 		return {
-			destroy() {
-				observer.disconnect();
-			}
+			destroy: unobserve
 		};
 	}
 

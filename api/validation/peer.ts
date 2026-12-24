@@ -33,15 +33,6 @@ export const manifestRequestSchema = z.object({
 	targetDeviceId: z.string().min(1).max(128)
 });
 
-export const manifestSchema = z
-	.array(
-		z.object({
-			id: z.string().min(1).max(128),
-			title: z.string(),
-			artist: z.string()
-		})
-	)
-
 export const trackRequestSchema = z.object({
 	trackIds: z.array(z.string().min(1).max(128)).min(1).max(MAX_BATCH_FILES)
 });

@@ -2,7 +2,7 @@ import { browser } from '$app/environment';
 //import { Peer } from 'peerjs';
 import { derived, get, writable } from 'svelte/store';
 import type { Friend, FriendRequests, MapleSocket, Song, User } from '$lib/types';
-import { normalizeStats, stats, statsManager } from './stats';
+import { normalizeStats, stats, statsManager, type StatsSnapshot } from './stats';
 export { stats, statsManager };
 import { OPFS } from '$lib/opfs';
 import UserSettings from './preferences/usersettings';
@@ -156,8 +156,11 @@ export function syncAudioState(audio: HTMLAudioElement) {
 }
 
 const playbackEvents = ['play', 'pause', 'ended', 'error'];
-const playbackStateHandler = () => {
+const playbackStateHandler = (event: Event) => {
 	if (listenersBoundTo) syncAudioState(listenersBoundTo);
+	if (event.type === 'pause' || event.type === 'ended') {
+		flushStats();
+	}
 };
 
 export const currentDuration = derived(audioPlayer, ($audioPlayer) => {
@@ -243,9 +246,14 @@ audioPlayer.subscribe((value) => {
 
 if (browser) {
 	document.addEventListener('visibilitychange', () => {
+		if (document.visibilityState === 'hidden') {
+			flushStats();
+			return;
+		}
 		const audio = get(audioPlayer).audio;
 		if (document.visibilityState === 'visible' && audio) syncAudioState(audio);
 	});
+	window.addEventListener('pagehide', flushStats);
 }
 function createTitle() {
 	const { subscribe, set } = writable('');
@@ -292,7 +300,29 @@ if (browser) {
 	recentlyPlayedManager.load();
 }
 
+const STATS_SAVE_INTERVAL_MS = 12_000;
 let statsReady = false;
+let statsSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingStats: StatsSnapshot | null = null;
+
+export function flushStats() {
+	if (statsSaveTimer !== null) {
+		clearTimeout(statsSaveTimer);
+		statsSaveTimer = null;
+	}
+	if (!browser || !statsReady || !pendingStats) return;
+	const snapshot = pendingStats;
+	pendingStats = null;
+	void OPFS.saveStats(snapshot);
+}
+
+function scheduleStatsSave(value: StatsSnapshot) {
+	pendingStats = value;
+	if (statsSaveTimer === null) {
+		statsSaveTimer = setTimeout(flushStats, STATS_SAVE_INTERVAL_MS);
+	}
+}
+
 const loadStats = async () => {
 	if (!browser) return;
 	const stored = await OPFS.getStats();
@@ -305,7 +335,7 @@ loadStats();
 
 stats.subscribe((value) => {
 	if (browser && statsReady) {
-		OPFS.saveStats(value);
+		scheduleStatsSave(value);
 	}
 });
 
