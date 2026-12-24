@@ -17,11 +17,22 @@ import * as z from 'zod';
 export const CHUNK_SIZE = 16 * 1024; // may change these later depending on speed
 export const SEND_WINDOW = 256 * 1024;
 
+const EXTENDED_WINDOW = 1024 * 1024;
+const WINDOW_BYTES_PER_MS = 32 * 1024;
+const FIRST_BLOCK_BYTES = 4 * CHUNK_SIZE;
+const READ_BLOCK_BYTES = 16 * CHUNK_SIZE;
+
 const CONNECT_TIMEOUT = 15_000;
 
 // Used when the server has no TURN server. Set explicitly because PeerJS's own defaults include
 // TURN servers that no longer exist.
-const DEFAULT_ICE_SERVERS: IceServer[] = [{ urls: ['stun:stun.l.google.com:19302'] }];
+const DEFAULT_ICE_SERVERS: IceServer[] = [
+	{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }
+];
+
+const offeredWindows = new WeakMap<DataConnection, number>();
+
+createSHA256().catch(() => {});
 
 const transferredTrackSchema = z.object({
 	id: z.uuid(),
@@ -113,12 +124,53 @@ export async function connectToPeer(peer: Peer, peerId: string) : Promise<DataCo
     }
 
     try {
-        await waitOnConnection(conn, 'open', 'Timed out connecting to the peer');
+        await waitForOpen(peer, conn);
         return conn;
     } catch (error) {
         conn.close();
         throw error;
     }
+}
+
+function waitForOpen(peer: Peer, conn: DataConnection): Promise<void> {
+    return new Promise((resolve, reject) => {
+        function cleanup() {
+            clearTimeout(timer);
+            conn.off('open', onOpen);
+            conn.off('error', fail);
+            conn.off('close', onClose);
+            peer.off('error', onPeerError);
+            peer.off('close', onClose);
+        }
+
+        function fail(error: unknown) {
+            cleanup();
+            reject(error);
+        }
+
+        function onOpen() {
+            cleanup();
+            resolve();
+        }
+
+        function onClose() {
+            fail(new Error('Connection closed'));
+        }
+
+        function onPeerError(error: { type: string }) {
+            if (error.type === 'peer-unavailable') fail(error);
+        }
+
+        const timer = setTimeout(
+            () => fail(new Error('Timed out connecting to the peer')),
+            CONNECT_TIMEOUT
+        );
+        conn.on('open', onOpen);
+        conn.on('error', fail);
+        conn.on('close', onClose);
+        peer.on('error', onPeerError);
+        peer.on('close', onClose);
+    });
 }
 
 export async function sendStart(
@@ -153,14 +205,37 @@ export async function sendStart(
         ...(playlist?.artwork ? { playlistArtwork: playlist.artwork } : {})
     };
 
+    const rtt = roundTripTime(conn);
     const ackPromise = waitForAck(conn, 0)
 
     try {
         await conn.send(message);
-        await ackPromise;
+        const { window } = await ackPromise;
+        offeredWindows.set(conn, sendWindowFor(window, await rtt));
     } catch (error) {
         ackPromise.catch(() => {});
         throw error;
+    }
+}
+
+function sendWindowFor(offered: unknown, rtt: number | undefined) {
+    if (!Number.isSafeInteger(offered)) return SEND_WINDOW;
+    const wanted = rtt === undefined ? EXTENDED_WINDOW : Math.ceil(rtt * WINDOW_BYTES_PER_MS);
+    return Math.max(Math.min(offered as number, wanted, EXTENDED_WINDOW), SEND_WINDOW);
+}
+
+async function roundTripTime(conn: DataConnection): Promise<number | undefined> {
+    try {
+        const stats = await conn.peerConnection.getStats();
+        let rtt: number | undefined;
+        stats.forEach((report) => {
+            if (report.type !== 'candidate-pair' || !report.nominated || report.state !== 'succeeded') return;
+            if (typeof report.currentRoundTripTime !== 'number') return;
+            rtt = Math.max(rtt ?? 0, report.currentRoundTripTime * 1000);
+        });
+        return rtt;
+    } catch {
+        return undefined;
     }
 }
 
@@ -187,8 +262,20 @@ export async function sendChunks(
     onProgress?: (writtenBytes: number) => void
 ): Promise<string> {
     const hash = await createSHA256();
+    const sendWindow = offeredWindows.get(conn) ?? SEND_WINDOW;
     let sentOffset = 0;
     let ackedOffset = 0;
+    let failure: { error: unknown } | undefined;
+    let wake: (() => void) | undefined;
+
+    function fail(error: unknown) {
+        failure ??= { error };
+        wake?.();
+    }
+
+    function onClose() {
+        fail(new Error('Connection closed'));
+    }
 
     function onAck(data: unknown) {
         if (!isAck(data)) return;
@@ -198,44 +285,69 @@ export async function sendChunks(
 
         ackedOffset = nextOffset;
         onProgress?.(ackedOffset);
+        wake?.();
     }
 
     async function waitForProgress(condition: () => boolean) {
-        if (!conn.open) {
-            throw new Error('Connection is not open');
-        }
-        if (condition()) return;
+        for (;;) {
+            if (failure) throw failure.error;
+            if (!conn.open) throw new Error('Connection is not open');
+            if (condition()) return;
 
-        await waitOnConnection(conn, 'data', 'Timed out waiting for progress', condition);
+            const timer = setTimeout(() => fail(new Error('Timed out waiting for progress')), CONNECT_TIMEOUT);
+            await new Promise<void>((resolve) => (wake = resolve));
+            wake = undefined;
+            clearTimeout(timer);
+        }
+    }
+
+    function blockEndAfter(offset: number) {
+        return Math.min(offset + (offset === 0 ? FIRST_BLOCK_BYTES : READ_BLOCK_BYTES), file.size);
+    }
+
+    function readBlock(offset: number) {
+        const block = file.slice(offset, blockEndAfter(offset)).arrayBuffer();
+        block.catch(() => {});
+        return block;
     }
 
     conn.on('data', onAck);
+    conn.on('error', fail);
+    conn.on('close', onClose);
 
     try {
+        let nextBlock = readBlock(0);
+
         while (sentOffset < file.size) {
-            const offset = sentOffset;
-            const end = Math.min(offset + CHUNK_SIZE, file.size);
+            const block = new Uint8Array(await nextBlock);
+            const blockOffset = sentOffset;
+            const blockEnd = blockEndAfter(blockOffset);
+            if (blockEnd < file.size) nextBlock = readBlock(blockEnd);
 
-            await waitForProgress(() => end - ackedOffset <= SEND_WINDOW);
+            while (sentOffset < blockEnd) {
+                const offset = sentOffset;
+                const end = Math.min(offset + CHUNK_SIZE, blockEnd);
 
-            const bytes = await file.slice(offset, end).arrayBuffer();
-            if (!conn.open) throw new Error('Connection closed mid chunk');
-            
-            hash.update(new Uint8Array(bytes));
+                await waitForProgress(() => end - ackedOffset <= sendWindow);
 
-            sentOffset = end;
-            const message: PeerMessage = {
-                type: 'chunk',
-                offset,
-                bytes,
-            };
-            await conn.send(message);
+                sentOffset = end;
+                const message: PeerMessage = {
+                    type: 'chunk',
+                    offset,
+                    bytes: block.subarray(offset - blockOffset, end - blockOffset)
+                };
+                await conn.send(message);
+            }
+
+            hash.update(block);
         }
 
         await waitForProgress(() => ackedOffset === file.size);
         return hash.digest('hex');
     } finally {
         conn.off('data', onAck);
+        conn.off('error', fail);
+        conn.off('close', onClose);
     }
 }
 
@@ -363,7 +475,8 @@ export async function receiveChunks(
             ackedOffset = nextOffset;
             const ack: AckMessage = {
                 type: 'ack',
-                nextOffset
+                nextOffset,
+                ...(nextOffset === 0 ? { window: EXTENDED_WINDOW } : {})
             };
             await conn.send(ack);
         }
@@ -412,7 +525,7 @@ export async function receiveChunks(
             const expectedLength = Math.min(CHUNK_SIZE, start.size - queueOffset);
             const nextOffset = queueOffset + expectedLength;
 
-            if ( expectedLength <= 0 || bytes.byteLength !== expectedLength || nextOffset - ackedOffset > start.sendWindow) {
+            if ( expectedLength <= 0 || bytes.byteLength !== expectedLength || nextOffset - ackedOffset > EXTENDED_WINDOW) {
                 fail(new Error('Chunk is the wrong size'));
                 return;
             }
@@ -452,7 +565,7 @@ export async function receiveChunks(
 
 function waitOnConnection<T = void>(
     conn: DataConnection,
-    event: 'open' | 'data',
+    event: 'data',
     timeoutMessage: string,
     match?: (data: unknown) => boolean
 ): Promise<T> {

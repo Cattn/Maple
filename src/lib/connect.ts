@@ -26,10 +26,19 @@ import {
 	queueState,
 	shuffleEnabled
 } from './store';
-import { connectTarget, remoteSnapshot, setRemoteSender } from './remote';
+import {
+	connectTarget,
+	forgetTarget,
+	knownTarget,
+	readTarget,
+	remoteSnapshot,
+	saveTarget,
+	setRemoteSender,
+	type Timed
+} from './remote';
 import { localPlayer, replaceQueue } from './player';
 import { enqueue } from './queue';
-import { OPFS, TRACKS_CHANGED_EVENT } from './opfs';
+import { IMAGE_CHANGED_EVENT, OPFS, TRACKS_CHANGED_EVENT } from './opfs';
 import { isGeneratedArtwork, resolveFirstArtwork } from './artwork';
 import { collectionSongs } from './collections';
 
@@ -37,6 +46,12 @@ export { connectTarget };
 
 const COMMAND_TIMEOUT_MS = 7_000;
 const QUERY_TIMEOUT_MS = 12_000;
+const SYNC_TIMEOUT_MS = 10_000;
+const RECONNECT_WAIT_MS = 3_000;
+const FIRST_LIST_MS = 5_000;
+const TARGET_GRACE_MS = 2_500;
+const CONFIRM_STATE_MS = 1_000;
+const SUSPENDED_MS = 1_000;
 const HEARTBEAT_MS = 10_000;
 const COALESCE_MS = 150;
 const QUEUE_LENGTH = 30;
@@ -47,22 +62,27 @@ const USAGE_KEY = 'maple-device-usage';
 const USAGE_STEP_MS = 60_000;
 const MAX_USAGE = 100;
 
-type Timed = { state: ConnectState; at: number };
-
 let socket: MapleSocket | undefined;
 
 const states = writable<Record<string, Timed>>({});
 
-export const controllableDevices = derived([accountDevices, selfId], ([all, self]) =>
-	all.filter((device) => device.capabilities?.control && device.id !== self)
+export const targetDevice = derived(
+	[connectTarget, accountDevices, knownTarget],
+	([id, all, known]) =>
+		id ? (all.find((device) => device.id === id) ?? (known?.id === id ? known : null)) : null
+);
+
+export const controllableDevices = derived(
+	[accountDevices, selfId, targetDevice],
+	([all, self, target]) => {
+		const list = all.filter((device) => device.capabilities?.control && device.id !== self);
+		if (target?.capabilities?.control && !all.some(({ id }) => id === target.id)) list.push(target);
+		return list;
+	}
 );
 
 export const connectDevices = derived([controllableDevices, states], ([devices, all]) =>
 	devices.map((device) => ({ device, state: all[device.id]?.state ?? null }))
-);
-
-export const targetDevice = derived([connectTarget, accountDevices], ([id, all]) =>
-	id ? (all.find((device) => device.id === id) ?? null) : null
 );
 
 export const remote = derived([targetDevice, states], ([device, all]) =>
@@ -155,41 +175,192 @@ function patchState(deviceId: string, change: (timed: Timed) => Partial<ConnectS
 	});
 }
 
-function resync() {
-	socket?.emit('connect:sync', (list: ConnectDeviceState[]) => {
-		const next: Record<string, Timed> = {};
-		for (const { deviceId, state, age } of list) {
-			if (!state) continue;
-			next[deviceId] = { state, at: Date.now() - age };
-			if (state.playing) markUsed(deviceId, Date.now() - age, USAGE_STEP_MS);
-		}
-		states.set(next);
+let listed = false;
+let publishedOnConnect = false;
+let keepStored = false;
+let held = false;
+let waitTimer: ReturnType<typeof setTimeout> | undefined;
+let confirmTimer: ReturnType<typeof setTimeout> | undefined;
+
+function liveTarget() {
+	const id = get(connectTarget);
+	return id ? get(accountDevices).find((device) => device.id === id) : undefined;
+}
+
+function stopWaiting() {
+	clearTimeout(waitTimer);
+	waitTimer = undefined;
+}
+
+function releaseState() {
+	clearTimeout(confirmTimer);
+	confirmTimer = undefined;
+	held = false;
+}
+
+function confirmState() {
+	clearTimeout(confirmTimer);
+	confirmTimer = setTimeout(() => {
+		if (!held || !listed || waitTimer) return;
+		held = false;
+		void resync(SYNC_TIMEOUT_MS, false);
+	}, CONFIRM_STATE_MS);
+}
+
+function holdState() {
+	held = true;
+	confirmState();
+}
+
+function loseTarget() {
+	const name = get(targetDevice)?.name ?? 'The other device';
+	stopWaiting();
+	connectTarget.set(null);
+	toast(`${name} disconnected`, {
+		description: 'Playback controls are back on this device.'
 	});
+}
+
+function waitForTarget(ms: number) {
+	stopWaiting();
+	const due = Date.now() + ms;
+	waitTimer = setTimeout(() => {
+		if (Date.now() - due > SUSPENDED_MS) waitForTarget(ms);
+		else loseTarget();
+	}, ms);
+}
+
+function checkTarget() {
+	if (!get(connectTarget) || !socket?.connected || !listed) return;
+	const device = liveTarget();
+	if (!device) {
+		if (!waitTimer) waitForTarget(TARGET_GRACE_MS);
+		return;
+	}
+	if (!device.capabilities?.control) return loseTarget();
+	stopWaiting();
+	knownTarget.set(device);
+	if (held) confirmState();
+}
+
+export async function resync(timeout = SYNC_TIMEOUT_MS, keepTarget = true): Promise<boolean> {
+	if (!socket?.connected) return false;
+	const client = socket;
+	let list: ConnectDeviceState[];
+	try {
+		list = await client.timeout(timeout).emitWithAck('connect:sync');
+	} catch {
+		return false;
+	}
+	if (socket !== client) return true;
+	const next: Record<string, Timed> = {};
+	for (const { deviceId, state, age } of list) {
+		if (!state) continue;
+		next[deviceId] = { state, at: Date.now() - age };
+		if (state.playing) markUsed(deviceId, Date.now() - age, USAGE_STEP_MS);
+	}
+	const id = get(connectTarget);
+	if (id && next[id]) releaseState();
+	else if (id && keepTarget) {
+		const last = timedState(id);
+		if (last) {
+			next[id] = last;
+			holdState();
+		}
+	}
+	states.set(next);
+	return true;
 }
 
 export function setTarget(id: string | null) {
 	if (id === get(connectTarget)) return;
 	if (id) {
 		markUsed(id);
-		resync();
+		void resync();
 	}
 	connectTarget.set(id);
 }
 
+function storeTarget() {
+	const device = get(targetDevice);
+	if (device) saveTarget(device, timedState(device.id));
+}
+
+export function restoreTarget() {
+	if (get(connectTarget) || isLocalPlaying()) return;
+	const stored = readTarget();
+	if (!stored) return;
+	const { device, timed } = stored;
+	if (timed) states.update((all) => ({ ...all, [device.id]: timed }));
+	knownTarget.set(device);
+	connectTarget.set(device.id);
+}
+
+export function resetConnect(keepTarget = false) {
+	socket = undefined;
+	listed = false;
+	stopWaiting();
+	releaseState();
+	keepStored = keepTarget;
+	connectTarget.set(null);
+	keepStored = false;
+	states.set({});
+	if (keepTarget) return;
+	forgetTarget(true);
+	remoteLibraries.set({});
+	remoteArtwork.set({});
+	artQueue.clear();
+	artRequested.clear();
+	artFailed.clear();
+}
+
 if (browser) {
-	let lostName: string | undefined;
-	targetDevice.subscribe((device) => {
-		if (device) lostName = device.name;
+	let current: string | null = null;
+	const unsubscribeTarget = connectTarget.subscribe((id) => {
+		const previous = current;
+		current = id;
+		if (id === previous) return;
+		stopWaiting();
+		releaseState();
+		if (!id) {
+			knownTarget.set(null);
+			if (!keepStored) forgetTarget();
+			return;
+		}
+		const device = liveTarget();
+		if (device) knownTarget.set(device);
+		else if (get(knownTarget)?.id !== id) knownTarget.set(null);
+		storeTarget();
+		checkTarget();
 	});
-	accountDevices.subscribe((all) => {
-		const id = get(connectTarget);
-		if (!id || !socket?.connected) return;
-		const device = all.find((d) => d.id === id);
-		if (device?.capabilities?.control) return;
-		connectTarget.set(null);
-		toast(`${lostName ?? 'The other device'} disconnected`, {
-			description: 'Playback controls are back on this device.'
-		});
+	const unsubscribeDevices = accountDevices.subscribe(checkTarget);
+	const onHidden = () => {
+		if (document.visibilityState === 'hidden') storeTarget();
+	};
+	document.addEventListener('visibilitychange', onHidden);
+	window.addEventListener('pagehide', storeTarget);
+	import.meta.hot?.dispose(() => {
+		unsubscribeTarget();
+		unsubscribeDevices();
+		stopWaiting();
+		releaseState();
+		document.removeEventListener('visibilitychange', onHidden);
+		window.removeEventListener('pagehide', storeTarget);
+	});
+}
+
+async function onlineSocket() {
+	const client = socket;
+	if (client?.connected) return client;
+	if (!client?.active) return undefined;
+	return new Promise<MapleSocket | undefined>((resolve) => {
+		const settle = () => {
+			clearTimeout(timer);
+			client.off('connect', settle);
+			resolve(client.connected ? client : undefined);
+		};
+		const timer = setTimeout(settle, RECONNECT_WAIT_MS);
+		client.on('connect', settle);
 	});
 }
 
@@ -218,12 +389,13 @@ export function supports(device: OwnDevice, command: ConnectCommand['type']) {
 }
 
 export async function commandDevice(deviceId: string, command: ConnectCommand): Promise<ConnectReply | null> {
-	if (!socket?.connected) {
+	const client = await onlineSocket();
+	if (!client) {
 		toast.error("You're offline", { description: 'Reconnect to control your other devices.' });
 		return null;
 	}
 	try {
-		const reply = await socket
+		const reply = await client
 			.timeout(COMMAND_TIMEOUT_MS)
 			.emitWithAck('connect:command', { targetDeviceId: deviceId, command });
 		if (reply.ok) return reply;
@@ -231,7 +403,7 @@ export async function commandDevice(deviceId: string, command: ConnectCommand): 
 	} catch {
 		toast.error("The other device didn't answer");
 	}
-	resync();
+	void resync();
 	return null;
 }
 
@@ -267,10 +439,11 @@ export function sendCommand(command: ConnectCommand, deviceId = get(connectTarge
 setRemoteSender((command) => void sendCommand(command));
 
 export async function queryDevice(deviceId: string, query: ConnectQuery): Promise<ConnectQueryResult> {
-	if (!socket?.connected) throw new Error("You're offline.");
+	const client = await onlineSocket();
+	if (!client) throw new Error("You're offline.");
 	let reply;
 	try {
-		reply = await socket
+		reply = await client
 			.timeout(QUERY_TIMEOUT_MS)
 			.emitWithAck('connect:query', { targetDeviceId: deviceId, query });
 	} catch {
@@ -345,12 +518,16 @@ export async function loadMoreAlbums(deviceId: string) {
 }
 
 const ART_BATCH = 24;
-const ART_IN_FLIGHT = 2;
+const ART_IN_FLIGHT = 4;
+const ART_DELAY_MS = 16;
+const ART_RETRY_MS = 4_000;
+const ART_ATTEMPTS = 3;
 
 export const remoteArtwork = writable<Record<string, string | null>>({});
 
 const artQueue = new Map<string, ArtworkRef[]>();
 const artRequested = new Set<string>();
+const artFailed = new Map<string, { deviceId: string; ref: ArtworkRef; attempts: number }>();
 let artTimer: ReturnType<typeof setTimeout> | undefined;
 let artInFlight = 0;
 
@@ -365,7 +542,26 @@ export function requestArtwork(deviceId: string, ref: ArtworkRef) {
 	const queue = artQueue.get(deviceId) ?? [];
 	queue.push(ref);
 	artQueue.set(deviceId, queue);
-	artTimer ??= setTimeout(flushArtwork, 40);
+	artTimer ??= setTimeout(flushArtwork, ART_DELAY_MS);
+}
+
+function retryArtwork(entries = [...artFailed.values()]) {
+	for (const { deviceId, ref } of entries) {
+		const key = artworkKey(deviceId, ref);
+		if (artRequested.has(key) || get(remoteArtwork)[key] !== undefined) continue;
+		requestArtwork(deviceId, ref);
+	}
+}
+
+function failArtwork(deviceId: string, items: ArtworkRef[]) {
+	const again = items.flatMap((ref) => {
+		const key = artworkKey(deviceId, ref);
+		if (!artRequested.delete(key)) return [];
+		const entry = { deviceId, ref, attempts: (artFailed.get(key)?.attempts ?? 0) + 1 };
+		artFailed.set(key, entry);
+		return entry.attempts < ART_ATTEMPTS ? [entry] : [];
+	});
+	if (again.length) setTimeout(() => retryArtwork(again), ART_RETRY_MS);
 }
 
 function flushArtwork() {
@@ -381,13 +577,13 @@ function flushArtwork() {
 				if (result.type !== 'artwork') return;
 				const found: Record<string, string | null> = {};
 				for (const ref of items) {
-					found[artworkKey(deviceId, ref)] = result.artwork[`${ref.kind}:${ref.id}`] ?? null;
+					const key = artworkKey(deviceId, ref);
+					artFailed.delete(key);
+					found[key] = result.artwork[`${ref.kind}:${ref.id}`] ?? null;
 				}
 				remoteArtwork.update((all) => ({ ...all, ...found }));
 			})
-			.catch(() => {
-				for (const ref of items) artRequested.delete(artworkKey(deviceId, ref));
-			})
+			.catch(() => failArtwork(deviceId, items))
 			.finally(() => {
 				artInFlight--;
 				flushArtwork();
@@ -395,7 +591,49 @@ function flushArtwork() {
 	}
 }
 
-const thumbnails = new Map<string, Promise<string | undefined>>();
+const MAX_THUMBNAILS = 1_500;
+const MISSING_THUMBNAIL_MS = 60_000;
+const MAX_THUMBNAIL_LENGTH = 90_000;
+const THUMBNAIL_QUALITIES = [0.82, 0.65, 0.5];
+const THUMBNAIL_WORKERS = 6;
+
+type Thumbnail = { data: Promise<string | undefined>; until: number };
+
+const thumbnails = new Map<string, Thumbnail>();
+const blobIds = new WeakMap<Blob, number>();
+let lastBlobId = 0;
+
+function thumbnailKey(image: string | Blob, size: number) {
+	if (typeof image === 'string') return `${size}:${image}`;
+	let id = blobIds.get(image);
+	if (!id) blobIds.set(image, (id = ++lastBlobId));
+	return `${size}:#${id}`;
+}
+
+if (browser) {
+	const forget = (event: Event) => {
+		const path = (event as CustomEvent<string>).detail;
+		for (const size of [NOW_ART_PX, LIST_ART_PX]) thumbnails.delete(`${size}:${path}`);
+	};
+	window.addEventListener(IMAGE_CHANGED_EVENT, forget);
+	import.meta.hot?.dispose(() => window.removeEventListener(IMAGE_CHANGED_EVENT, forget));
+}
+
+let activeWorkers = 0;
+const waitingWorkers: (() => void)[] = [];
+
+async function withWorker<T>(work: () => Promise<T>): Promise<T> {
+	if (activeWorkers >= THUMBNAIL_WORKERS) {
+		await new Promise<void>((resolve) => waitingWorkers.push(resolve));
+	} else activeWorkers++;
+	try {
+		return await work();
+	} finally {
+		const next = waitingWorkers.shift();
+		if (next) next();
+		else activeWorkers--;
+	}
+}
 
 async function loadImage(url: string) {
 	const image = new Image();
@@ -405,46 +643,93 @@ async function loadImage(url: string) {
 	return image;
 }
 
+async function decodeBitmap(image: Blob | string) {
+	if (typeof createImageBitmap !== 'function') return undefined;
+	try {
+		const blob = typeof image === 'string' ? await (await fetch(image)).blob() : image;
+		return await createImageBitmap(blob);
+	} catch {
+		return undefined;
+	}
+}
+
+function readDataUrl(blob: Blob) {
+	return new Promise<string>((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onload = () => resolve(reader.result as string);
+		reader.onerror = () => reject(reader.error);
+		reader.readAsDataURL(blob);
+	});
+}
+
+async function encodeSquare(source: CanvasImageSource, width: number, height: number, size: number) {
+	const side = Math.min(width, height);
+	const draw = (context: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D) =>
+		context.drawImage(source, (width - side) / 2, (height - side) / 2, side, side, 0, 0, size, size);
+	const pick = async (encode: (quality: number) => string | Promise<string>) => {
+		for (const quality of THUMBNAIL_QUALITIES) {
+			const data = await encode(quality);
+			if (data.length < MAX_THUMBNAIL_LENGTH) return data;
+		}
+		return undefined;
+	};
+	if (typeof OffscreenCanvas === 'function') {
+		const canvas = new OffscreenCanvas(size, size);
+		const context = canvas.getContext('2d');
+		if (context) {
+			draw(context);
+			return pick(async (quality) =>
+				readDataUrl(await canvas.convertToBlob({ type: 'image/jpeg', quality }))
+			);
+		}
+	}
+	const canvas = document.createElement('canvas');
+	canvas.width = canvas.height = size;
+	const context = canvas.getContext('2d');
+	if (!context) return undefined;
+	draw(context);
+	return pick((quality) => canvas.toDataURL('image/jpeg', quality));
+}
+
+async function makeThumbnail(image: string | Blob, size: number) {
+	let ownUrl: string | undefined;
+	let bitmap: ImageBitmap | undefined;
+	try {
+		const source = typeof image === 'string' ? await resolveFirstArtwork([image]) : image;
+		if (!source) return undefined;
+		bitmap = await decodeBitmap(source);
+		if (bitmap) return await encodeSquare(bitmap, bitmap.width, bitmap.height, size);
+		const url = typeof source === 'string' ? source : (ownUrl = URL.createObjectURL(source));
+		const element = await loadImage(url);
+		return await encodeSquare(element, element.naturalWidth, element.naturalHeight, size);
+	} catch {
+		return undefined;
+	} finally {
+		bitmap?.close();
+		if (ownUrl) URL.revokeObjectURL(ownUrl);
+	}
+}
+
 function thumbnail(image: Song['image'], size: number): Promise<string | undefined> {
 	if (!image || isGeneratedArtwork(image)) return Promise.resolve(undefined);
-	const key = image instanceof Blob ? undefined : `${size}:${image}`;
-	const cached = key && thumbnails.get(key);
-	if (cached) return cached;
-	const making = (async () => {
-		const ownUrl = image instanceof Blob ? URL.createObjectURL(image) : undefined;
-		try {
-			const url = ownUrl ?? (typeof image === 'string' ? await resolveFirstArtwork([image]) : null);
-			if (!url) return undefined;
-			const source = await loadImage(url);
-			const canvas = document.createElement('canvas');
-			canvas.width = canvas.height = size;
-			const context = canvas.getContext('2d');
-			if (!context) return undefined;
-			const side = Math.min(source.naturalWidth, source.naturalHeight);
-			context.drawImage(
-				source,
-				(source.naturalWidth - side) / 2,
-				(source.naturalHeight - side) / 2,
-				side,
-				side,
-				0,
-				0,
-				size,
-				size
-			);
-			for (const quality of [0.82, 0.65, 0.5]) {
-				const data = canvas.toDataURL('image/jpeg', quality);
-				if (data.length < 90_000) return data;
-			}
-			return undefined;
-		} catch {
-			return undefined;
-		} finally {
-			if (ownUrl) URL.revokeObjectURL(ownUrl);
-		}
-	})();
-	if (key) thumbnails.set(key, making);
-	return making;
+	if (typeof image !== 'string' && !(image instanceof Blob)) return Promise.resolve(undefined);
+	const key = thumbnailKey(image, size);
+	const cached = thumbnails.get(key);
+	thumbnails.delete(key);
+	if (cached && cached.until > Date.now()) {
+		thumbnails.set(key, cached);
+		return cached.data;
+	}
+	const entry: Thumbnail = { data: makeThumbnail(image, size), until: Infinity };
+	thumbnails.set(key, entry);
+	void entry.data.then((data) => {
+		if (!data) entry.until = Date.now() + MISSING_THUMBNAIL_MS;
+	});
+	for (const oldest of thumbnails.keys()) {
+		if (thumbnails.size <= MAX_THUMBNAILS) break;
+		thumbnails.delete(oldest);
+	}
+	return entry.data;
 }
 
 export function trackOf(song: Song, artwork?: string): ConnectTrack {
@@ -550,7 +835,7 @@ if (browser) {
 		heartbeat = setInterval(() => {
 			if (get(audioPlayer).audio?.paused === false) publishNow();
 		}, HEARTBEAT_MS);
-		setTimeout(publishNow, 500);
+		publishNow();
 	});
 }
 
@@ -907,29 +1192,37 @@ function summary(
 	return { kind, id: item.id, name: item.name, subtitle, count: item.tracks?.length ?? 0 };
 }
 
+const byName = new Intl.Collator(undefined, { sensitivity: 'base' });
+
 async function sortedAlbums() {
 	const albums = await OPFS.get().albums();
-	return albums.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+	return albums.slice().sort((a, b) => byName.compare(a.name, b.name));
 }
 
 async function artworkFor(items: ArtworkRef[]) {
-	const byId = await tracksById();
-	const firstImages = (ids: string[] = []) => ids.slice(0, 4).map((id) => byId.get(id)?.image);
-	const [playlists, albums] = await Promise.all([OPFS.get().playlists(), OPFS.get().albums()]);
-	const artwork: Record<string, string | null> = {};
-	for (const { kind, id } of items) {
-		let paths: (Song['image'] | undefined)[] = [];
-		if (kind === 'track') paths = [byId.get(id)?.image];
-		else if (kind === 'album') {
-			const album = albums.find((a) => a.id === id);
-			paths = album ? [album.image, ...firstImages(album.tracks)] : [];
-		} else {
-			const playlist = playlists.find((p) => p.id === id);
-			paths = playlist ? [playlist.image, ...firstImages(playlist.tracks)] : [];
-		}
-		artwork[`${kind}:${id}`] = (await collectionArt(paths)) ?? null;
-	}
-	return artwork;
+	const [tracks, playlists, albums] = await Promise.all([
+		tracksById(),
+		OPFS.get().playlists(),
+		OPFS.get().albums()
+	]);
+	const collections = {
+		playlist: new Map(playlists.map((playlist) => [playlist.id, playlist])),
+		album: new Map(albums.map((album) => [album.id, album]))
+	};
+	const imagesOf = ({ kind, id }: ArtworkRef): (Song['image'] | undefined)[] => {
+		if (kind === 'track') return [tracks.get(id)?.image];
+		const collection = collections[kind].get(id);
+		if (!collection) return [];
+		const first = (collection.tracks ?? []).slice(0, 4);
+		return [collection.image, ...first.map((track) => tracks.get(track)?.image)];
+	};
+	const entries = await Promise.all(
+		items.map(async (ref): Promise<[string, string | null]> => {
+			const data = await withWorker(() => collectionArt(imagesOf(ref)));
+			return [`${ref.kind}:${ref.id}`, data ?? null];
+		})
+	);
+	return Object.fromEntries(entries);
 }
 
 async function answer(query: ConnectQuery): Promise<ConnectQueryResult> {
@@ -1002,14 +1295,34 @@ function errorText(error: unknown, fallback: string) {
 export function watchConnect(client: MapleSocket) {
 	socket = client;
 	client.on('connect', () => {
-		resync();
-		setTimeout(publishNow, 300);
+		listed = false;
+		publishedOnConnect = !!get(selfId);
+		if (publishedOnConnect) publishNow();
+		void resync();
+		if (get(connectTarget)) waitForTarget(FIRST_LIST_MS);
 	});
 	client.on('disconnect', () => {
-		states.set({});
+		listed = false;
+		stopWaiting();
+		releaseState();
+	});
+	client.on('peer:devices', () => {
+		if (listed || socket !== client) return;
+		listed = true;
+		stopWaiting();
+		if (!publishedOnConnect) publishNow();
+		checkTarget();
+		for (const entry of artFailed.values()) entry.attempts = 0;
+		retryArtwork();
+		const target = liveTarget();
+		if (target && get(remoteLibraries)[target.id]?.error) void loadLibrary(target.id);
 	});
 	client.on('connect:state', ({ deviceId, state, age }) => {
 		if (deviceId === get(selfId)) return;
+		if (deviceId === get(connectTarget)) {
+			if (!state) return holdState();
+			releaseState();
+		}
 		setState(deviceId, state, age);
 	});
 	client.on('connect:command', async ({ from, command }, reply) => {

@@ -1,7 +1,5 @@
 import { embeddedLyrics } from '$lib/lyrics';
-import { parseBuffer } from 'music-metadata';
-import { readOpusMetadata } from '$lib/opus';
-import { readBufferedMetadata } from '$lib/bufferedMetadata';
+import type { IAudioMetadata } from 'music-metadata';
 import { IFS, type LinkedFolder } from '$lib/ifs';
 import { OPFS } from '$lib/opfs';
 import { toast } from '$lib/toast';
@@ -101,7 +99,7 @@ function needsOggDuration(file: File) {
 async function parseMetadataWithTimeout(
 	file: File,
 	timeoutMs: number = 30000
-): Promise<Awaited<ReturnType<typeof parseBuffer>> | null> {
+): Promise<IAudioMetadata | null> {
 	let timeout: ReturnType<typeof setTimeout> | undefined;
 	try {
 		const timeoutPromise = new Promise<null>((_, reject) => {
@@ -110,9 +108,11 @@ async function parseMetadataWithTimeout(
 		const parsePromise = (async () => {
 			const ogg = needsOggDuration(file);
 			if (ogg) {
+				const { readOpusMetadata } = await import('$lib/opus');
 				const metadata = await readOpusMetadata(file);
 				if (metadata) return metadata;
 			}
+			const { readBufferedMetadata } = await import('$lib/bufferedMetadata');
 			return readBufferedMetadata(file, ogg);
 		})();
 		return await Promise.race([parsePromise, timeoutPromise]);
@@ -129,6 +129,7 @@ async function parseMetadataFast(file: File) {
 	try {
 		const headBytes = Math.min(file.size, PARSE_HEAD_BYTES);
 		const buf = new Uint8Array(await file.slice(0, headBytes).arrayBuffer());
+		const { parseBuffer } = await import('music-metadata');
 		const parsed = await parseBuffer(
 			buf,
 			{ mimeType: file.type || undefined, path: file.name, size: file.size },

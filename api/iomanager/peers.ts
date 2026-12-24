@@ -1,7 +1,7 @@
 import type { Database } from "../storage/sqlite.js";
 import type { ConnectCommand } from "../types/connect.js";
 import { senderPeerId } from "../types/peer.js";
-import type { DeviceRegistration, IceServer, OwnDevice, RegisterReply, TrackRequestReply, TransferOffer, TransferEnded, TransferFile } from "../types/peer.js";
+import type { DeviceRegistration, IceServer, OwnDevice, ManifestTrack, RegisterReply, TrackRequestReply, TransferOffer, TransferEnded, TransferFile } from "../types/peer.js";
 import type { SessionUser } from "../types/auth.js";
 import type { TurnConfig } from "../config.js";
 import type { MapleServer, MapleSocket } from "../types/socket.js";
@@ -12,13 +12,15 @@ import { toAppDevice } from "./apps.js";
 import { createIceServers } from "./ice.js";
 import { accountRoom, audience } from "./io.js";
 import { randomUUID } from "node:crypto";
-import { transferRequestSchema, deviceRegistrationSchema, transferDecisionSchema, transferCancelSchema, transferFinishSchema, manifestRequestSchema, manifestSchema, trackRequestSchema } from "../validation/peer.js";
+import { isRecord } from "../types/record.js";
+import { transferRequestSchema, deviceRegistrationSchema, transferDecisionSchema, transferCancelSchema, transferFinishSchema, manifestRequestSchema, trackRequestSchema } from "../validation/peer.js";
 
 const UUID_LENGTH = 36;
 const OFFER_EXPIRY_MS = 300_000; // 5 minutes until expiration
 const MANIFEST_TIMEOUT_MS = 10_000; // 10 seconds until timeout
 const REQUEST_TIMEOUT_MS = 75_000;
 const SHARED_QUEUE_MS = 24 * 60 * 60_000;
+const MAX_TRACK_ID_LENGTH = 128;
 
 interface ConnectedDevice {
 	device: OwnDevice;
@@ -59,7 +61,27 @@ function toDevice(user: SessionUser, registration: DeviceRegistration): OwnDevic
 }
 
 function newestSocket(device: ConnectedDevice): string | undefined {
-	return [...device.socketIds].at(-1);
+	let newest: string | undefined;
+	for (const id of device.socketIds) newest = id;
+	return newest;
+}
+
+function validTrackId(id: unknown): id is string {
+	if (typeof id !== 'string' || id.length === 0) return false;
+	if (id.length <= MAX_TRACK_ID_LENGTH) return true;
+	return id.length <= MAX_TRACK_ID_LENGTH * 2 && [...id].length <= MAX_TRACK_ID_LENGTH;
+}
+
+function parseManifest(value: unknown): ManifestTrack[] | undefined {
+	if (!Array.isArray(value)) return undefined;
+	const tracks: ManifestTrack[] = [];
+	for (const track of value as unknown[]) {
+		if (!isRecord(track)) return undefined;
+		const { id, title, artist } = track;
+		if (!validTrackId(id) || typeof title !== 'string' || typeof artist !== 'string') return undefined;
+		tracks.push({ id, title, artist });
+	}
+	return tracks;
 }
 
 function batchKey(senderSocketId: string, batchId: string): string {
@@ -292,8 +314,8 @@ export class PeerManager {
 				};
 
 				accountDevices.set(id, entry);
-				// if the device is registered, then update the info
-			} else if (registeredDeviceId === id) {
+				// update the info on both re-registrations and fast reconnects before the old socket drops
+			} else {
 				entry.device = device;
 			}
 
@@ -360,13 +382,13 @@ export class PeerManager {
 			}
 
 			// validate the data
-			const tracks = manifestSchema.safeParse(answer);
-			if (!tracks.success) {
+			const tracks = parseManifest(answer);
+			if (!tracks) {
 				reply({ ok: false, error: 'The other device sent an invalid library list.' });
 				return;
 			}
 
-			reply({ ok: true, tracks: tracks.data });
+			reply({ ok: true, tracks });
 		});
 
 		client.on('peer:request', async (request, reply) => {

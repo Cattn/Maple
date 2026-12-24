@@ -105,6 +105,7 @@ export type Song = {
 export type AckMessage = {
 	type: 'ack';
 	nextOffset: number;
+	window?: number;
 };
 
 export type TransferredTrackMetadata = Omit<Song, 'image' | 'source'>;
@@ -152,6 +153,6 @@ export type StartMessage = {
 
 export type PeerMessage =
 	| StartMessage
-	| { type: 'chunk'; offset: number; bytes: ArrayBuffer }
+	| { type: 'chunk'; offset: number; bytes: ArrayBuffer | Uint8Array }
 	| AckMessage
 	| { type: 'end'; sha256: string };

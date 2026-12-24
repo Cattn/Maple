@@ -1,6 +1,7 @@
 import type { Database } from '../storage/sqlite.js';
 import type { ConnectDeviceState, ConnectQueryReply, ConnectReply, ConnectState } from '../types/connect.js';
 import type { OwnDevice } from '../types/peer.js';
+import { field, isRecord } from '../types/record.js';
 import type { MapleServer, MapleSocket } from '../types/socket.js';
 import type { PeerManager } from './peers.js';
 import { activeSession } from '../auth/session.js';
@@ -66,20 +67,31 @@ export class ConnectManager {
 		return false;
 	}
 
+	private parseState(accountId: string, deviceId: string, value: unknown): ConnectState | null | undefined {
+		const artwork = this.states.get(accountId)?.get(deviceId)?.state.track?.artwork;
+		const track = field(value, 'track');
+		if (artwork === undefined || !isRecord(value) || !isRecord(track) || track.artwork !== artwork) {
+			return connectStateSchema.safeParse(value).data;
+		}
+		const state = connectStateSchema.safeParse({ ...value, track: { ...track, artwork: undefined } }).data;
+		if (state?.track) state.track.artwork = artwork;
+		return state;
+	}
+
 	connect(client: MapleSocket) {
 		const accountId = client.data.user.id;
 
-		client.on('connect:state', (state) => {
+		client.on('connect:state', (value) => {
 			if (!this.sessionValid(client)) return;
 			const device = this.peers.deviceOf(client);
 			if (!device?.capabilities.control) return;
-			const parsed = connectStateSchema.safeParse(state);
-			if (!parsed.success) return;
-			if (parsed.data === null) return this.clear(accountId, device.id);
+			const state = this.parseState(accountId, device.id, value);
+			if (state === undefined) return;
+			if (state === null) return this.clear(accountId, device.id);
 			let account = this.states.get(accountId);
 			if (!account) this.states.set(accountId, (account = new Map()));
-			account.set(device.id, { state: parsed.data, receivedAt: Date.now() });
-			const update: ConnectDeviceState = { deviceId: device.id, state: parsed.data, age: 0 };
+			account.set(device.id, { state, receivedAt: Date.now() });
+			const update: ConnectDeviceState = { deviceId: device.id, state, age: 0 };
 			client.to(audience(accountId, 'connect:remote')).emit('connect:state', update);
 		});
 
