@@ -12,14 +12,20 @@ let albumsState: Album[] = $state([]);
 let libraryLoaded = $state(false);
 
 async function initialize() {
-	await OPFS.requestPersistentStorage();
+	void OPFS.requestPersistentStorage();
 
 	for (let attempt = 0; attempt < 3; attempt++) {
 		try {
-			tracksState = await OPFS.get().tracks();
-			playlistsState = await OPFS.get().playlists();
-			artistsState = await OPFS.get().artists();
-			albumsState = await OPFS.get().albums();
+			const [loadedTracks, loadedPlaylists, loadedArtists, loadedAlbums] = await Promise.all([
+				OPFS.get().tracks(),
+				OPFS.get().playlists(),
+				OPFS.get().artists(),
+				OPFS.get().albums()
+			]);
+			tracksState = loadedTracks;
+			playlistsState = loadedPlaylists;
+			artistsState = loadedArtists;
+			albumsState = loadedAlbums;
 
 			const expected = OPFS.expectedLibrarySize();
 			if (tracksState.length > 0) {
@@ -28,6 +34,7 @@ async function initialize() {
 			}
 			if (expected > 0 && attempt < 2) {
 				console.warn(`OPFS: library empty on attempt ${attempt + 1}, retrying`);
+				OPFS.invalidateLibraryCache();
 				await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
 				continue;
 			}
@@ -49,10 +56,16 @@ async function initialize() {
 
 export async function refreshLibrary() {
 	try {
-		tracksState = await OPFS.get().tracks();
-		playlistsState = await OPFS.get().playlists();
-		artistsState = await OPFS.get().artists();
-		albumsState = await OPFS.get().albums();
+		const [loadedTracks, loadedPlaylists, loadedArtists, loadedAlbums] = await Promise.all([
+			OPFS.get().tracks(),
+			OPFS.get().playlists(),
+			OPFS.get().artists(),
+			OPFS.get().albums()
+		]);
+		tracksState = loadedTracks;
+		playlistsState = loadedPlaylists;
+		artistsState = loadedArtists;
+		albumsState = loadedAlbums;
 		if (tracksState.length > 0) {
 			OPFS.rememberLibrarySize(tracksState.length);
 		} else {
@@ -63,33 +76,50 @@ export async function refreshLibrary() {
 	}
 }
 
+let storageCheckTimer: ReturnType<typeof setTimeout> | null = null;
+let storageCheckInFlight: Promise<void> | null = null;
+
 async function checkLibraryStorage() {
 	if (document.visibilityState !== 'visible') return;
-	try {
-		recentlyPlayedManager.load();
-		if (await OPFS.libraryExists()) return;
-		tracksState = [];
-		playlistsState = [];
-		artistsState = [];
-		albumsState = [];
-		recentlyPlayedManager.clear();
-		OPFS.rememberLibrarySize(0);
-	} catch (error) {
-		console.error('Failed to check library storage:', error);
-	}
+	if (storageCheckInFlight) return storageCheckInFlight;
+	storageCheckInFlight = (async () => {
+		try {
+			recentlyPlayedManager.load();
+			if (await OPFS.libraryExists()) return;
+			tracksState = [];
+			playlistsState = [];
+			artistsState = [];
+			albumsState = [];
+			recentlyPlayedManager.clear();
+			OPFS.rememberLibrarySize(0);
+		} catch (error) {
+			console.error('Failed to check library storage:', error);
+		} finally {
+			storageCheckInFlight = null;
+		}
+	})();
+	return storageCheckInFlight;
+}
+
+function scheduleLibraryStorageCheck() {
+	if (document.visibilityState !== 'visible') return;
+	if (storageCheckTimer !== null) clearTimeout(storageCheckTimer);
+	storageCheckTimer = setTimeout(() => {
+		storageCheckTimer = null;
+		void checkLibraryStorage();
+	}, 150);
 }
 
 if (browser) {
 	initialize()
-		.then(() => libraryLoaded = true)
+		.then(() => (libraryLoaded = true))
 		.then(checkLibraryStorage)
 		.catch((error) => {
 			console.error('Initialization failed:', error);
 		});
-	window.addEventListener('storage', checkLibraryStorage);
-	window.addEventListener('focus', checkLibraryStorage);
-	document.addEventListener('visibilitychange', checkLibraryStorage);
-	window.setInterval(checkLibraryStorage, 5000);
+	window.addEventListener('storage', scheduleLibraryStorageCheck);
+	window.addEventListener('focus', scheduleLibraryStorageCheck);
+	document.addEventListener('visibilitychange', scheduleLibraryStorageCheck);
 
 	// update the track count whenever the library is loaded
 	$effect.root(() => {

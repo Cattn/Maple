@@ -7,6 +7,7 @@ type Fingerprint = { size: number; hash: string };
 let placeholder: Promise<Fingerprint | null> | null = null;
 const verdicts = new Map<string, Promise<boolean>>();
 const known = new Map<string, boolean>();
+const generations = new Map<string, number>();
 
 export const artworkVersion = writable(0);
 
@@ -42,14 +43,19 @@ async function readStoredFile(path: string) {
 	return (await directory.getFileHandle(parts[parts.length - 1])).getFile();
 }
 
-async function checkPlaceholder(path: string) {
+async function checkPlaceholder(path: string, generation: number) {
 	if (isGeneratedArtwork(path)) return true;
 	try {
 		const stored = await readStoredFile(path);
 		if (stored.size === 0) return true;
 		const fingerprint = await placeholderFingerprint();
-		if (!fingerprint || stored.size !== fingerprint.size) return false;
-		return (await digest(await stored.arrayBuffer())) === fingerprint.hash;
+		if (fingerprint && stored.size === fingerprint.size) {
+			if ((await digest(await stored.arrayBuffer())) === fingerprint.hash) return true;
+		}
+		if ((generations.get(path) ?? 0) === generation) {
+			OPFS.cacheImageBlob(path, stored);
+		}
+		return false;
 	} catch {
 		return true;
 	}
@@ -78,8 +84,11 @@ export function isPlaceholderArtwork(path: string) {
 	if (isDirectArtwork(path)) return Promise.resolve(false);
 	let verdict = verdicts.get(path);
 	if (!verdict) {
-		verdict = checkPlaceholder(path).then((missing) => {
-			known.set(path, missing);
+		const generation = generations.get(path) ?? 0;
+		verdict = checkPlaceholder(path, generation).then((missing) => {
+			if ((generations.get(path) ?? 0) === generation) {
+				known.set(path, missing);
+			}
 			return missing;
 		});
 		verdicts.set(path, verdict);
@@ -102,6 +111,8 @@ export async function resolveFirstArtwork(paths: string[]): Promise<string | nul
 	for (const path of paths) {
 		if (isDirectArtwork(path)) return path;
 		if (await isPlaceholderArtwork(path)) continue;
+		const cached = OPFS.cachedImageUrl(path);
+		if (cached) return cached;
 		try {
 			return await OPFS.getImageUrl(path);
 		} catch {
@@ -122,6 +133,7 @@ export async function findMissingArtwork(paths: string[]) {
 }
 
 export function forgetArtwork(path: string) {
+	generations.set(path, (generations.get(path) ?? 0) + 1);
 	verdicts.delete(path);
 	known.delete(path);
 	artworkVersion.update((version) => version + 1);
