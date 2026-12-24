@@ -1,14 +1,31 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { json, next, startMaple, verifiedAccount, type Harness } from './harness.js';
+import { symmetricEncrypt } from 'better-auth/crypto';
+import type { MapleServer } from '../types/socket.js';
+import { DISCORD_APP, DiscordManager, type Activity } from '../user/discord.js';
+import { json, next, startMaple, testEnv, verifiedAccount, type Harness } from './harness.js';
 
 interface Shown {
-	details: string;
+	application_id?: string;
+	name?: string;
+	type?: number;
+	platform?: string;
+	details?: string;
 	state?: string;
 	buttons?: unknown[];
-	assets: { large_image: string };
-	timestamps: { start: string; end?: string };
+	status_display_type?: number;
+	assets?: { large_image: string };
+	timestamps?: { start: string; end?: string };
 }
+
+const hiddenActivity = {
+	application_id: DISCORD_APP,
+	name: 'Maple',
+	type: 6,
+	platform: 'desktop'
+};
+
+type SettingsResult = string | { status: number; body?: unknown };
 
 const png = Buffer.from(
 	'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -17,18 +34,45 @@ const png = Buffer.from(
 const realFetch = globalThis.fetch;
 const sessions = new Map<string, Shown>();
 const users = new Map<string, string>();
+const statuses = new Map<string, SettingsResult>();
+const expiredSessions = new Set<string>();
 const discord = {
 	answer: 'authorization_pending',
 	issued: 0,
 	posts: 0,
+	creates: 0,
+	updates: 0,
+	deletes: 0,
+	settingsCalls: 0,
 	revoked: '',
 	refusals: 0,
-	user: 'listener'
+	user: 'listener',
+	expiredStatus: 404,
+	expiredBody: { message: 'Unknown Session', code: 10020 } as unknown
 };
 let harness: Harness;
 
 function shown() {
 	return [...sessions.values()];
+}
+
+function resetDiscord() {
+	sessions.clear();
+	users.clear();
+	statuses.clear();
+	expiredSessions.clear();
+	discord.answer = 'authorization_pending';
+	discord.issued = 0;
+	discord.posts = 0;
+	discord.creates = 0;
+	discord.updates = 0;
+	discord.deletes = 0;
+	discord.settingsCalls = 0;
+	discord.revoked = '';
+	discord.refusals = 0;
+	discord.user = 'listener';
+	discord.expiredStatus = 404;
+	discord.expiredBody = { message: 'Unknown Session', code: 10020 };
 }
 
 function answer(path: string, init: RequestInit): [number, unknown] {
@@ -58,19 +102,34 @@ function answer(path: string, init: RequestInit): [number, unknown] {
 	const user = users.get(authorization?.slice('Bearer '.length) ?? '');
 	if (!user) return [401, {}];
 	if (path === '/users/@me') return [200, { id: `id-${user}`, username: user }];
+	if (path === '/users/@me/settings') {
+		assert.equal(init.method, 'PATCH');
+		assert.deepEqual(JSON.parse(String(init.body)), {});
+		discord.settingsCalls++;
+		const configured = statuses.get(user) ?? 'dnd';
+		if (typeof configured === 'string') return [200, { status: configured }];
+		return [configured.status, configured.body ?? {}];
+	}
 	const body = JSON.parse(String(init.body)) as { token?: string; activities: Shown[] };
 	if (path.endsWith('/delete')) {
+		discord.deletes++;
 		sessions.delete(body.token ?? '');
-		return [200, {}];
+		return [204, undefined];
 	}
 	discord.posts++;
 	const [activity] = body.activities;
 	assert.ok(activity);
+	if (body.token && expiredSessions.has(body.token)) {
+		expiredSessions.delete(body.token);
+		return [discord.expiredStatus, discord.expiredBody];
+	}
 	if (typeof activity.buttons?.[0] === 'object') return [400, { message: 'Invalid Form Body' }];
 	if (discord.refusals > 0) {
 		discord.refusals--;
 		return [429, { retry_after: 0.1 }];
 	}
+	if (body.token) discord.updates++;
+	else discord.creates++;
 	const token = body.token ?? `${user}-${discord.posts}`;
 	sessions.set(token, activity);
 	return [200, { token }];
@@ -84,11 +143,52 @@ async function until(check: () => unknown) {
 	assert.fail(`Timed out waiting for ${check}`);
 }
 
+const dummyIO = {
+	to: () => ({ emit: () => true })
+} as unknown as MapleServer;
+
+async function seedAccount(
+	db: Harness['db'],
+	userId: string,
+	name: string,
+	session: string | null = null
+) {
+	const now = new Date().toISOString();
+	db.run('INSERT OR IGNORE INTO users (id, username) VALUES (?, ?)', [userId, userId]);
+	db.run(
+		'INSERT OR IGNORE INTO auth_user ("id", "name", "email", "emailVerified", "createdAt", "updatedAt", "username") VALUES (?, ?, ?, 1, ?, ?, ?)',
+		[userId, userId, `${userId}@example.test`, now, now, userId]
+	);
+	const issued = ++discord.issued;
+	const access = `access-${issued}`;
+	const refresh = `refresh-${issued}`;
+	users.set(access, name);
+	users.set(refresh, name);
+	const encrypted = await symmetricEncrypt({
+		key: testEnv.BETTER_AUTH_SECRET,
+		data: JSON.stringify({ access, refresh, expiresAt: Date.now() + 604800 * 1000 })
+	});
+	db.run(
+		'INSERT INTO discord_accounts ("userId", "discordId", name, tokens, session) VALUES (?, ?, ?, ?, ?)',
+		[userId, `id-${name}`, name, encrypted, session]
+	);
+}
+
+function sampleActivity(title: string): Activity {
+	return {
+		details: title,
+		state: 'Artist',
+		assets: { large_image: 'https://play.maple.music/web-app-manifest-512x512.png' },
+		timestamps: { start: Date.now(), end: Date.now() + 180000 }
+	};
+}
+
 before(async () => {
 	globalThis.fetch = async (input, init = {}) => {
 		const url = String(input);
 		if (!url.startsWith('https://discord.com/')) return realFetch(input, init);
 		const [status, body] = answer(url.replace('https://discord.com/api/v10', ''), init);
+		if (status === 204) return new Response(null, { status });
 		return Response.json(body, { status });
 	};
 	harness = await startMaple((config) => ({ ...config, rateLimit: false }));
@@ -99,7 +199,8 @@ after(async () => {
 	await harness?.close();
 });
 
-test('shows playback on a connected Discord profile until it is disconnected', async () => {
+test('shows playback on a connected Discord profile, keeps one session across pause and stop, until disconnected', async () => {
+	resetDiscord();
 	const { client, id } = await verifiedAccount(harness, 'sharer', 'sharer@example.test');
 	const path = '/user/manage/me/discord';
 	const names = async () => {
@@ -134,11 +235,13 @@ test('shows playback on a connected Discord profile until it is disconnected', a
 
 	await until(() => sessions.size);
 	const [first] = shown();
-	assert.equal(first?.details.length, 2);
+	assert.equal(first?.details?.length, 2);
 	assert.equal(first?.state, 'Artist');
+	assert.equal(first?.status_display_type, 2);
 	assert.deepEqual(Object.keys(first?.assets ?? {}), ['large_image']);
 	assert.deepEqual(first?.buttons, ['Listen on Maple']);
-	assert.equal(Number(first?.timestamps.end) - Number(first?.timestamps.start), 180000);
+	assert.equal(Number(first?.timestamps?.end) - Number(first?.timestamps?.start), 180000);
+	assert.equal(discord.creates, 1);
 
 	const upload = () => {
 		const form = new FormData();
@@ -147,7 +250,7 @@ test('shows playback on a connected Discord profile until it is disconnected', a
 		return client.request('/user/manage/me/albumArt', { method: 'PUT', body: form });
 	};
 	await upload();
-	const cover = () => shown()[0]?.assets.large_image ?? '';
+	const cover = () => shown()[0]?.assets?.large_image ?? '';
 	await until(() => cover().startsWith('https://api.maple.music/public/artwork/'));
 	const original = cover();
 	const local = (url: string) => realFetch(harness.base + new URL(url).pathname);
@@ -166,22 +269,50 @@ test('shows playback on a connected Discord profile until it is disconnected', a
 	assert.equal(discord.posts, posts);
 	await socket.emitWithAck('playbackUpdate', { ...update, discord: true });
 	await until(() => sessions.size === 1);
+
+	const sessionBeforePause = [...sessions.keys()][0];
+	const createsBeforePause = discord.creates;
 	await socket.emitWithAck('playbackUpdate', { ...update, playing: false });
-	await until(() => sessions.size === 0);
+	await until(() => shown()[0]?.type === 6);
+	assert.equal(sessions.size, 1);
+	assert.equal([...sessions.keys()][0], sessionBeforePause);
+	assert.deepEqual(shown()[0], hiddenActivity);
+
+	await socket.emitWithAck('playbackStop', { playbackId: 'one' });
+	await new Promise((resolve) => setTimeout(resolve, 1800));
+	assert.equal(sessions.size, 1);
+	assert.equal([...sessions.keys()][0], sessionBeforePause);
+
+	await socket.emitWithAck('playbackStart', { ...track, playbackId: 'resumed', title: 'Resumed' });
+	await until(() => shown()[0]?.details === 'Resumed');
+	assert.equal([...sessions.keys()][0], sessionBeforePause);
+	assert.equal(discord.creates, createsBeforePause);
+
+	socket.disconnect();
+	await until(() => shown()[0]?.type === 6);
+	assert.deepEqual(shown()[0], hiddenActivity);
+	assert.equal([...sessions.keys()][0], sessionBeforePause);
+	const reconnected = client.socket();
+	await next(reconnected, 'connect');
 
 	users.clear();
-	const lost = next(socket, 'discord');
-	await socket.emitWithAck('playbackStart', { ...track, playbackId: 'two', title: 'Second' });
+	const lost = next(reconnected, 'discord');
+	await reconnected.emitWithAck('playbackStart', {
+		...track,
+		playbackId: 'two',
+		title: 'Second'
+	});
 	assert.deepEqual(await lost, { accounts: [] });
 	assert.deepEqual(await names(), []);
+	sessions.clear();
 
-	const again = next(socket, 'discord');
+	const again = next(reconnected, 'discord');
 	await client.post(path);
 	await again;
 	await until(() => shown()[0]?.details === 'Second');
 
 	harness.db.run('UPDATE discord_accounts SET "discordId" = name');
-	const repeated = next(socket, 'discord');
+	const repeated = next(reconnected, 'discord');
 	await client.post(path);
 	assert.deepEqual(await repeated, {
 		accounts: [listener],
@@ -191,11 +322,15 @@ test('shows playback on a connected Discord profile until it is disconnected', a
 	assert.equal(sessions.size, 1);
 	const listenerToken = `refresh-${discord.issued}`;
 	discord.user = 'second';
-	const added = next(socket, 'discord');
+	const added = next(reconnected, 'discord');
 	await client.post(path);
 	assert.deepEqual(await added, { accounts: [listener, { id: 'id-second', name: 'second' }] });
 	await until(() => sessions.size === 2);
-	await socket.emitWithAck('playbackStart', { ...track, playbackId: 'three', title: 'Third' });
+	await reconnected.emitWithAck('playbackStart', {
+		...track,
+		playbackId: 'three',
+		title: 'Third'
+	});
 	await until(() => shown().every(({ details }) => details === 'Third'));
 	assert.equal(sessions.size, 2);
 
@@ -215,4 +350,379 @@ test('shows playback on a connected Discord profile until it is disconnected', a
 	assert.equal((await client.request('/user/manage/me', { method: 'DELETE' })).status, 200);
 	await until(() => sessions.size === 0);
 	assert.equal(harness.db.all('SELECT 1 FROM discord_accounts WHERE "userId" = ?', [id]).length, 0);
+	reconnected.close();
+});
+
+test('never creates a session when Invisible or status is unreadable, and tracks status changes', async () => {
+	resetDiscord();
+	statuses.set('ghost', 'invisible');
+	statuses.set('broken', { status: 403, body: { message: 'Forbidden' } });
+	const manager = new DiscordManager(harness.db, dummyIO, testEnv.BETTER_AUTH_SECRET, {
+		settleMs: 25,
+		statusCheckMs: 300,
+		renewMs: 5000,
+		idleMs: 5000
+	});
+	try {
+		await seedAccount(harness.db, 'u-status', 'ghost');
+		await seedAccount(harness.db, 'u-broken', 'broken');
+
+		manager.show('u-status', sampleActivity('Hidden Track'));
+		manager.show('u-broken', sampleActivity('Unreadable Track'));
+		await until(() => discord.settingsCalls >= 2);
+		await new Promise((resolve) => setTimeout(resolve, 40));
+		assert.equal(sessions.size, 0);
+		assert.equal(discord.posts, 0);
+
+		const checksBeforeHeartbeat = discord.settingsCalls;
+		manager.show('u-status', sampleActivity('Hidden Track'));
+		await new Promise((resolve) => setTimeout(resolve, 40));
+		assert.equal(discord.settingsCalls, checksBeforeHeartbeat);
+		assert.equal(sessions.size, 0);
+
+		statuses.set('ghost', 'dnd');
+		await until(() => sessions.size === 1);
+		assert.equal(shown()[0]?.details, 'Hidden Track');
+		assert.equal(discord.creates, 1);
+
+		statuses.set('ghost', 'invisible');
+		await until(() => sessions.size === 0);
+		assert.equal(discord.deletes, 1);
+	} finally {
+		manager.close();
+		harness.db.run('DELETE FROM discord_accounts WHERE "userId" IN (?, ?)', [
+			'u-status',
+			'u-broken'
+		]);
+	}
+});
+
+test('holds sessions hidden until idle timeout, renews, and never creates a session while paused', async () => {
+	resetDiscord();
+	statuses.set('pauser', 'dnd');
+	const manager = new DiscordManager(harness.db, dummyIO, testEnv.BETTER_AUTH_SECRET, {
+		settleMs: 20,
+		statusCheckMs: 1000,
+		renewMs: 80,
+		idleMs: 260
+	});
+	try {
+		await seedAccount(harness.db, 'u-pause', 'pauser');
+
+		manager.show('u-pause', 'paused');
+		await new Promise((resolve) => setTimeout(resolve, 60));
+		assert.equal(sessions.size, 0);
+		assert.equal(discord.posts, 0);
+
+		manager.show('u-pause', sampleActivity('Track One'));
+		await until(() => shown()[0]?.details === 'Track One');
+		const token = [...sessions.keys()][0];
+		assert.equal(discord.creates, 1);
+
+		manager.show('u-pause', 'paused');
+		await until(() => shown()[0]?.type === 6);
+		assert.deepEqual(shown()[0], hiddenActivity);
+		assert.equal([...sessions.keys()][0], token);
+
+		const updatesAfterPause = discord.updates;
+		await new Promise((resolve) => setTimeout(resolve, 110));
+		manager.show('u-pause', 'paused');
+		await until(() => discord.updates > updatesAfterPause);
+		assert.equal([...sessions.keys()][0], token);
+		assert.equal(discord.creates, 1);
+
+		await until(() => sessions.size === 0);
+		assert.equal(discord.deletes, 1);
+	} finally {
+		manager.close();
+		harness.db.run('DELETE FROM discord_accounts WHERE "userId" = ?', ['u-pause']);
+	}
+});
+
+test('uses shorter grace periods for disconnect and stop, tightens pause on close, and reuses session on return', async () => {
+	resetDiscord();
+	statuses.set('grace', 'dnd');
+	const manager = new DiscordManager(harness.db, dummyIO, testEnv.BETTER_AUTH_SECRET, {
+		settleMs: 20,
+		statusCheckMs: 5000,
+		renewMs: 5000,
+		idleMs: 1200,
+		disconnectGraceMs: 220,
+		stopGraceMs: 100
+	});
+	try {
+		await seedAccount(harness.db, 'u-grace', 'grace');
+
+		manager.show('u-grace', sampleActivity('Song A'));
+		await until(() => shown()[0]?.details === 'Song A');
+		const firstToken = [...sessions.keys()][0]!;
+		assert.equal(discord.creates, 1);
+
+		manager.show('u-grace', 'stopped');
+		await until(() => shown()[0]?.type === 6);
+		assert.deepEqual(shown()[0], hiddenActivity);
+		assert.equal([...sessions.keys()][0], firstToken);
+		manager.show('u-grace', sampleActivity('Slow Next Song'));
+		await until(() => shown()[0]?.details === 'Slow Next Song');
+		assert.equal([...sessions.keys()][0], firstToken);
+		assert.equal(discord.creates, 1);
+
+		const stopStart = Date.now();
+		manager.show('u-grace', 'stopped');
+		await until(() => sessions.size === 0);
+		assert.ok(Date.now() - stopStart < 450);
+
+		manager.show('u-grace', sampleActivity('Song B'));
+		await until(() => shown()[0]?.details === 'Song B');
+		const secondToken = [...sessions.keys()][0]!;
+		assert.equal(discord.creates, 2);
+
+		manager.show('u-grace', 'disconnected');
+		await until(() => shown()[0]?.type === 6);
+		manager.show('u-grace', sampleActivity('Reconnected Song'));
+		await until(() => shown()[0]?.details === 'Reconnected Song');
+		assert.equal([...sessions.keys()][0], secondToken);
+		assert.equal(discord.creates, 2);
+
+		const pauseStart = Date.now();
+		manager.show('u-grace', 'paused');
+		await until(() => shown()[0]?.type === 6);
+		await new Promise((resolve) => setTimeout(resolve, 120));
+		assert.equal(sessions.size, 1);
+
+		manager.show('u-grace', 'disconnected');
+		await until(() => sessions.size === 0);
+		assert.ok(Date.now() - pauseStart < 700);
+
+		manager.show('u-grace', sampleActivity('Song C'));
+		await until(() => shown()[0]?.details === 'Song C');
+		const pagehideStart = Date.now();
+		manager.show('u-grace', 'stopped');
+		manager.show('u-grace', 'disconnected');
+		await new Promise((resolve) => setTimeout(resolve, 140));
+		assert.equal(sessions.size, 1);
+		await until(() => sessions.size === 0);
+		assert.ok(Date.now() - pagehideStart >= 200);
+	} finally {
+		manager.close();
+		harness.db.run('DELETE FROM discord_accounts WHERE "userId" = ?', ['u-grace']);
+	}
+});
+
+test('PlaybackManager maps pause, stop, disconnect, pagehide and non-owner close to the right Discord states', async () => {
+	const seen: unknown[] = [];
+	const mockDiscordManager = {
+		show: (_userId: string, presence: unknown) => seen.push(presence),
+		accounts: () => []
+	} as unknown as DiscordManager;
+	const { PlaybackManager } = await import('../iomanager/playback.js');
+	const { ProfileManager } = await import('../user/profiles.js');
+	const { FriendshipManager } = await import('../user/friendships.js');
+	const { createArtworkLinks } = await import('../auth/artworkLinks.js');
+	const profiles = new ProfileManager(harness.db);
+	const friendships = new FriendshipManager(harness.db, dummyIO);
+	const links = createArtworkLinks(testEnv.BETTER_AUTH_SECRET, harness.base);
+	const playback = new PlaybackManager(dummyIO, profiles, friendships, links, mockDiscordManager);
+	const userId = 'u-pm-map';
+	const now = new Date().toISOString();
+	harness.db.run('INSERT OR IGNORE INTO users (id, username) VALUES (?, ?)', [userId, userId]);
+	harness.db.run(
+		'INSERT OR IGNORE INTO auth_user ("id", "name", "email", "emailVerified", "createdAt", "updatedAt", "username") VALUES (?, ?, ?, 1, ?, ?, ?)',
+		[userId, userId, `${userId}@example.test`, now, now, userId]
+	);
+	const makeSocket = () =>
+		({
+			data: { user: { kind: 'web', id: userId, sessionId: 's1' } },
+			emit: () => true
+		}) as unknown as Parameters<typeof playback.start>[0];
+	const owner = makeSocket();
+	const bystander = makeSocket();
+	const track = {
+		playbackId: 'p1',
+		title: 'Title',
+		artist: 'Artist',
+		album: 'Album',
+		duration: 120,
+		playing: true,
+		position: 0,
+		playbackRate: 1,
+		discord: true
+	};
+	try {
+		assert.equal(playback.start(owner, track), true);
+		assert.equal(typeof seen.at(-1), 'object');
+
+		assert.equal(
+			playback.update(owner, {
+				playbackId: 'p1',
+				playing: false,
+				position: 10,
+				playbackRate: 1,
+				duration: 120
+			}),
+			true
+		);
+		assert.equal(seen.at(-1), 'paused');
+
+		playback.disconnect(bystander);
+		assert.equal(seen.length, 2);
+
+		playback.disconnect(owner);
+		assert.equal(seen.at(-1), 'disconnected');
+
+		const owner2 = makeSocket();
+		assert.equal(playback.start(owner2, { ...track, playbackId: 'p2' }), true);
+		assert.equal(playback.stop(owner2, { playbackId: 'p2' }), true);
+		assert.equal(seen.at(-1), 'stopped');
+		playback.disconnect(owner2);
+		assert.equal(seen.at(-1), 'disconnected');
+	} finally {
+		harness.db.run('DELETE FROM users WHERE id = ?', [userId]);
+	}
+});
+
+test('handles expired session tokens when playing, paused, or newly Invisible', async () => {
+	resetDiscord();
+	statuses.set('stale', 'dnd');
+	const manager = new DiscordManager(harness.db, dummyIO, testEnv.BETTER_AUTH_SECRET, {
+		settleMs: 20,
+		statusCheckMs: 5000,
+		renewMs: 5000,
+		idleMs: 5000
+	});
+	try {
+		await seedAccount(harness.db, 'u-stale', 'stale', 'old-session');
+		expiredSessions.add('old-session');
+
+		manager.show('u-stale', sampleActivity('After Expiry'));
+		await until(() => shown()[0]?.details === 'After Expiry');
+		assert.equal(sessions.size, 1);
+		assert.equal(discord.creates, 1);
+		assert.deepEqual(shown()[0]?.buttons, ['Listen on Maple']);
+
+		const liveToken = [...sessions.keys()][0]!;
+		expiredSessions.add(liveToken);
+		sessions.delete(liveToken);
+		discord.expiredStatus = 400;
+		discord.expiredBody = { message: 'Invalid authentication token', code: 50014 };
+		statuses.set('stale', 'invisible');
+
+		manager.show('u-stale', sampleActivity('Should Not Recreate'));
+		await until(
+			() => harness.db.all('SELECT session FROM discord_accounts WHERE "userId" = ?', ['u-stale'])[0]?.session === null
+		);
+		await new Promise((resolve) => setTimeout(resolve, 80));
+		assert.equal(sessions.size, 0);
+		assert.equal(discord.creates, 1);
+
+		harness.db.run('UPDATE discord_accounts SET session = ? WHERE "userId" = ?', [
+			'paused-expired',
+			'u-stale'
+		]);
+		expiredSessions.add('paused-expired');
+		statuses.set('stale', 'dnd');
+		manager.show('u-stale', 'paused');
+		await until(
+			() => harness.db.all('SELECT session FROM discord_accounts WHERE "userId" = ?', ['u-stale'])[0]?.session === null
+		);
+		await new Promise((resolve) => setTimeout(resolve, 80));
+		assert.equal(sessions.size, 0);
+		assert.equal(discord.creates, 1);
+	} finally {
+		manager.close();
+		harness.db.run('DELETE FROM discord_accounts WHERE "userId" = ?', ['u-stale']);
+	}
+});
+
+test('handles several linked accounts with independent statuses', async () => {
+	resetDiscord();
+	statuses.set('acc-dnd', 'dnd');
+	statuses.set('acc-inv', 'invisible');
+	statuses.set('acc-on', 'online');
+	const manager = new DiscordManager(harness.db, dummyIO, testEnv.BETTER_AUTH_SECRET, {
+		settleMs: 20,
+		statusCheckMs: 120,
+		renewMs: 5000,
+		idleMs: 5000
+	});
+	try {
+		await seedAccount(harness.db, 'u-multi', 'acc-dnd');
+		await seedAccount(harness.db, 'u-multi', 'acc-inv');
+		await seedAccount(harness.db, 'u-multi', 'acc-on');
+
+		manager.show('u-multi', sampleActivity('Multi Track'));
+		await until(() => sessions.size === 2);
+		const keys = [...sessions.keys()];
+		assert.ok(keys.some((key) => key.startsWith('acc-dnd-')));
+		assert.ok(keys.some((key) => key.startsWith('acc-on-')));
+		assert.equal(keys.some((key) => key.startsWith('acc-inv-')), false);
+
+		const onToken = keys.find((key) => key.startsWith('acc-on-'))!;
+		statuses.set('acc-dnd', 'invisible');
+		statuses.set('acc-inv', 'idle');
+
+		await until(
+			() =>
+				sessions.size === 2 &&
+				[...sessions.keys()].some((key) => key.startsWith('acc-inv-')) &&
+				![...sessions.keys()].some((key) => key.startsWith('acc-dnd-'))
+		);
+		assert.equal(sessions.has(onToken), true);
+	} finally {
+		manager.close();
+		harness.db.run('DELETE FROM discord_accounts WHERE "userId" = ?', ['u-multi']);
+	}
+});
+
+test('reuses persisted sessions across an API restart without creating extra sessions', async () => {
+	resetDiscord();
+	statuses.set('restarted', 'dnd');
+	const firstManager = new DiscordManager(harness.db, dummyIO, testEnv.BETTER_AUTH_SECRET, {
+		settleMs: 20,
+		statusCheckMs: 5000,
+		renewMs: 5000,
+		idleMs: 5000
+	});
+	try {
+		await seedAccount(harness.db, 'u-restart', 'restarted');
+		firstManager.show('u-restart', sampleActivity('Before Restart'));
+		await until(() => shown()[0]?.details === 'Before Restart');
+		const persistedToken = [...sessions.keys()][0]!;
+		assert.equal(discord.creates, 1);
+		firstManager.close();
+
+		const secondManager = new DiscordManager(harness.db, dummyIO, testEnv.BETTER_AUTH_SECRET, {
+			settleMs: 20,
+			statusCheckMs: 5000,
+			renewMs: 5000,
+			idleMs: 5000
+		});
+		try {
+			secondManager.show('u-restart', sampleActivity('After Restart'));
+			await until(() => shown()[0]?.details === 'After Restart');
+			assert.equal(sessions.size, 1);
+			assert.equal([...sessions.keys()][0], persistedToken);
+			assert.equal(discord.creates, 1);
+		} finally {
+			secondManager.close();
+		}
+
+		statuses.set('restarted', 'invisible');
+		const thirdManager = new DiscordManager(harness.db, dummyIO, testEnv.BETTER_AUTH_SECRET, {
+			settleMs: 20,
+			statusCheckMs: 5000,
+			renewMs: 5000,
+			idleMs: 5000
+		});
+		try {
+			thirdManager.show('u-restart', sampleActivity('Invisible After Restart'));
+			await until(() => sessions.size === 0);
+			assert.equal(discord.creates, 1);
+			assert.equal(discord.deletes, 1);
+		} finally {
+			thirdManager.close();
+		}
+	} finally {
+		harness.db.run('DELETE FROM discord_accounts WHERE "userId" = ?', ['u-restart']);
+	}
 });
