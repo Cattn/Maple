@@ -108,9 +108,15 @@
 			: `${count.toLocaleString()} ${count === 1 ? 'track' : 'tracks'}`;
 
 	function onWindowKeydown(event: KeyboardEvent) {
-		if ((event.metaKey || event.ctrlKey) && event.key === 'k') {
+		if (
+			(event.metaKey || event.ctrlKey) &&
+			!event.altKey &&
+			!event.shiftKey &&
+			event.key.toLowerCase() === 'f' &&
+			searchField
+		) {
 			event.preventDefault();
-			searchField?.focus();
+			searchField.focus();
 		}
 	}
 

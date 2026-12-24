@@ -356,9 +356,16 @@
 	const reorder = new Reorder((from, to) => void onMove?.(from, to));
 
 	function onWindowKeydown(event: KeyboardEvent) {
-		if ((event.metaKey || event.ctrlKey) && event.key === 'k') {
+		if (
+			(event.metaKey || event.ctrlKey) &&
+			!event.altKey &&
+			!event.shiftKey &&
+			event.key.toLowerCase() === 'f'
+		) {
+			const field = adding ? addField : searchField;
+			if (!field) return;
 			event.preventDefault();
-			(adding ? addField : searchField)?.focus();
+			field.focus();
 		}
 	}
 </script>
