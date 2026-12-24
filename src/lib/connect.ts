@@ -43,6 +43,9 @@ const QUEUE_LENGTH = 30;
 const ANNOUNCE_EVERY_MS = 10 * 60_000;
 const NOW_ART_PX = 256;
 const LIST_ART_PX = 128;
+const USAGE_KEY = 'maple-device-usage';
+const USAGE_STEP_MS = 60_000;
+const MAX_USAGE = 100;
 
 type Timed = { state: ConnectState; at: number };
 
@@ -65,6 +68,35 @@ export const targetDevice = derived([connectTarget, accountDevices], ([id, all])
 export const remote = derived([targetDevice, states], ([device, all]) =>
 	device ? { device, timed: all[device.id] ?? null } : null
 );
+
+function readUsage(): Record<string, number> {
+	if (!browser) return {};
+	try {
+		const stored: unknown = JSON.parse(localStorage.getItem(USAGE_KEY) ?? '{}');
+		return stored && typeof stored === 'object' ? (stored as Record<string, number>) : {};
+	} catch {
+		return {};
+	}
+}
+
+let usage = readUsage();
+
+export function deviceUsage() {
+	return usage;
+}
+
+function markUsed(deviceId: string, at = Date.now(), step = 0) {
+	if (at - (usage[deviceId] ?? 0) < step) return;
+	const latest = Object.entries({ ...readUsage(), [deviceId]: at })
+		.sort(([, a], [, b]) => b - a)
+		.slice(0, MAX_USAGE);
+	usage = Object.fromEntries(latest);
+	try {
+		localStorage.setItem(USAGE_KEY, JSON.stringify(usage));
+	} catch {
+		return;
+	}
+}
 
 export function timedState(deviceId: string) {
 	return get(states)[deviceId] ?? null;
@@ -104,6 +136,7 @@ if (browser) {
 }
 
 function setState(deviceId: string, state: ConnectState | null, age = 0) {
+	if (state?.playing) markUsed(deviceId, Date.now() - age, USAGE_STEP_MS);
 	states.update((all) => {
 		const next = { ...all };
 		if (state) next[deviceId] = { state, at: Date.now() - age };
@@ -126,7 +159,9 @@ function resync() {
 	socket?.emit('connect:sync', (list: ConnectDeviceState[]) => {
 		const next: Record<string, Timed> = {};
 		for (const { deviceId, state, age } of list) {
-			if (state) next[deviceId] = { state, at: Date.now() - age };
+			if (!state) continue;
+			next[deviceId] = { state, at: Date.now() - age };
+			if (state.playing) markUsed(deviceId, Date.now() - age, USAGE_STEP_MS);
 		}
 		states.set(next);
 	});
@@ -134,7 +169,10 @@ function resync() {
 
 export function setTarget(id: string | null) {
 	if (id === get(connectTarget)) return;
-	if (id) resync();
+	if (id) {
+		markUsed(id);
+		resync();
+	}
 	connectTarget.set(id);
 }
 

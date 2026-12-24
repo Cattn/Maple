@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { fade, fly } from 'svelte/transition';
+	import { untrack } from 'svelte';
+	import { fade, fly, slide } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import type { ConnectCollection, ConnectQueryResult, ConnectTrack } from '$shared/types/connect';
 	import { activeSong, audioPlayer, connectEnabled, isLoggedIn, socketEnabled } from '$lib/store';
@@ -9,12 +10,14 @@
 	import {
 		connectDevices,
 		connectTarget,
+		deviceUsage,
 		loadLibrary,
 		loadMoreAlbums,
 		queryDevice,
 		remote,
 		remoteLibraries,
-		sendCommand
+		sendCommand,
+		type ConnectDevice
 	} from '$lib/connect';
 	import { PLAYER_ICONS as ICONS, deviceIcon, formatTime, press } from '$lib/playerUi';
 	import { canControl } from '$lib/nowPlaying';
@@ -28,6 +31,9 @@
 	type Page = Extract<ConnectQueryResult, { type: 'collection' }>;
 
 	const TRACK_PAGE = 100;
+	const TOP_APPS = 3;
+
+	const uid = $props.id();
 
 	let tab = $state<Tab>('queue');
 	let opened = $state<{
@@ -39,9 +45,26 @@
 		error?: string;
 	} | null>(null);
 	let scroller = $state<HTMLDivElement>();
+	let expanded = $state(false);
+	let usage = $state.raw(rankedUsage());
 
 	const self = $derived($accountDevices.find((device) => device.id === $selfId));
 	const target = $derived($remote?.device ?? null);
+	const ownDevices = $derived($connectDevices.filter(({ device }) => !device.app));
+	const appDevices = $derived(
+		$connectDevices
+			.filter(({ device }) => device.app)
+			.sort(
+				(a, b) =>
+					(usage[b.device.id] ?? 0) - (usage[a.device.id] ?? 0) ||
+					a.device.name.localeCompare(b.device.name, undefined, { numeric: true })
+			)
+	);
+	const hiddenApps = $derived(appDevices.length > TOP_APPS + 1 ? appDevices.slice(TOP_APPS) : []);
+	const shownApps = $derived(
+		expanded || !hiddenApps.length ? appDevices : appDevices.slice(0, TOP_APPS)
+	);
+	const hiddenPlaying = $derived(hiddenApps.filter(({ state }) => state?.playing));
 	const remoteState = $derived($remote?.timed?.state ?? null);
 	const queue = $derived(remoteState?.queue ?? []);
 	const signedOut = $derived(!$isLoggedIn);
@@ -66,6 +89,23 @@
 		const id = $connectTarget;
 		if (id && browsable && (tab !== 'queue' || target?.app)) void loadLibrary(id);
 	});
+
+	$effect(() => {
+		const id = $connectTarget;
+		if (!id) return;
+		untrack(() => {
+			const buried = hiddenApps.some(({ device }) => device.id === id);
+			if (!expanded && !buried) return;
+			if (buried) usage = rankedUsage();
+			expanded = false;
+			scroller?.scrollTo({ top: 0, behavior: 'smooth' });
+		});
+	});
+
+	function rankedUsage() {
+		const used = deviceUsage();
+		return $connectTarget ? { ...used, [$connectTarget]: Infinity } : used;
+	}
 
 	function sentinel(node: HTMLElement, load: () => void) {
 		let current = load;
@@ -155,6 +195,39 @@
 	</li>
 {/snippet}
 
+{#snippet deviceRow({ device, state: deviceState }: ConnectDevice)}
+	{@const selected = target?.id === device.id}
+	<button
+		type="button"
+		use:press
+		class={['device focus-none', selected && 'selected']}
+		aria-pressed={selected}
+		onclick={() => switchDevice(selected ? null : device.id)}
+	>
+		<span class={['device-icon', device.app?.icon && 'image']}>
+			{#if device.app}
+				<AppIcon app={device.app} />
+			{:else}
+				{@render icon(deviceIcon(device.deviceType))}
+			{/if}
+		</span>
+		<span class="text">
+			<span class="device-name">{device.name}</span>
+			<span class="status">
+				{#if deviceState?.track}
+					{@render eq(!deviceState.playing)}
+					<span class="status-text">{nowLine(deviceState.track)}</span>
+				{:else}
+					<span class="status-text">Idle</span>
+				{/if}
+			</span>
+		</span>
+		{#if selected}
+			<span class="trail-check" in:fade={{ duration: 150 }}>{@render icon(ICONS.check)}</span>
+		{/if}
+	</button>
+{/snippet}
+
 <section class={['panel', mobile && 'mobile']} aria-label="Connect">
 	<header class="head" data-sheet-drag={mobile || undefined}>
 		{#if mobile}
@@ -197,67 +270,79 @@
 				</button>
 			</div>
 		{:else}
-			<ul class="devices" aria-label="Devices">
-				<li>
-					<button
-						type="button"
-						use:press
-						class={['device focus-none', !target && 'selected']}
-						aria-pressed={!target}
-						onclick={() => switchDevice(null)}
-					>
-						<span class="device-icon">{@render icon(deviceIcon(self?.deviceType))}</span>
-						<span class="text">
-							<span class="device-name">{self?.name ?? 'This browser'}</span>
-							<span class="status">
-								{#if $activeSong?.id}
-									{@render eq(!$audioPlayer.playing)}
-									<span class="status-text">{nowLine($activeSong)}</span>
-								{:else}
-									<span class="status-text">Idle</span>
-								{/if}
-							</span>
-						</span>
-						{#if !target}
-							<span class="trail-check" in:fade={{ duration: 150 }}>{@render icon(ICONS.check)}</span>
-						{/if}
-					</button>
-				</li>
-				{#each $connectDevices as { device, state: deviceState } (device.id)}
-					{@const selected = target?.id === device.id}
-					<li in:fly={{ y: 8, duration: 220, easing: cubicOut }}>
+			<div class="group">
+				{#if appDevices.length}
+					<h3 class="group-label" id="{uid}-own">Your devices</h3>
+				{/if}
+				<ul class="devices" aria-label={appDevices.length ? undefined : 'Devices'} aria-labelledby={appDevices.length ? `${uid}-own` : undefined}>
+					<li>
 						<button
 							type="button"
 							use:press
-							class={['device focus-none', selected && 'selected']}
-							aria-pressed={selected}
-							onclick={() => switchDevice(selected ? null : device.id)}
+							class={['device focus-none', !target && 'selected']}
+							aria-pressed={!target}
+							onclick={() => switchDevice(null)}
 						>
-							<span class={['device-icon', device.app?.icon && 'image']}>
-								{#if device.app}
-									<AppIcon app={device.app} />
-								{:else}
-									{@render icon(deviceIcon(device.deviceType))}
-								{/if}
-							</span>
+							<span class="device-icon">{@render icon(deviceIcon(self?.deviceType))}</span>
 							<span class="text">
-								<span class="device-name">{device.name}</span>
+								<span class="device-name">{self?.name ?? 'This browser'}</span>
 								<span class="status">
-									{#if deviceState?.track}
-										{@render eq(!deviceState.playing)}
-										<span class="status-text">{nowLine(deviceState.track)}</span>
+									{#if $activeSong?.id}
+										{@render eq(!$audioPlayer.playing)}
+										<span class="status-text">{nowLine($activeSong)}</span>
 									{:else}
 										<span class="status-text">Idle</span>
 									{/if}
 								</span>
 							</span>
-							{#if selected}
+							{#if !target}
 								<span class="trail-check" in:fade={{ duration: 150 }}>{@render icon(ICONS.check)}</span>
 							{/if}
 						</button>
 					</li>
-				{/each}
-			</ul>
+					{#each ownDevices as entry (entry.device.id)}
+						<li in:fly={{ y: 8, duration: 220, easing: cubicOut }}>{@render deviceRow(entry)}</li>
+					{/each}
+				</ul>
+			</div>
+
+			{#if appDevices.length}
+				<div class="group">
+					<h3 class="group-label" id="{uid}-apps">Apps</h3>
+					<ul class="devices" id="{uid}-app-list" aria-labelledby="{uid}-apps">
+						{#each shownApps as entry (entry.device.id)}
+							<li transition:slide={{ duration: 260, easing: cubicOut }}>{@render deviceRow(entry)}</li>
+						{/each}
+					</ul>
+					{#if hiddenApps.length}
+						<button
+							type="button"
+							use:press
+							class="device more focus-none"
+							aria-expanded={expanded}
+							aria-controls="{uid}-app-list"
+							onclick={() => (expanded = !expanded)}
+						>
+							<span class={['device-icon more-icon', expanded && 'open']}>{@render icon(ICONS.chevronDown)}</span>
+							<span class="text">
+								<span class="device-name">{expanded ? 'Show less' : `${hiddenApps.length} more`}</span>
+								{#if !expanded}
+									<span class="status">
+										{#if hiddenPlaying.length}
+											{@render eq(false)}
+											<span class="status-text">
+												{hiddenPlaying.length === 1 ? `Playing on ${hiddenPlaying[0].device.name}` : `${hiddenPlaying.length} playing`}
+											</span>
+										{:else}
+											<span class="status-text">{hiddenApps.map(({ device }) => device.name).join(', ')}</span>
+										{/if}
+									</span>
+								{/if}
+							</span>
+						</button>
+					{/if}
+				</div>
+			{/if}
 
 			{#if !$connectDevices.length}
 				<div class="hint">
@@ -562,10 +647,28 @@
 		overscroll-behavior: contain;
 	}
 
+	.group {
+		display: flex;
+		flex-direction: column;
+	}
+
+	.group-label {
+		margin: 0;
+		padding: 0 0.625rem 0.375rem;
+		color: rgb(var(--m3-scheme-on-surface-variant));
+		font-size: 0.8125rem;
+		line-height: 1.25rem;
+		font-weight: 600;
+	}
+
 	.devices {
 		display: flex;
 		flex-direction: column;
-		gap: 0.25rem;
+	}
+
+	.devices > li + li,
+	.more {
+		margin-top: 0.25rem;
 	}
 
 	.device {
@@ -620,6 +723,18 @@
 		border-radius: 1.5rem;
 		background: rgb(var(--m3-scheme-primary));
 		color: rgb(var(--m3-scheme-on-primary));
+	}
+
+	.more-icon {
+		border-radius: 1.5rem;
+	}
+
+	.more-icon svg {
+		transition: rotate var(--m3-util-easing-fast-spatial);
+	}
+
+	.more-icon.open svg {
+		rotate: 180deg;
 	}
 
 	.text {
