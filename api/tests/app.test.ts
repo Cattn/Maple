@@ -1,14 +1,14 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import fs from 'node:fs';
-import os from 'node:os';
+import { once } from 'node:events';
 import path from 'node:path';
 import { io as connect } from 'socket.io-client';
 import { createMaple } from '../app.js';
 import { loadConfig } from '../config.js';
 import { createFile } from '../storage/create-file.js';
 import { openDatabase } from '../storage/sqlite.js';
+import { createTempDirectory } from '../storage/temp-directory.js';
 import { field, isRecord } from '../types/record.js';
 import {
 	json,
@@ -22,7 +22,11 @@ import {
 	type Harness
 } from './harness.js';
 
-const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'maple-api-test-'));
+let devDb: ReturnType<typeof openDatabase> | undefined;
+const { directory, remove } = createTempDirectory('maple-api-test-', () => {
+	devDb?.close();
+	devDb = undefined;
+});
 let harness: Harness;
 let base: string;
 let client: Client;
@@ -35,8 +39,11 @@ before(async () => {
 });
 
 after(async () => {
-	await harness?.close();
-	fs.rmSync(directory, { recursive: true, force: true });
+	try {
+		await harness?.close();
+	} finally {
+		remove();
+	}
 });
 
 test('serves the health route with production rate limiting', async () => {
@@ -183,7 +190,7 @@ test('wires playback, artwork and logout disconnects', async () => {
 test('development config allows the local frontend origin', async () => {
 	const file = path.join(directory, 'dev.sqlite');
 	await createFile(file, () => undefined);
-	const devDb = openDatabase(file);
+	devDb = openDatabase(file);
 	const dev = createMaple(
 		loadConfig({ BETTER_AUTH_SECRET: testEnv.BETTER_AUTH_SECRET }, true),
 		devDb
@@ -198,6 +205,8 @@ test('development config allows the local frontend origin', async () => {
 	});
 	assert.equal(response.headers.get('access-control-allow-origin'), 'http://localhost:5173');
 	assert.equal(response.headers.get('x-ratelimit-limit'), null);
+	const closed = once(dev.server, 'close');
 	await dev.io.close();
-	devDb.close();
+	dev.server.closeAllConnections();
+	await closed;
 });

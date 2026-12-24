@@ -93,9 +93,13 @@
 		const song = track;
 		const deleted = onDelete;
 		close();
+		const linked = song.source?.kind === 'linked-folder';
 		const confirmed = await confirmDialog({
-			headline: 'Delete track?',
-			message: `"${song.title}" will be permanently deleted from this device.`
+			headline: linked ? 'Remove track?' : 'Delete track?',
+			message: linked
+				? `"${song.title}" will be removed from your library. The file in your linked folder won't be deleted.`
+				: `"${song.title}" will be permanently deleted from this device.`,
+			confirmLabel: linked ? 'Remove' : undefined
 		});
 		if (!confirmed) return;
 		await OPFS.track().delete(song);
