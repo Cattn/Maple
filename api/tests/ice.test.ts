@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHmac, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { createIceServers } from '../iomanager/ice.js';
 import type { IceServer } from '../types/peer.js';
 import { loadConfig } from '../config.js';
@@ -9,21 +9,32 @@ import { next, startMaple, testEnv, turnEnv, verifiedAccount } from './harness.j
 const turn = loadConfig({ ...testEnv, ...turnEnv }, false).turn;
 assert.ok(turn);
 const stun = { urls: ['stun:stun.l.google.com:19302'] };
-const sign = (username = '') =>
-	createHmac('sha1', turnEnv.TURN_SECRET).update(username).digest('base64');
+// What coturn's `use-auth-secret` expects for `turnEnv.TURN_SECRET`, computed outside this code
+// with Python's hmac and Perl's Digest::SHA.
+const vectors = [
+	{
+		accountId: 'account-1',
+		now: 1_800_000_000_999,
+		username: '1800000600:955b39d42c12b461174f3823c90c2aa0',
+		credential: 'NBZBNC2JTOKXfXVn4euolGnky74='
+	},
+	{
+		accountId: 'account-2',
+		now: 1_900_000_000_000,
+		username: '1900000600:d0b68d36797cd9980a222140bfa131d9',
+		credential: 'vznFkvl+n2jV+OoPwD1P24AMy48='
+	}
+];
 
 test('TURN credentials expire, are signed and hide the account and secret', () => {
-	const now = 1_800_000_000_999;
-	const servers = createIceServers(turn, 'account-1', now);
-	const [first, relay] = servers;
-	assert.equal(servers.length, 2);
-	assert.deepEqual(first, stun);
-	assert.deepEqual(relay?.urls, turn.urls);
-	assert.match(relay?.username ?? '', /^1800000600:[\da-f]{32}$/);
-	assert.equal(relay?.credential, sign(relay?.username));
-	const sent = JSON.stringify(servers);
-	assert.equal(sent.includes('account-1') || sent.includes(turn.secret), false);
+	for (const { accountId, now, username, credential } of vectors) {
+		const servers = createIceServers(turn, accountId, now);
+		assert.deepEqual(servers, [stun, { urls: turn.urls, username, credential }]);
+		const sent = JSON.stringify(servers);
+		assert.equal(sent.includes(accountId) || sent.includes(turn.secret), false);
+	}
 
+	const now = 1_800_000_000_999;
 	const user = (id: string, at = now) => createIceServers(turn, id, at)[1]?.username?.split(':')[1];
 	assert.equal(user('account-1'), user('account-1', now + 60_000));
 	assert.notEqual(user('account-1'), user('account-2'));
@@ -34,7 +45,7 @@ async function transferBetween(env: Record<string, string>, accepted: boolean) {
 		...config,
 		turn: loadConfig({ ...testEnv, ...env }, false).turn
 	}));
-	const { client } = await verifiedAccount(harness, 'owner', 'owner@example.test');
+	const { client, id: accountId } = await verifiedAccount(harness, 'owner', 'owner@example.test');
 	const [phone, laptop, bystander] = [client.socket(), client.socket(), client.socket()];
 	try {
 		await Promise.all([phone, laptop, bystander].map((socket) => next(socket, 'connect')));
@@ -63,7 +74,7 @@ async function transferBetween(env: Record<string, string>, accepted: boolean) {
 		const decision = await deciding;
 		// Nothing outside the accepted transfer may carry credentials.
 		assert.doesNotMatch(JSON.stringify([offered, offer, refused, heard]), /iceServers|credential/);
-		return { transferId, reply, decision };
+		return { accountId, transferId, reply, decision };
 	} finally {
 		for (const socket of [phone, laptop, bystander]) socket.close();
 		await harness.close();
@@ -71,17 +82,16 @@ async function transferBetween(env: Record<string, string>, accepted: boolean) {
 }
 
 test('gives both sides of an accepted transfer TURN credentials', async () => {
-	const { transferId, reply, decision } = await transferBetween(turnEnv, true);
+	const { accountId, transferId, reply, decision } = await transferBetween(turnEnv, true);
 	const sent = decision as { iceServers: IceServer[] };
 	assert.deepEqual(reply, { ok: true, transferId, iceServers: reply.iceServers });
 	assert.deepEqual(decision, { transferId, accepted: true, iceServers: sent.iceServers });
 	for (const servers of [reply.iceServers as IceServer[], sent.iceServers]) {
-		const [first, relay] = servers;
-		assert.deepEqual(first, stun);
-		assert.deepEqual(relay?.urls, turn.urls);
-		assert.equal(relay?.credential, sign(relay?.username));
-		const left = Number(relay?.username?.split(':')[0]) - Date.now() / 1000;
+		const expiry = Number(servers[1]?.username?.split(':')[0]);
+		const left = expiry - Date.now() / 1000;
 		assert.ok(left > 570 && left <= 600, `expires in ${left}s`);
+		const issuedAt: number = (expiry - turn.ttlSeconds) * 1000;
+		assert.deepEqual(servers, createIceServers(turn, accountId, issuedAt));
 	}
 });
 
