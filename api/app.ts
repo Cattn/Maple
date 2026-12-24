@@ -1,5 +1,7 @@
 import http from 'node:http';
-import express from 'express';
+import { promisify } from 'node:util';
+import { brotliCompress, constants, gzip } from 'node:zlib';
+import express, { type RequestHandler } from 'express';
 import rateLimit from 'express-rate-limit';
 import cors from 'cors';
 import { Server } from 'socket.io';
@@ -32,6 +34,64 @@ import { mountPeerServer } from './iomanager/peerServer.js';
 
 const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const BLOCK_CHECK_INTERVAL_MS = 60 * 1000;
+const PING_INTERVAL_MS = 10 * 1000;
+const PING_TIMEOUT_MS = 5 * 1000;
+const MIN_COMPRESS_BYTES = 1024;
+const BROTLI_QUALITY = 4;
+const COMPRESSIBLE_TYPE = /^(?:text\/(?!event-stream)|application\/(?:[\w.-]+\+)?json\b)/i;
+
+const compressBrotli = promisify(brotliCompress);
+const compressGzip = promisify(gzip);
+
+const compressResponses: RequestHandler = (req, res, next) => {
+	if (req.method === 'HEAD') return next();
+
+	const end = res.end;
+	const compressedEnd = (...args: unknown[]) => {
+		res.end = end;
+		const finish = () => Reflect.apply(end, res, args) as typeof res;
+		const [body, charset] = args;
+		if (
+			res.headersSent ||
+			(typeof body !== 'string' && !Buffer.isBuffer(body)) ||
+			[204, 206, 304].includes(res.statusCode) ||
+			res.hasHeader('Content-Encoding') ||
+			!COMPRESSIBLE_TYPE.test(String(res.getHeader('Content-Type') ?? ''))
+		) {
+			return finish();
+		}
+		res.vary('Accept-Encoding');
+		const encoding = req.acceptsEncodings('br') || req.acceptsEncodings('gzip');
+		if (!encoding || Buffer.byteLength(body) < MIN_COMPRESS_BYTES) return finish();
+
+		const source =
+			typeof body === 'string'
+				? Buffer.from(body, typeof charset === 'string' ? (charset as BufferEncoding) : 'utf8')
+				: body;
+		const compressing =
+			encoding === 'br'
+				? compressBrotli(source, {
+						params: {
+							[constants.BROTLI_PARAM_QUALITY]: BROTLI_QUALITY,
+							[constants.BROTLI_PARAM_SIZE_HINT]: source.length
+						}
+					})
+				: compressGzip(source);
+		compressing.then(
+			(compressed) => {
+				if (res.headersSent) return;
+				res.setHeader('Content-Encoding', encoding);
+				res.setHeader('Content-Length', compressed.length);
+				args[0] = compressed;
+				finish();
+			},
+			() => finish()
+		);
+		return res;
+	};
+	res.end = compressedEnd as typeof res.end;
+	next();
+};
 
 export function createMaple(
 	config: Config,
@@ -39,9 +99,16 @@ export function createMaple(
 	sendEmail: SendEmail = createEmailSender(config.email)
 ) {
 	const app = express();
-	const server = http.createServer(app);
+	app.disable('x-powered-by');
+	const server = http.createServer({ noDelay: true }, app);
 	const corsOptions = { origin: config.corsOrigins, credentials: true };
-	const io: MapleServer = new Server(server, { cors: corsOptions });
+	const io: MapleServer = new Server(server, {
+		cors: corsOptions,
+		pingInterval: PING_INTERVAL_MS,
+		pingTimeout: PING_TIMEOUT_MS,
+		perMessageDeflate: false,
+		httpCompression: true
+	});
 	seedApps(db);
 	pruneTokens(db);
 	const pruning = setInterval(() => pruneTokens(db), PRUNE_INTERVAL_MS).unref();
@@ -57,7 +124,10 @@ export function createMaple(
 		config,
 		db,
 		sendEmail,
-		onSessionRevoked: (sessionId) => disconnectSession(io, sessionId),
+		onSessionRevoked: (sessionId) => {
+			disconnectSession(io, sessionId);
+			setImmediate(() => disconnectSession(io, sessionId));
+		},
 		onLinksChanged: () => disconnectRemovedApps(io, db)
 	});
 	const links = createArtworkLinks(config.authSecret, config.apiURL);
@@ -112,6 +182,7 @@ export function createMaple(
 		res.status(200).send('Hello! I is alive!');
 	});
 
+	app.use(['/get', '/user/manage', '/user/friends', '/user/apps', '/public/get'], compressResponses);
 	app.use('/get', createGetRouter(services));
 	app.use('/user/manage', createManageUserRouter(services));
 	app.use('/public/get', createPublicGetRouter(services));

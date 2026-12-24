@@ -1,7 +1,7 @@
 import { io } from 'socket.io-client';
 import * as peer from '../src/lib/peerManager.ts';
 
-const { api, runs, idle, tests } = window.settings;
+const { api, runs, warmup = 0, idle, tests } = window.settings;
 const selected = (...names) => names.some((name) => tests.includes(name));
 const now = () => performance.now();
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -75,9 +75,8 @@ async function transfer(sender, receiver, row) {
 	try {
 		const signal = event(sender, 'peer:connect');
 		target = peer.createPeer(api + '/peerjs', transferId);
-		await Promise.all([signal, event(target, 'open')]);
 		source = peer.createPeer(api + '/peerjs', transferId + '-sender');
-		await event(source, 'open');
+		await Promise.all([signal, event(target, 'open'), event(source, 'open')]);
 		row.signalingMs = now() - start;
 		let bytes = 0;
 		const receive = async () => {
@@ -113,7 +112,14 @@ async function transfer(sender, receiver, row) {
 async function sample() {
 	const row = {};
 	const socket = () =>
-		io(api, { autoConnect: false, forceNew: true, withCredentials: true, reconnection: false });
+		io(api, {
+			autoConnect: false,
+			forceNew: true,
+			withCredentials: true,
+			reconnection: false,
+			transports: ['websocket', 'polling'],
+			tryAllTransports: true
+		});
 	const a = socket(),
 		b = socket();
 	try {
@@ -180,6 +186,12 @@ async function run() {
 	});
 	if (!login.ok) throw Error('Guest login HTTP ' + login.status);
 	try {
+		let coldHtmlMs;
+		for (let i = 0; i < warmup; i++) {
+			status.textContent = 'Warming up ' + (i + 1) + ' / ' + warmup;
+			const warm = await sample();
+			if (i === 0 && warm.htmlMs !== undefined) coldHtmlMs = warm.htmlMs;
+		}
 		for (let i = 0; i < runs; i++) {
 			status.textContent = 'Running ' + (i + 1) + ' / ' + runs;
 			samples.push(await sample());
@@ -197,11 +209,13 @@ async function run() {
 			frontend: location.origin,
 			tests,
 			runs,
+			warmup,
 			idle,
 			bytes: file.size,
 			tracks: library.length,
 			chunk: peer.CHUNK_SIZE,
 			window: peer.SEND_WINDOW,
+			...(coldHtmlMs !== undefined ? { coldHtmlMs } : {}),
 			summary,
 			samples
 		};

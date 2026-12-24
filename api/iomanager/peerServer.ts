@@ -16,7 +16,8 @@ export function mountPeerServer(
 	const peer = ExpressPeerServer(server, {
 		path: '/',
 		corsOptions: { origin: origins },
-		createWebSocketServer: ({ path }) => (sockets = new WebSocketServer({ path, noServer: true }))
+		createWebSocketServer: ({ path }) =>
+			(sockets = new WebSocketServer({ path, noServer: true, perMessageDeflate: false }))
 	});
 	peer.on('error', (error) => console.error(`[PEER] Error: ${error.message}`));
 	peer.on('connection', (client) => peers.peerOpened(client.getId()));

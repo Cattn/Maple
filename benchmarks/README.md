@@ -36,9 +36,9 @@ Read the path printed after `Saved`. The default pair writes `benchmarks/results
 
 ## Agent workflow
 
-1. For a smoke test, append `--runs 1 --idle-ms 0`. For comparisons, keep the defaults of 5 runs, 5 seconds idle, 1,000 tracks and an 8 MiB synthetic file.
+1. For a smoke test, append `--runs 1 --warmup 0 --idle-ms 0`. For comparisons, keep the defaults of 1 warmup run, 5 measured runs, 5 seconds idle, 1,000 tracks and an 8 MiB synthetic file. Pass `--warmup 0` to include cold first-run work in the summary.
 2. **Check the exit code first.** On success, read the printed report path (default `benchmarks/results.json`). A failed run can leave an older report there. Use `--out benchmarks/before.json` and `--out benchmarks/after.json` to retain separate runs. Leave `benchmarks/baseline.json` unchanged unless asked to refresh it.
-3. Compare `summary.<metric>.p50` and `p95` under the same conditions. Report the sample count, before/after values and outliers from `samples`. With five runs p95 is the maximum. The first HTML request includes cold dev-server work.
+3. Compare `summary.<metric>.p50` and `p95` under the same conditions. Report the sample count, before/after values and outliers from `samples`. With five runs p95 is the maximum. Cold dev-server HTML time from the first warmup iteration is reported separately as `coldHtmlMs`.
 
 | Metric | Meaning |
 | --- | --- |

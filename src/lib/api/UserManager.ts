@@ -50,6 +50,18 @@ function form(fields: Record<string, string | File>): RequestInit {
 	return { method: 'PUT', body: formData };
 }
 
+let pfpRevision = 0;
+
+function pfpVersion(pfp: string): string {
+	let hash = 0x811c9dc5;
+	for (let i = 0; i < pfp.length; i++) {
+		hash ^= pfp.charCodeAt(i);
+		hash = Math.imul(hash, 0x01000193);
+	}
+	const token = `${pfp.length.toString(36)}-${(hash >>> 0).toString(36)}`;
+	return pfpRevision ? `${token}-${pfpRevision}` : token;
+}
+
 export class UserManager {
 	public static getMe = async () => {
 		const user = await read<User>('/get/me');
@@ -57,14 +69,21 @@ export class UserManager {
 			user && {
 				...user,
 				pfp: user.pfp
-					? `${SERVER}/public/get/pfp/${encodeURIComponent(user.id)}?v=${Date.now()}`
+					? `${SERVER}/public/get/pfp/${encodeURIComponent(user.id)}?v=${pfpVersion(String(user.pfp))}`
 					: null
 			}
 		);
 	};
 
-	public static updateProfilePicture = (file: File) =>
-		send('/user/manage/me/pfp', form({ pfp: file }), 'Failed to update profile picture');
+	public static updateProfilePicture = async (file: File) => {
+		const result = await send(
+			'/user/manage/me/pfp',
+			form({ pfp: file }),
+			'Failed to update profile picture'
+		);
+		if (!('error' in result)) pfpRevision++;
+		return result;
+	};
 
 	public static updateDisplayName = (displayName: string) =>
 		send('/user/manage/me', json('PATCH', { displayName }), 'Failed to update display name');

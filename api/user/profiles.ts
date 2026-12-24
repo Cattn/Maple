@@ -56,16 +56,21 @@ function image(value: Value | undefined) {
 export class ProfileManager {
 	constructor(private readonly db: Database) {}
 
-	own(id: string): OwnProfile | undefined {
+	ownWithListening(id: string): { profile: OwnProfile; record: ListeningRecord } | undefined {
 		const row = this.db.all(
-			'SELECT id, username, name, pfp, listening_visibility FROM users WHERE id = ?',
+			'SELECT users.id, users.username, users.name, users.pfp, users.listening_visibility, ' +
+				'live_status.playing, live_status.artwork_id FROM users ' +
+				'LEFT JOIN live_status ON live_status.user_id = users.id WHERE users.id = ?',
 			[id]
 		)[0];
 		if (!row) return undefined;
 		return {
-			...toProfile(row),
-			pfp: image(row.pfp)?.toString('base64') ?? null,
-			listeningVisibility: visibility(row.listening_visibility)
+			profile: {
+				...toProfile(row),
+				pfp: image(row.pfp)?.toString('base64') ?? null,
+				listeningVisibility: visibility(row.listening_visibility)
+			},
+			record: toListeningRecord(row)
 		};
 	}
 

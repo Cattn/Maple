@@ -1,4 +1,4 @@
-import { writable } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 import type { Song } from '$lib/types';
 import type { QueueSnapshot, QueueSource } from '$lib/store';
 
@@ -87,7 +87,7 @@ export const stats = writable<StatsSnapshot>(createDefaultStats());
 
 class StatsManager {
 	apply(update: (state: StatsSnapshot) => StatsSnapshot) {
-		stats.update((state) => update(normalizeStats(state)));
+		stats.update((state) => update({ ...state }));
 	}
 
 	recordPlay(song: Song | null, source?: QueueSnapshot['source']) {
@@ -226,6 +226,7 @@ class StatsManager {
 	}
 
 	setFriendsCount(count: number) {
+		if (get(stats).friendsCount === count) return;
 		this.apply((state) => {
 			state.friendsCount = count;
 			return state;
