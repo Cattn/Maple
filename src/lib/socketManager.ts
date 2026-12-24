@@ -4,6 +4,7 @@ import {
 	friends,
 	isLoggedIn,
 	pendingRequests,
+	SavedUser,
 	socket,
 	socketEnabled
 } from '$lib/store';
@@ -23,7 +24,12 @@ import {
 } from './devices';
 import { resetConnect, restoreTarget, resync, watchConnect } from './connect';
 import { watchPlayback } from './playback';
-import { invalidateFriends, refreshFriends, refreshRequests } from './refreshFriends';
+import {
+	invalidateFriends,
+	invalidateRequests,
+	refreshFriends,
+	refreshRequests
+} from './refreshFriends';
 import type { MapleSocket, Profile } from './types';
 
 const SESSION_KEY = 'maple.hasSession';
@@ -66,6 +72,8 @@ async function friendship(
 	message: (friend: string) => string
 ) {
 	console.log(data);
+	invalidateFriends();
+	invalidateRequests();
 	await Promise.all([refreshFriends(), refreshRequests()]);
 	const friend = get(friends).find((friend) => friend.id === data.id);
 	if (friend) toast.success(message(label(friend)));
@@ -104,6 +112,7 @@ function listen(client: MapleSocket) {
 	});
 
 	client.on('friendRequest', async ({ id }) => {
+		invalidateRequests();
 		await refreshRequests();
 		const friend = get(pendingRequests).incoming.find((request) => request.id === id);
 		if (!friend) return;
@@ -126,17 +135,22 @@ function listen(client: MapleSocket) {
 	);
 
 	client.on('listening', (data) => {
+		const ownId = get(SavedUser)?.id;
+		if (ownId && data.id === ownId) return;
 		invalidateFriends();
 		console.log('[CLIENT] Received listening event:', data);
 		friends.update((current) =>
-			current.map((friend) =>
-				friend.id === data.id ? { ...friend, listening: data.listening } : friend
-			)
+			current.some((friend) => friend.id === data.id)
+				? current.map((friend) =>
+						friend.id === data.id ? { ...friend, listening: data.listening } : friend
+					)
+				: current
 		);
 	});
 
 	client.on('friendRemoved', ({ id }) => {
 		invalidateFriends();
+		invalidateRequests();
 		friends.update((current) => current.filter((friend) => friend.id !== id));
 		pendingRequests.update(({ incoming, outgoing }) => ({
 			incoming: incoming.filter((request) => request.id !== id),
