@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { io as connect, type Socket } from 'socket.io-client';
 import { pruneTokens } from '../auth/links.js';
+import type { OwnDevice } from '../types/peer.js';
 import { json, next, openPeer, startMaple, verifiedAccount, type Harness } from './harness.js';
 
 const deviceGrant = 'urn:ietf:params:oauth:grant-type:device_code';
@@ -691,6 +692,38 @@ test('shows who made an app to signed-in users only', async () => {
 		const anonymous = harness.client();
 		const refused = await anonymous.request('/api/auth/linked-apps/details?client_id=homemade');
 		assert.equal(refused.status, 401);
+	} finally {
+		await harness.close();
+	}
+});
+
+test('groups the devices of each install', async () => {
+	const harness = await start();
+	try {
+		registerApp(harness, 'speakers', 'offline_access connect:device transfer:receive');
+		const account = await verifiedAccount(harness, 'groups', 'groups@example.test');
+		const web = await open(account.client.socket());
+		let devices: OwnDevice[] = [];
+		web.on('peer:devices', (all: OwnDevice[]) => (devices = all));
+		await ask(web, 'peer:register', device(randomUUID(), 'Laptop', 'desktop'));
+
+		const scope = 'offline_access connect:device transfer:receive';
+		for (const install of ['Home', 'Work']) {
+			const { access_token } = await link(harness, account, 'speakers', scope);
+			for (const room of ['Kitchen', 'Office']) {
+				const socket = await open(appSocket(harness, access_token));
+				await ask(socket, 'peer:register', { ...device(randomUUID(), `${install} ${room}`), host: `${install} Pi` });
+			}
+		}
+		while (devices.length < 5) await next(web, 'peer:devices');
+
+		const groups = new Map(devices.map(({ name, group }) => [name, group]));
+		assert.equal(groups.get('Laptop'), undefined);
+		assert.ok(groups.get('Home Kitchen'));
+		assert.equal(groups.get('Home Kitchen'), groups.get('Home Office'));
+		assert.equal(groups.get('Work Kitchen'), groups.get('Work Office'));
+		assert.notEqual(groups.get('Home Kitchen'), groups.get('Work Kitchen'));
+		assert.equal(devices.find(({ name }) => name === 'Work Office')?.host, 'Work Pi');
 	} finally {
 		await harness.close();
 	}
