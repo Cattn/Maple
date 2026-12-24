@@ -1,11 +1,25 @@
+function scrolls(node: HTMLElement) {
+	const overflow = getComputedStyle(node).overflowY;
+	return overflow === 'auto' || overflow === 'scroll';
+}
+
 export function findScroller(node: HTMLElement): HTMLElement | null {
 	let scroller = node.parentElement;
 	while (scroller && scroller !== document.body) {
-		const overflow = getComputedStyle(scroller).overflowY;
-		if (overflow === 'auto' || overflow === 'scroll') return scroller;
+		if (scrolls(scroller)) return scroller;
 		scroller = scroller.parentElement;
 	}
 	return null;
+}
+
+export function findScrollers(node: HTMLElement): HTMLElement[] {
+	const scrollers = scrolls(node) ? [node] : [];
+	let scroller = findScroller(node);
+	while (scroller) {
+		scrollers.push(scroller);
+		scroller = findScroller(scroller);
+	}
+	return scrollers;
 }
 
 export function fillScroller(node: HTMLElement) {

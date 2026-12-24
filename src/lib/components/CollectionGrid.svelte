@@ -8,9 +8,9 @@
 	import { albums, artists, playlists, refreshLibrary, tracks } from '$lib/global.svelte';
 	import { sortCache, title } from '$lib/store';
 	import type { CollectionKind } from '$lib/collections';
-	import { FlipList } from '$lib/flip.svelte';
 	import { fillScroller } from '$lib/scroller';
 	import { sortItems } from '$lib/sort';
+	import { VirtualList } from '$lib/virtualList.svelte';
 	import { PLAYER_ICONS as ICONS } from '$lib/playerUi';
 
 	type Item = Playlist | Album | Artist | Song;
@@ -84,10 +84,13 @@
 		sortCache[plural] = { items: all, sortKey, descending, sorted };
 	});
 
-	const rendered = new FlipList(
-		() => shown,
-		() => list
-	);
+	const rendered = new VirtualList<Item>({
+		items: () => shown,
+		key: (item) => item.id,
+		list: () => list,
+		estimate: 17,
+		lead: untrack(() => (kind === 'playlist' ? 1 : 0))
+	});
 
 	const countTracks = (item: Item) =>
 		'title' in item ? 1 : (item.tracks ?? []).filter((id) => libraryIds.has(id)).length;
@@ -155,18 +158,26 @@
 					: `Upload some music and its ${plural} will show up here.`
 			)}
 		{:else}
-			<ul class="md:grid-cols-library grid grid-cols-2" bind:this={list}>
-				{#if kind === 'playlist'}
-					<li>
+			<ul
+				class="md:grid-cols-library grid grid-cols-2"
+				bind:this={list}
+				data-total-count={rendered.count}
+			>
+				{#if rendered.lead}
+					<li style:margin={rendered.lead.margin}>
 						<a class="card create focus-none" href={resolve('/playlists/create')}>
 							<span class="create-tile">{@render icon(ICONS.add)}</span>
 							<span class="name">Create Playlist</span>
 						</a>
 					</li>
 				{/if}
-				{#each rendered.items as item (item.id)}
+				{#each rendered.entries as { item, index, margin } (item.id)}
 					{@const count = countTracks(item)}
-					<li>
+					<li
+						aria-posinset={index + 1}
+						aria-setsize={rendered.count}
+						style:margin
+					>
 						<CollectionCard
 							{kind}
 							{item}
@@ -255,8 +266,11 @@
 
 	li {
 		min-width: 0;
-		content-visibility: auto;
-		contain-intrinsic-size: auto 17rem;
+		contain: content;
+	}
+
+	li :global(:is(.name, .meta)) {
+		min-height: 1lh;
 	}
 
 	.card {

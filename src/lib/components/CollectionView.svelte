@@ -13,6 +13,7 @@
 	import { toast } from '$lib/toast';
 	import { DEFAULT_PLAYLIST_NAME } from '$lib/collections';
 	import { sortItems } from '$lib/sort';
+	import { VirtualList } from '$lib/virtualList.svelte';
 	import { FlipList } from '$lib/flip.svelte';
 	import { PLAYER_ICONS, formatTime, formatTotal, press } from '$lib/playerUi';
 	import { longPress } from '$lib/longPress';
@@ -124,6 +125,7 @@
 	let query = $state('');
 	let searchField = $state<SearchField>();
 	let trackList = $state<HTMLUListElement>();
+	let pickList = $state<HTMLUListElement>();
 	let shelf = $state<HTMLUListElement>();
 
 	const matches = (song: Song, text: string) =>
@@ -156,10 +158,16 @@
 		};
 	});
 
-	const renderedTracks = new FlipList(
-		() => shown,
-		() => trackList
-	);
+	const startsDisc = (list: CollectionItem[], index: number) =>
+		showDiscs && list[index].disc !== list[index - 1]?.disc;
+
+	const renderedTracks = new VirtualList<CollectionItem>({
+		items: () => shown,
+		key: (song) => song.id,
+		list: () => trackList,
+		estimate: 4.25,
+		heading: (list, index) => (startsDisc(list, index) ? (index ? 2.875 : 1.875) : 0)
+	});
 	const renderedAlbums = new FlipList(
 		() => sortedAlbums,
 		() => shelf
@@ -271,6 +279,13 @@
 	const addable = $derived(
 		addNeedle ? candidates.filter((song) => matches(song, addNeedle)) : candidates
 	);
+
+	const renderedPicks = new VirtualList<Song>({
+		items: () => addable,
+		key: (song) => song.id,
+		list: () => pickList,
+		estimate: 4.25
+	});
 
 	async function openAdd() {
 		picked.clear();
@@ -645,10 +660,18 @@
 								)}
 							{/if}
 						{:else}
-							<ul class="scroll picking">
-								{#each addable as song (song.id)}
+							<ul
+								class="scroll picking"
+								bind:this={pickList}
+								data-total-count={renderedPicks.count}
+							>
+								{#each renderedPicks.entries as { item: song, index, margin } (song.id)}
 									{@const chosen = picked.has(song.id)}
-									<li>
+									<li
+										aria-posinset={index + 1}
+										aria-setsize={renderedPicks.count}
+										style:margin
+									>
 										<button
 											type="button"
 											class={['item pick focus-none', chosen && 'chosen']}
@@ -765,26 +788,28 @@
 							<ul
 								class="scroll"
 								bind:this={trackList}
+								data-total-count={renderedTracks.count}
 								ondragover={reorder.allow}
 								ondrop={reorder.drop}
 								ondragleave={reorder.leave}
 							>
-								{#each renderedTracks.items as song, i (song.id)}
+								{#each renderedTracks.entries as { item: song, index: i, margin } (song.id)}
 									{@const index = song.position - 1}
 									{@const current = $viewSong.id === song.id}
 									{@const active = current && $viewPlaying}
 									<li
 										data-index={index}
+										aria-posinset={i + 1}
+										aria-setsize={renderedTracks.count}
+										style:margin
 										class={[
 											reorder.from === index && 'dragging',
 											reorder.to === index && 'drop-before',
-											reorder.to === index + 1 &&
-												i === renderedTracks.items.length - 1 &&
-												'drop-after'
+											reorder.to === index + 1 && i === renderedTracks.count - 1 && 'drop-after'
 										]}
 									>
-										{#if showDiscs && song.disc !== renderedTracks.items[i - 1]?.disc}
-											<h3 class="disc">Disc {song.disc}</h3>
+										{#if startsDisc(renderedTracks.items, i)}
+											<h3 class={['disc', !i && 'first']}>Disc {song.disc}</h3>
 										{/if}
 										<div
 											class={[
@@ -1493,8 +1518,7 @@
 	}
 
 	.picking li {
-		content-visibility: auto;
-		contain-intrinsic-size: auto 4.25rem;
+		contain: content;
 	}
 
 	li.dragging {
@@ -1622,7 +1646,7 @@
 		font-weight: 600;
 	}
 
-	li:first-child .disc {
+	.disc.first {
 		padding-top: 0.25rem;
 	}
 
@@ -1710,6 +1734,11 @@
 		min-width: 0;
 		flex-direction: column;
 		gap: 0.125rem;
+	}
+
+	.plain .name,
+	.plain .sub {
+		min-height: 1lh;
 	}
 
 	.name,
