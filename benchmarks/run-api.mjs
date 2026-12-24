@@ -138,6 +138,7 @@ await main(async () => {
 	const endpoints = {
 		session: '/api/auth/get-session',
 		me: '/get/me',
+		meHash: '/get/me?pfp=hash',
 		friends: '/user/friends/me',
 		requests: '/user/friends/me/requests',
 		photo: `/public/get/pfp/${ids[0]}`
@@ -164,7 +165,7 @@ await main(async () => {
 	}
 
 	if (selected('load')) {
-		for (const name of ['session', 'me', 'friends']) {
+		for (const name of ['session', 'me', 'meHash', 'friends']) {
 			for (let round = 0; round < 3; round++) {
 				const latencies = [];
 				const started = now();

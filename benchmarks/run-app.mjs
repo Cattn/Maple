@@ -231,6 +231,10 @@ async function measureInBrowser(directory, target, add, details) {
 		}
 		return selector;
 	}
+	const card = (place) =>
+		`ul.grid > li:is([aria-posinset="${place}"], :not([aria-posinset]):nth-child(${place})) .name`;
+	const reveal = (selector, text = '') =>
+		run(`__bench.reveal(${JSON.stringify(selector)}, ${JSON.stringify(text)})`);
 	async function repeat(work) {
 		for (let i = -warmup; i < runs; i++) {
 			const row = await work(i + warmup);
@@ -265,7 +269,10 @@ async function measureInBrowser(directory, target, add, details) {
 			if (!request?.url.startsWith('http')) return;
 			bytes += encodedDataLength;
 			if (request.url.includes('/immutable/') && encodedDataLength > 1024) assets++;
-			if (request.url === api + '/get/me' && request.method === 'GET')
+			if (
+				request.method === 'GET' &&
+				(request.url === api + '/get/me' || request.url.startsWith(api + '/get/me?'))
+			)
 				profileBytes += encodedDataLength;
 		});
 		await visit('/tracks');
@@ -350,7 +357,7 @@ async function measureInBrowser(directory, target, add, details) {
 				const first = await run(`document.querySelector('ul.grid .name').textContent`);
 				const sort = await timed(
 					'click',
-					`() => document.querySelector('ul.grid .name').textContent !== ${JSON.stringify(first)}`,
+					`() => __bench.rows() === ${tracks} && document.querySelector('ul.grid .name').textContent !== ${JSON.stringify(first)}`,
 					() => press('button[aria-label^="Sorted"]')
 				);
 				return { searchTypeMs: type.ms, searchClearMs: clear.ms, sortMs: sort.ms };
@@ -391,8 +398,10 @@ async function measureInBrowser(directory, target, add, details) {
 		playback: () =>
 			repeat(async (round) => {
 				await open('/tracks', tracks);
+				const song = card(round * 2 + 1);
+				await reveal(song);
 				const start = await timed('click', '(started) => __bench.state.playing > started', () =>
-					press(`ul.grid > li:nth-child(${round * 2 + 1}) .name`)
+					press(song)
 				);
 				await delay(1200);
 				const next = await timed('click', '(started) => __bench.state.playing > started', () =>
@@ -439,15 +448,13 @@ async function measureInBrowser(directory, target, add, details) {
 		queue: () =>
 			repeat(async () => {
 				await open('/tracks', tracks);
-				await timed('click', '(started) => __bench.state.playing > started', () =>
-					press('ul.grid > li:nth-child(1) .name')
-				);
+				await timed('click', '(started) => __bench.state.playing > started', () => press(card(1)));
 				await delay(1000);
 				if (profile.mobile) {
 					await press('[aria-label="Open player"]');
 					await delay(900);
 				}
-				const rows = `document.querySelectorAll('section[aria-label="Queue"] ul.list > li').length`;
+				const rows = `__bench.rows('section[aria-label="Queue"] ul.list')`;
 				const open$ = await timed('click', `() => ${rows} === ${tracks - 1}`, () =>
 					press('[aria-label="Queue"]:not(section)')
 				);
@@ -464,16 +471,16 @@ async function measureInBrowser(directory, target, add, details) {
 
 		playlist: () =>
 			repeat(async () => {
-				await open('/playlists', 2);
+				await open('/playlists', 1);
 				const shown = await timed(
 					'click',
-					`() => __bench.rows('section[aria-label="Tracks"] ul.scroll > li') === ${playlist}`,
+					`() => __bench.rows('section[aria-label="Tracks"] ul.scroll') === ${playlist}`,
 					() => press('ul.grid .name', 'Benchmark playlist')
 				);
 				await delay(500);
 				const picker = await timed(
 					'click',
-					`() => __bench.rows('ul.picking > li') === ${tracks - playlist}`,
+					`() => __bench.rows('ul.picking') === ${tracks - playlist}`,
 					() => press('button.add')
 				);
 				return { openPlaylistMs: shown.ms, openPickerMs: picker.ms };
@@ -520,16 +527,20 @@ async function measureInBrowser(directory, target, add, details) {
 			repeat(async (round) => {
 				const name = 'Album ' + String(Math.ceil(tracks / 10) - 1 - round).padStart(5, '0');
 				await visit('/albums');
-				await until(`() => __bench.find('ul.grid .name', '${name}')`);
+				await until(`() => __bench.rows() > 0`);
 				await delay(500);
+				await reveal('ul.grid .name', name);
+				const before = await run('__bench.rows()');
 				await press('ul.grid .name', name, 'right');
 				await until(`() => __bench.find('button', 'Delete')`);
 				await delay(300);
 				await press('button', 'Delete');
 				await until(`() => __bench.find('dialog[open] button', 'Delete')`);
 				await delay(400);
-				const { ms } = await timed('click', `() => !__bench.find('ul.grid .name', '${name}')`, () =>
-					press('dialog[open] button', 'Delete')
+				const { ms } = await timed(
+					'click',
+					`() => __bench.rows() === ${before - 1} && !__bench.find('ul.grid .name', '${name}')`,
+					() => press('dialog[open] button', 'Delete')
 				);
 				return { deleteAlbumMs: ms };
 			})

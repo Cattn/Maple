@@ -32,7 +32,7 @@ It builds an isolated production copy (about 30 seconds), seeds a synthetic libr
 | Test | Metrics |
 | --- | --- |
 | bundle | bundleJsKB, bundleJsBrotliKB, bundleCssBrotliKB, precacheFiles, precacheKB (downloaded by the service worker on install) |
-| startup | cold and warm: PaintMs (first paint), LibraryMs (all rows present), BlockingMs (long-task time over 50 ms), TransferKB. Also coldArtworkMs, coldRequests, profileTransferKB (`/get/me`), libraryHeapMB, libraryNodes |
+| startup | cold and warm: PaintMs (first paint), LibraryMs (full count loaded and visible area painted), BlockingMs (long-task time over 50 ms), TransferKB. Also coldArtworkMs, coldRequests, profileTransferKB (`/get/me`), libraryHeapMB, libraryNodes |
 | navigate | openTracksMs, openAlbumsMs, openArtistsMs, reopenTracksMs |
 | search | searchTypeMs, searchClearMs, sortMs |
 | scroll | scrollFrameP95Ms, scrollSlowFramesPct (over 25 ms), scrollArtworkMs (jump until visible covers load) |
@@ -50,8 +50,8 @@ Interaction times run from the input event until the result is painted. The serv
 | Test | Metrics |
 | --- | --- |
 | login | loginMs, dominated by deliberate password hashing |
-| http | Ms and KB for session, me (`/get/me`), friends, requests, photo |
-| load | LoadRps and LoadP95Ms with 32 concurrent clients for session, me, friends |
+| http | Ms and KB for session, me (`/get/me`), meHash (`/get/me?pfp=hash`), friends, requests, photo |
+| load | LoadRps and LoadP95Ms with 32 concurrent clients for session, me, meHash, friends |
 | playback | playbackStartMs, playbackFanoutMs (until 20 online friends receive it) |
 | connect | remoteStateMs, remoteStateKB, remoteCommandMs |
 | reconnect | reconnect100Ms (100 sockets at once, as after a server restart) |

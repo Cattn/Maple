@@ -54,8 +54,8 @@ window.__bench = (() => {
 		});
 		state.armed.catch(() => {});
 	};
-	const scroller = () => {
-		let node = find('ul.grid');
+	const scroller = (list = find('ul.grid')) => {
+		let node = list;
 		while (node && !/auto|scroll/.test(getComputedStyle(node).overflowY)) node = node.parentElement;
 		if (!node) throw Error('No scrolling list found.');
 		return node;
@@ -77,7 +77,33 @@ window.__bench = (() => {
 		}
 		return shown;
 	};
+	const covered = (list) => {
+		const items = [...list.children];
+		if (!items.length) return true;
+		const node = scroller(list);
+		const area = node.getBoundingClientRect();
+		const total = Number(list.dataset.totalCount ?? items.length);
+		const inset = node === list ? list.scrollTop : 0;
+		const start = list.getBoundingClientRect().top - inset - list.offsetTop;
+		const slack = 12;
+		let edge = -Infinity;
+		let last = 0;
+		for (const [i, item] of items.entries()) {
+			const top = start + item.offsetTop;
+			const bottom = top + item.offsetHeight;
+			const place = Number(item.getAttribute('aria-posinset') ?? i + 1);
+			last = Math.max(last, place);
+			if (bottom <= area.top) continue;
+			if (edge === -Infinity && place > 1 && top > area.top + slack) return false;
+			if (edge !== -Infinity && top > edge + slack && top < area.bottom) return false;
+			edge = Math.max(edge, bottom);
+			if (edge >= area.bottom - slack) return true;
+		}
+		return last >= total;
+	};
 	const artworkReady = () => {
+		const list = document.querySelector('ul.grid');
+		if (!list || !covered(list)) return false;
 		const area = scroller().getBoundingClientRect();
 		const shown = visibleRows();
 		return (
@@ -90,7 +116,27 @@ window.__bench = (() => {
 			})
 		);
 	};
-	const rows = (selector = 'ul.grid > li') => document.querySelectorAll(selector).length;
+	const rows = (selector = 'ul.grid') => {
+		const list = document.querySelector(selector);
+		if (!list) return 0;
+		const total = Number(list.dataset.totalCount ?? list.children.length);
+		if (total > 0 && !list.children.length) return NaN;
+		return covered(list) ? total : NaN;
+	};
+	const reveal = async (selector, text) => {
+		const frame = () => new Promise(requestAnimationFrame);
+		const list = scroller();
+		if (find(selector, text)) return;
+		list.scrollTop = 0;
+		for (;;) {
+			await frame();
+			await frame();
+			if (find(selector, text)) return;
+			const from = list.scrollTop;
+			list.scrollTop += list.clientHeight / 2;
+			if (list.scrollTop === from) throw Error('Not in the list: ' + selector + ' ' + (text ?? ''));
+		}
+	};
 
 	new PerformanceObserver((list) => {
 		for (const { duration } of list.getEntries()) {
@@ -111,5 +157,5 @@ window.__bench = (() => {
 		}
 		return play.call(this);
 	};
-	return { state, find, until, arm, scroller, artworkReady, rows };
+	return { state, find, until, arm, scroller, artworkReady, rows, reveal };
 })();
