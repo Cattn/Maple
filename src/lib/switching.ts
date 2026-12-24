@@ -1,3 +1,4 @@
+import { browser } from '$app/environment';
 import { get } from 'svelte/store';
 import { toast } from '$lib/toast';
 import type { ConnectCommand, ContinueResult, ContinueSnapshot } from '$shared/types/connect';
@@ -24,7 +25,9 @@ import {
 	positionOf,
 	queryDevice,
 	remoteContext,
+	resync,
 	setTarget,
+	targetDevice,
 	timedState,
 	trackOf,
 	supports
@@ -45,17 +48,45 @@ const DECIDE_MS = 12_000;
 const MAX_ENQUEUE = 300;
 const QUEUE_POLL_MS = 1_000;
 const QUEUE_GRACE_POLLS = 3;
+const RESUMED_MS = 3_000;
+const ALIVE_TIMEOUT_MS = 2_000;
 
 const preferences = new Settings('preferences');
 
-function nameOf(place: Place) {
-	if (!place) return 'this device';
-	return get(accountDevices).find((device) => device.id === place)?.name ?? 'the other device';
+let lastListed: OwnDevice[] = [];
+let resumedAt = 0;
+
+if (browser) {
+	const unsubscribe = accountDevices.subscribe((all) => {
+		if (all.length) lastListed = all;
+	});
+	const onVisibility = () => {
+		if (document.visibilityState === 'visible') resumedAt = Date.now();
+	};
+	document.addEventListener('visibilitychange', onVisibility);
+	import.meta.hot?.dispose(() => {
+		unsubscribe();
+		document.removeEventListener('visibilitychange', onVisibility);
+	});
 }
 
-function deviceOf(place: Place) {
-	const id = place ?? get(selfId);
-	return get(accountDevices).find((device) => device.id === id);
+async function settleSocket() {
+	if (Date.now() - resumedAt < RESUMED_MS) await resync(ALIVE_TIMEOUT_MS);
+}
+
+function deviceOf(id: string) {
+	const all = get(accountDevices);
+	const matches = (device: OwnDevice) => device.id === id;
+	const listed = all.find(matches);
+	if (listed) return listed;
+	const target = get(targetDevice);
+	if (target?.id === id) return target;
+	return all.length ? undefined : lastListed.find(matches);
+}
+
+function nameOf(place: Place) {
+	if (!place) return 'this device';
+	return deviceOf(place)?.name ?? 'the other device';
 }
 
 function isPlaying(place: Place) {
@@ -395,8 +426,8 @@ function controlOnly(from: Place, to: Place) {
 function sendBlocker(from: Place, to: Place) {
 	if (!from === !to) return 'Songs can only be sent to or from this device.';
 	if (!get(p2pEnabled)) return 'Turn on peer-to-peer transfers in Settings to send it.';
-	if (!deviceOf(from)?.capabilities?.receive) return `${nameOf(from)} can’t send songs right now.`;
-	if (!deviceOf(to)?.capabilities?.receive) return `${nameOf(to)} can’t receive songs right now.`;
+	if (from && !deviceOf(from)?.capabilities?.receive) return `${nameOf(from)} can’t send songs right now.`;
+	if (to && !deviceOf(to)?.capabilities?.receive) return `${nameOf(to)} can’t receive songs right now.`;
 	return undefined;
 }
 
@@ -484,8 +515,10 @@ export async function switchDevice(to: Place) {
 	sending = null;
 	justControlling = null;
 	if (!canContinue(from) || !canContinue(to)) return setTarget(to);
-	const snapshot = isPlaying(from) ? await snapshotOf(from) : null;
-	if (!snapshot || get(switchMode) === 'control') return setTarget(to);
+	if (get(switchMode) === 'control' || !isPlaying(from)) return setTarget(to);
+	await settleSocket();
+	const snapshot = await snapshotOf(from);
+	if (!snapshot) return setTarget(to);
 	const result = await continueOn(to, snapshot);
 	if (!result) return;
 	if (result.matched) return finishMove(from, to, result, snapshot);
@@ -575,12 +608,15 @@ let queueing: Promise<unknown> = Promise.resolve();
 setRemoteQueuer((songs) => {
 	const to = get(connectTarget);
 	const device = to ? deviceOf(to) : undefined;
-	if (!device) return Promise.resolve(false);
+	if (!device) {
+		toast.error("The other device isn't connected.");
+		return Promise.resolve(false);
+	}
 	const transfer =
 		get(switchMode) === 'continue' &&
 		justControlling !== to &&
 		UserSettings.preferences.missingInQueue !== 'never';
-	const added = queueing.then(() => queueOn(device, songs, transfer));
+	const added = queueing.then(settleSocket).then(() => queueOn(device, songs, transfer));
 	queueing = added.catch(() => {});
 	return added;
 });

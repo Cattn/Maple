@@ -1,4 +1,3 @@
-import { parseBlob } from 'music-metadata';
 import { embeddedLyrics } from '$lib/lyrics';
 import { browser } from '$app/environment';
 import { get } from 'svelte/store';
@@ -201,21 +200,24 @@ function updateQueue(items: Song[], index: number, source?: QueueSourceState) {
 	context.set(items);
 }
 
-async function getImageFile(imagePath: string): Promise<File> {
+async function getImageFile(imagePath: string, fileName = imagePath): Promise<File> {
 	const response = await OPFS.get().image(imagePath);
 	if (!response.ok) throw new Error('Unable to read album artwork');
-	const arrayBuffer = await response.arrayBuffer();
-	return new File([arrayBuffer], imagePath, { type: 'image/jpeg' });
+	const blob = await response.blob();
+	return new File([blob], fileName, { type: 'image/jpeg' });
 }
 
 async function albumArtFile(song: Song): Promise<File | undefined> {
 	if (!song.image) return undefined;
 
 	try {
-		const image = typeof song.image === 'string' ? await getImageFile(song.image) : song.image;
-		if (!image.size) return undefined;
-		const imageBuffer = await image.arrayBuffer();
-		return new File([imageBuffer], 'album.jpg', { type: 'image/jpeg' });
+		if (typeof song.image !== 'string') {
+			return song.image.size
+				? new File([song.image], 'album.jpg', { type: 'image/jpeg' })
+				: undefined;
+		}
+		const image = await getImageFile(song.image, 'album.jpg');
+		return image.size ? image : undefined;
 	} catch (error) {
 		console.error('Error uploading album art:', error);
 		return undefined;
@@ -325,6 +327,7 @@ async function checkLyrics(song: Song, blob: Blob) {
 		if (!stored) return;
 		let updated = stored;
 		if (stored.lyrics === undefined) {
+			const { parseBlob } = await import('music-metadata');
 			const metadata = await parseBlob(blob, { skipCovers: true });
 			updated = await OPFS.setLyrics(song.id, embeddedLyrics(metadata.common.lyrics) ?? [], true);
 		}
