@@ -14,7 +14,7 @@ export const artworkVersion = writable(0);
 if (typeof window !== 'undefined') {
 	window.addEventListener(IMAGE_CHANGED_EVENT, (event) => {
 		const path = (event as CustomEvent<string>).detail;
-		if (typeof path === 'string') forgetArtwork(path);
+		if (typeof path === 'string' && verdicts.has(path)) forgetArtwork(path);
 	});
 }
 

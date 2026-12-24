@@ -438,6 +438,35 @@ type LibraryFile =
 	| { handle: FileSystemFileHandle; source: SongSource };
 type FolderAction = { kind: 'refresh' | 'relink'; id: string };
 
+type ImportFile = {
+	file: File;
+	source: SongSource;
+	metadata: ReturnType<typeof parseMetadataFast>;
+};
+
+async function* readAhead(
+	files: LibraryFile[] | AsyncIterable<LibraryFile>,
+	skip: (source: SongSource) => boolean
+): AsyncGenerator<ImportFile> {
+	let ahead: ImportFile | undefined;
+	for await (const entry of files) {
+		const { source } = entry;
+		if (skip(source)) continue;
+		let file: File;
+		try {
+			file = 'file' in entry ? entry.file : await entry.handle.getFile();
+		} catch (error) {
+			if (ahead) yield ahead;
+			throw error;
+		}
+		if (!isAudioFile(file)) continue;
+		const next = { file, source, metadata: parseMetadataFast(file) };
+		if (ahead) yield ahead;
+		ahead = next;
+	}
+	if (ahead) yield ahead;
+}
+
 export function openTrackFile(song: Song): Promise<File | undefined> {
 	if (song.source?.kind === 'linked-folder') return IFS.openFile(song.source);
 	return OPFS.getSong(song);
@@ -501,8 +530,6 @@ async function importSelection(
 		recent: []
 	});
 	try {
-		await OPFS.initializeLibrary();
-
 		let files: LibraryFile[] | AsyncIterable<LibraryFile>;
 		let total: number | undefined;
 		const knownPaths = new Set<string>();
@@ -540,14 +567,13 @@ async function importSelection(
 		const addedIds: string[] = [];
 		await OPFS.beginImport();
 		try {
-			for await (const entry of files) {
-				const { source } = entry;
-				if (source.kind === 'linked-folder' && knownPaths.has(JSON.stringify(source.path))) {
-					skippedCount++;
-					continue;
-				}
-				const file = 'file' in entry ? entry.file : await entry.handle.getFile();
-				if (!isAudioFile(file)) continue;
+			const isKnown = (source: SongSource) => {
+				const known =
+					source.kind === 'linked-folder' && knownPaths.has(JSON.stringify(source.path));
+				if (known) skippedCount++;
+				return known;
+			};
+			for await (const { file, source, metadata: parsing } of readAhead(files, isKnown)) {
 				processedCount++;
 				updateImport({ processed: processedCount, fileName: file.name });
 				const perSong = mobile || (total ?? processedCount) <= SMALL_IMPORT_LIMIT;
@@ -567,7 +593,7 @@ async function importSelection(
 				}
 
 				try {
-					const metadata = await parseMetadataFast(file);
+					const metadata = await parsing;
 					const duration = metadata?.format.duration ?? 0;
 					const picture = metadata?.common.picture?.[0];
 					const albumName = metadata?.common.album || 'Unknown Album';
