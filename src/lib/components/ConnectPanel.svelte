@@ -87,7 +87,7 @@
 
 	$effect(() => {
 		const id = $connectTarget;
-		if (id && browsable && (tab !== 'queue' || target?.app)) void loadLibrary(id);
+		if (id && target && browsable) void loadLibrary(id);
 	});
 
 	$effect(() => {
