@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { get } from 'svelte/store';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { Button, Dialog, LinearProgress } from 'm3-svelte';
 	import { goto } from '$app/navigation';
@@ -31,6 +32,7 @@
 		declineBatch,
 		devices,
 		formatSize,
+		groupOf,
 		incomingBatches,
 		incomingTransfers,
 		isBatchOver,
@@ -43,6 +45,7 @@
 		selfId,
 		sendSync,
 		tracksToSend,
+		transferDevices,
 		type BatchDuplicateChoice,
 		type IncomingBatch,
 		type SendTarget
@@ -220,7 +223,7 @@
 	);
 
 	/** This account's other online devices, which the picker offers to send to. */
-	let targets = $derived($devices.filter((d) => d.id !== $selfId));
+	let targets = $derived($transferDevices.filter((d) => d.id !== $selfId));
 	let self = $derived($devices.find((d) => d.id === $selfId));
 	let pickedId = $state<string | null>(null);
 	const friendName = (friend: Friend) => friend.name?.trim() || friend.username;
@@ -235,7 +238,7 @@
 	const pfpErrors = new SvelteSet<string>();
 	// The first device is picked until the user picks another, or if theirs goes offline.
 	let target = $derived(
-		friendTarget ? undefined : (targets.find((d) => d.id === pickedId) ?? targets[0])
+		friendTarget ? undefined : (targets.find((d) => groupOf(d) === pickedId) ?? targets[0])
 	);
 	let targetName = $derived(friendTarget ? friendName(friendTarget) : target?.name);
 
@@ -306,7 +309,9 @@
 		const picked = $tracksToSend?.songs ?? [];
 		const pickedAlbumNow = $tracksToSend?.album;
 		const pickedPlaylistNow = $tracksToSend?.playlist;
-		pickedId = $tracksToSend?.targetId ?? null;
+		const wanted = $tracksToSend?.targetId ?? null;
+		const wantedDevice = get(devices).find((d) => d.id === wanted);
+		pickedId = wantedDevice ? groupOf(wantedDevice) : wanted;
 		songFiles = undefined;
 		artwork = undefined;
 		sendError = undefined;
@@ -767,12 +772,12 @@
 
 					{#if targets.length}
 						<div class="flex flex-wrap gap-1.5">
-							{#each targets as device (device.id)}
+							{#each targets as device (groupOf(device))}
 								{@const active = target?.id === device.id}
 								<button
 									type="button"
 									aria-pressed={active}
-									onclick={() => (pickedId = device.id)}
+									onclick={() => (pickedId = groupOf(device))}
 									class={[
 										'inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-2xl border px-3 py-1.5 text-xs font-semibold transition-colors',
 										active

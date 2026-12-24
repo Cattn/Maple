@@ -27,7 +27,7 @@ const basicCommands: ConnectCommand['type'][] = ['toggle', 'play', 'pause', 'nex
 export const transferCommands: ConnectCommand['type'][] = ['sendTracks', 'expectFrom'];
 
 export function toAppDevice(user: AppUser, registration: DeviceRegistration): OwnDevice {
-	const { id, name, trackCount, capabilities, protocol = 0 } = registration;
+	const { id, name, host, trackCount, capabilities, protocol = 0 } = registration;
 	const control = !!capabilities?.control && allows(user, 'connect:device');
 	const commands = new Set([...basicCommands, ...(capabilities?.commands ?? [])]);
 	for (const command of transferCommands) commands.delete(command);
@@ -43,7 +43,9 @@ export function toAppDevice(user: AppUser, registration: DeviceRegistration): Ow
 			library: control && !!capabilities?.library
 		},
 		protocol,
-		app: user.app
+		app: user.app,
+		group: appDeviceId(user, ''),
+		host
 	};
 }
 

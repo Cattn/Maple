@@ -160,6 +160,27 @@ export interface IncomingBatch {
 export const devices = writable<OwnDevice[]>([]);
 export const accountDevices = writable<OwnDevice[]>([]);
 export const selfId = writable('');
+
+export const groupOf = (device: OwnDevice) => device.group ?? device.id;
+
+export const transferDevices = derived(devices, (all) => {
+	const groups = new Map<string, OwnDevice[]>();
+	for (const device of all) {
+		const key = groupOf(device);
+		groups.set(key, [...(groups.get(key) ?? []), device]);
+	}
+	return [...groups.values()].map((group): OwnDevice => {
+		const [device] = group;
+		if (!device.app) return device;
+		const host = group.find(({ host }) => host)?.host;
+		const counts = group.flatMap(({ trackCount }) => trackCount ?? []);
+		return {
+			...device,
+			name: host ?? (group.length > 1 ? device.app.name : device.name),
+			trackCount: counts.length ? Math.max(...counts) : undefined
+		};
+	});
+});
 export const incomingTransfers = writable<IncomingTransfer[]>([]);
 const outgoingOffers = writable<OutgoingOffer[]>([]);
 export const outgoingBatch = writable<OutgoingBatch | null>(null);

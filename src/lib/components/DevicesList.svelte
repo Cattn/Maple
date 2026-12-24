@@ -7,7 +7,7 @@
 	import type { OwnDevice } from '$shared/types/peer';
 	import { tracks } from '$lib/global.svelte';
 	import {
-		devices,
+		groupOf,
 		incomingBatches,
 		isBatchOver,
 		MAX_BATCH_TRACKS,
@@ -17,7 +17,8 @@
 		refreshDevices,
 		renameSelf,
 		openSendPopup,
-		selfId
+		selfId,
+		transferDevices
 	} from '$lib/devices';
 	import AppIcon from './AppIcon.svelte';
 	import SelectTracks from './SelectTracks.svelte';
@@ -26,8 +27,8 @@
 	let renaming = $state(false);
 	let draftName = $state('');
 
-	let self = $derived($devices.find((d) => d.id === $selfId));
-	let others = $derived($devices.filter((d) => d.id !== $selfId));
+	let self = $derived($transferDevices.find((d) => d.id === $selfId));
+	let others = $derived($transferDevices.filter((d) => d.id !== $selfId));
 	let comparable = $derived(others.filter((d) => !d.app));
 	let trackCount = $derived(tracks().length);
 
@@ -171,7 +172,7 @@
 			</Button>
 		</div>
 	</div>
-{:else if $devices.length === 0}
+{:else if $transferDevices.length === 0}
 	<div class="flex flex-col items-center justify-center py-16 text-center">
 		<p class="text-on-surface text-lg font-bold">Not connected</p>
 		<p class="text-on-surface-variant mt-1 max-w-xs text-sm">
@@ -221,15 +222,18 @@
 								</div>
 							{:else}
 								<div class="min-w-0 flex-1">
-									<div class="flex flex-wrap items-center gap-2">
+									<div class="flex items-center gap-2">
 										<p class="text-on-surface truncate text-base font-bold">{self.name}</p>
 										<span
-											class="bg-primary/15 text-primary rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+											class="bg-primary/15 text-primary hidden shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold sm:inline"
 										>
 											This device
 										</span>
 									</div>
 									<p class="text-on-surface-variant mt-0.5 text-xs">
+										<span class="sm:hidden">
+											<span class="text-primary font-semibold">This device</span> ·
+										</span>
 										{trackCount.toLocaleString()}
 										{trackCount === 1 ? 'track' : 'tracks'}
 									</p>
@@ -247,7 +251,7 @@
 			{/if}
 
 			<!-- all other devices -->
-			{#each others as device (device.id)}
+			{#each others as device (groupOf(device))}
 				{@const plan = plans.get(device.id)}
 				<div class="bg-surface-container flex flex-col gap-4 rounded-3xl p-4 sm:p-5">
 					<div class="flex flex-wrap items-center justify-between gap-3">
