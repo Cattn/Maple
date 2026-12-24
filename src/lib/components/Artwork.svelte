@@ -82,6 +82,59 @@
 			}
 		};
 	}
+
+	type PendingObservation = {
+		node: HTMLElement;
+		onVisible: () => void;
+		cancelled?: boolean;
+		stop?: () => void;
+	};
+
+	let pendingObservations: PendingObservation[] = [];
+
+	function findScrollRoot(node: Element, known: Map<Element, Element | null>): Element | null {
+		const visited: Element[] = [];
+		let root: Element | null = null;
+		let current = node.parentElement;
+		while (current && current !== document.body) {
+			const cached = known.get(current);
+			if (cached !== undefined) {
+				root = cached;
+				break;
+			}
+			visited.push(current);
+			if (/auto|scroll|overlay/.test(getComputedStyle(current).overflowY)) {
+				root = current;
+				break;
+			}
+			current = current.parentElement;
+		}
+		for (const element of visited) known.set(element, root);
+		return root;
+	}
+
+	function flushObservations() {
+		const batch = pendingObservations;
+		pendingObservations = [];
+		const known = new Map<Element, Element | null>();
+		for (const item of batch) {
+			if (item.cancelled) continue;
+			item.stop = observeVisibility(item.node, item.onVisible, {
+				root: findScrollRoot(item.node, known),
+				rootMargin: '300px'
+			});
+		}
+	}
+
+	function observeInScroller(node: HTMLElement, onVisible: () => void): () => void {
+		const item: PendingObservation = { node, onVisible };
+		if (!pendingObservations.length) queueMicrotask(flushObservations);
+		pendingObservations.push(item);
+		return () => {
+			item.cancelled = true;
+			item.stop?.();
+		};
+	}
 </script>
 
 <script lang="ts">
@@ -203,13 +256,9 @@
 			visible = true;
 			return;
 		}
-		const unobserve = observeVisibility(
-			node,
-			() => {
-				visible = true;
-			},
-			{ rootMargin: '300px' }
-		);
+		const unobserve = observeInScroller(node, () => {
+			visible = true;
+		});
 		return {
 			destroy: unobserve
 		};

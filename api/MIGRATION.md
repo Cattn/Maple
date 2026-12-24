@@ -133,8 +133,9 @@ spellings before cutover. New registrations follow SQLite's comparison rules.
 
 The MySQL import preserves the original lack of unique constraints on `users.id`,
 `users.username`, and relationship pairs. The required SQLite upgrade adds unique
-case-insensitive indexes on user IDs and usernames, Better Auth tables, and
-listening visibility and artwork fields, and the tables for linked apps. Ambiguous identities block the upgrade;
+case-insensitive indexes on user IDs and usernames, Better Auth tables,
+listening visibility and artwork fields, profile picture hashes and covering
+indexes for profile/listening reads, and the tables for linked apps. Ambiguous identities block the upgrade;
 they are not automatically merged or discarded. Relationship pairs remain
 non-unique, and `live_status.user_id` remains unique. Legacy date/time columns retain
 their original strings without timezone conversion. JSON is stored as text and

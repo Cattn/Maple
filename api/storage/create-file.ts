@@ -57,6 +57,11 @@ export async function createFile<T>(
 		return report;
 	} finally {
 		if (database) database.close();
-		fs.rmSync(temporaryDirectory, { recursive: true, force: true });
+		fs.rmSync(temporaryDirectory, {
+			recursive: true,
+			force: true,
+			maxRetries: 10,
+			retryDelay: 50
+		});
 	}
 }

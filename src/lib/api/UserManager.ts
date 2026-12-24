@@ -52,7 +52,10 @@ function form(fields: Record<string, string | File>): RequestInit {
 
 let pfpRevision = 0;
 
+const PFP_HASH_RE = /^[a-z0-9_-]{1,64}$/i;
+
 function pfpVersion(pfp: string): string {
+	if (PFP_HASH_RE.test(pfp)) return encodeURIComponent(pfp);
 	let hash = 0x811c9dc5;
 	for (let i = 0; i < pfp.length; i++) {
 		hash ^= pfp.charCodeAt(i);
@@ -64,7 +67,7 @@ function pfpVersion(pfp: string): string {
 
 export class UserManager {
 	public static getMe = async () => {
-		const user = await read<User>('/get/me');
+		const user = await read<User>('/get/me?pfp=hash');
 		return (
 			user && {
 				...user,

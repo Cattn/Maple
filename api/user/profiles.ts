@@ -1,13 +1,14 @@
+import { hashPicture } from '../storage/pictures.js';
 import type { Database, Row, Value } from '../storage/sqlite.js';
 import type { LastPlayed, ListeningVisibility, Track } from '../types/playback.js';
 import type { ListeningRecord, OwnProfile, Profile } from '../types/profile.js';
 import { field } from '../types/record.js';
 
-export const profileSql = 'SELECT id, username, name FROM users';
+export const profileSql = 'SELECT id, username, name FROM users INDEXED BY users_profile';
 export const listeningSql =
 	'SELECT users.id, users.username, users.name, users.listening_visibility, ' +
-	'live_status.playing, live_status.artwork_id FROM users ' +
-	'LEFT JOIN live_status ON live_status.user_id = users.id';
+	'live_status.playing, live_status.artwork_id FROM users INDEXED BY users_profile ' +
+	'LEFT JOIN live_status INDEXED BY live_status_listening ON live_status.user_id = users.id';
 
 export function toProfile(row: Row): Profile {
 	return {
@@ -56,21 +57,22 @@ function image(value: Value | undefined) {
 export class ProfileManager {
 	constructor(private readonly db: Database) {}
 
-	ownWithListening(id: string): { profile: OwnProfile; record: ListeningRecord } | undefined {
-		const row = this.db.all(
-			'SELECT users.id, users.username, users.name, users.pfp, users.listening_visibility, ' +
-				'live_status.playing, live_status.artwork_id FROM users ' +
-				'LEFT JOIN live_status ON live_status.user_id = users.id WHERE users.id = ?',
-			[id]
-		)[0];
-		if (!row) return undefined;
+	ownWithListening(
+		id: string,
+		pfp: 'image' | 'hash' = 'image'
+	): { profile: OwnProfile; record: ListeningRecord } | undefined {
+		const record = this.byId(id);
+		if (!record) return undefined;
+		const picture = pfp === 'hash' ? this.pictureHash(id) : this.picture(id)?.toString('base64');
 		return {
 			profile: {
-				...toProfile(row),
-				pfp: image(row.pfp)?.toString('base64') ?? null,
-				listeningVisibility: visibility(row.listening_visibility)
+				id: record.id,
+				username: record.username,
+				name: record.name,
+				pfp: picture ?? null,
+				listeningVisibility: record.visibility
 			},
-			record: toListeningRecord(row)
+			record
 		};
 	}
 
@@ -80,13 +82,28 @@ export class ProfileManager {
 	}
 
 	byUsername(username: string) {
-		const row = this.db.all(`${profileSql} WHERE username = ?`, [username])[0];
+		const row = this.db.all(`${profileSql} WHERE id = (SELECT id FROM users WHERE username = ?)`, [
+			username
+		])[0];
 		return row && toProfile(row);
 	}
 
 	picture(id: string) {
 		const row = this.db.all('SELECT pfp FROM users WHERE id = ?', [id])[0];
 		return row && image(row.pfp);
+	}
+
+	pictureHash(id: string) {
+		const sql = 'SELECT pfp_hash FROM users INDEXED BY users_profile WHERE id = ?';
+		const row = this.db.all(sql, [id])[0];
+		if (!row) return undefined;
+		if (typeof row.pfp_hash === 'string') return row.pfp_hash;
+		const picture = this.picture(id);
+		const hash = hashPicture(picture);
+		if (picture && hash) {
+			this.db.run('UPDATE users SET pfp_hash = ? WHERE id = ? AND pfp = ?', [hash, id, picture]);
+		}
+		return hash;
 	}
 
 	albumArt(id: string) {
@@ -122,7 +139,8 @@ export class ProfileManager {
 	}
 
 	setPicture(id: string, picture: Buffer) {
-		return this.db.run('UPDATE users SET pfp = ? WHERE id = ?', [picture, id]) > 0;
+		const sql = 'UPDATE users SET pfp = ?, pfp_hash = ? WHERE id = ?';
+		return this.db.run(sql, [picture, hashPicture(picture), id]) > 0;
 	}
 
 	recordPlay(id: string, track: Track) {

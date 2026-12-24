@@ -105,10 +105,8 @@ export const audioPlayer = writable({
 export const recentlyPlayedManager = {
 	add: (value: Song) => {
 		recentlyPlayed.update((current) => {
-			if (current.some((song) => song?.id === value.id)) {
-				return current;
-			}
-			const updated = [value, ...current].slice(0, 10);
+			if (current[0]?.id === value.id) return current;
+			const updated = [value, ...current.filter((song) => song?.id !== value.id)].slice(0, 10);
 			if (browser) {
 				localStorage.setItem('recentlyPlayed', JSON.stringify(updated));
 			}
@@ -124,6 +122,7 @@ export const recentlyPlayedManager = {
 	remove: (id: string) => {
 		recentlyPlayed.update((current) => {
 			const updated = current.filter((song) => song?.id !== id);
+			if (updated.length === current.length) return current;
 			if (browser) {
 				localStorage.setItem('recentlyPlayed', JSON.stringify(updated));
 			}
@@ -156,10 +155,20 @@ export function syncAudioState(audio: HTMLAudioElement) {
 }
 
 const playbackEvents = ['play', 'pause', 'ended', 'error'];
+const PAUSE_FLUSH_DELAY_MS = 500;
+let pauseFlushTimer: ReturnType<typeof setTimeout> | undefined;
+
+function flushStatsWhenIdle() {
+	clearTimeout(pauseFlushTimer);
+	pauseFlushTimer = setTimeout(() => {
+		if (listenersBoundTo?.paused) flushStats();
+	}, PAUSE_FLUSH_DELAY_MS);
+}
+
 const playbackStateHandler = (event: Event) => {
 	if (listenersBoundTo) syncAudioState(listenersBoundTo);
 	if (event.type === 'pause' || event.type === 'ended') {
-		flushStats();
+		flushStatsWhenIdle();
 	}
 };
 

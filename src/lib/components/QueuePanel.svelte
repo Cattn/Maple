@@ -3,9 +3,8 @@
 	import { moveQueueItem, removeQueueItem } from '$lib/queue';
 	import { playQueueIndex } from '$lib/player';
 	import { describeQueueSource, formatTime, formatTotal, press } from '$lib/playerUi';
-	import { visibleFlip } from '$lib/animate';
 	import { Reorder } from '$lib/reorder.svelte';
-	import { cubicOut } from 'svelte/easing';
+	import { VirtualList } from '$lib/virtualList.svelte';
 	import Artwork from './Artwork.svelte';
 	import TrackMenu from './TrackMenu.svelte';
 	import RemoteArtwork from './RemoteArtwork.svelte';
@@ -64,6 +63,13 @@
 			seen[item.id] = count + 1;
 			return { item, index: upcomingStart + i, key: `${item.id}:${count}` };
 		});
+	});
+	let list = $state<HTMLUListElement>();
+	const rendered = new VirtualList<(typeof upcomingRows)[number]>({
+		items: () => upcomingRows,
+		key: (row) => row.key,
+		list: () => list,
+		estimate: 4.375
 	});
 	const upcomingSeconds = $derived(upcoming.reduce((sum, song) => sum + (song.duration || 0), 0));
 	const source = $derived(
@@ -203,18 +209,22 @@
 				<ul
 					class="list"
 					aria-label="Up next"
+					bind:this={list}
+					data-total-count={rendered.count}
 					ondragover={reorder.allow}
 					ondrop={reorder.drop}
 					ondragleave={reorder.leave}
 				>
-					{#each upcomingRows as { item, index, key }, i (key)}
+					{#each rendered.entries as { item: { item, index, key }, index: i, margin } (key)}
 						<li
 							data-index={index}
-							animate:visibleFlip={{ duration: 300, easing: cubicOut }}
+							aria-posinset={i + 1}
+							aria-setsize={rendered.count}
+							style:margin
 							class={[
 								reorder.from === index && 'dragging',
 								reorder.to === index && 'drop-before',
-								reorder.to === index + 1 && i === upcoming.length - 1 && 'drop-after'
+								reorder.to === index + 1 && i === rendered.count - 1 && 'drop-after'
 							]}
 						>
 							<div

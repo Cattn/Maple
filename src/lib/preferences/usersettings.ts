@@ -30,6 +30,11 @@ jellyfinMode =
 let inGameRadio = preferences.get('inGameRadio') === true;
 let libraryRadio = preferences.get('libraryRadio') !== false;
 
+export type LinkedFolderDuplicates = 'skip' | 'replace';
+
+const linkedFolderDuplicates: LinkedFolderDuplicates =
+	preferences.get('linkedFolderDuplicates') === 'replace' ? 'replace' : 'skip';
+
 let sourceColor = '#8f4a4c';
 let isDarkMode = false;
 let themeSettings = new Settings('theme');
@@ -58,6 +63,7 @@ const UserSettings = {
 		showLogging,
 		socket,
 		jellyfinMode,
+		linkedFolderDuplicates,
 		inGameRadio,
 		libraryRadio,
 		addExternalLyrics: preferences.get('addExternalLyrics') ?? false,
