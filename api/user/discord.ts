@@ -8,16 +8,11 @@ import type { MapleServer } from '../types/socket.js';
 
 const API = 'https://discord.com/api/v10';
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
-const SETTLE_MS = 1500;
-const MAX_BACKOFF_MS = 60 * 1000;
-const RENEW_MS = 10 * 60 * 1000;
-const STATUS_CHECK_MS = 60 * 1000;
-const IDLE_MS = 15 * 60 * 1000;
-const DISCONNECT_GRACE_MS = 60 * 1000;
-const STOP_GRACE_MS = 20 * 1000;
 const EXPIRY_MARGIN_MS = 60 * 1000;
 const TIMESTAMP_SLACK_MS = 2000;
-const VISIBLE_STATUSES = new Set(['online', 'idle', 'dnd']);
+const MAX_UNREADABLE_CHECKS = 4;
+const VISIBLE_STATUSES = new Set<unknown>(['online', 'idle', 'dnd']);
+const INVISIBLE_STATUSES = new Set<unknown>(['invisible', 'offline']);
 const INVALID_SESSION_CODES = new Set([10020, 50014]);
 
 export const DISCORD_APP = '1360456499263963156';
@@ -30,28 +25,14 @@ export interface Activity {
 	timestamps: { start: number; end?: number };
 }
 
-export type HoldReason = 'paused' | 'disconnected' | 'stopped';
-export type Presence = Activity | HoldReason | null;
-
-export interface DiscordTiming {
-	settleMs?: number;
-	renewMs?: number;
-	statusCheckMs?: number;
-	idleMs?: number;
-	disconnectGraceMs?: number;
-	stopGraceMs?: number;
-	maxBackoffMs?: number;
-}
-
-interface Timing {
-	settleMs: number;
-	renewMs: number;
-	statusCheckMs: number;
-	idleMs: number;
-	disconnectGraceMs: number;
-	stopGraceMs: number;
-	maxBackoffMs: number;
-}
+const TIMING = {
+	settleMs: 1500,
+	renewMs: 10 * 60 * 1000,
+	statusCheckMs: 60 * 1000,
+	sessionMs: 20 * 60 * 1000,
+	retryMs: 5000,
+	maxBackoffMs: 60 * 1000
+};
 
 interface Tokens {
 	access: string;
@@ -64,35 +45,17 @@ interface Account extends DiscordAccount {
 	session: string | null;
 }
 
-interface Hold {
-	reason: HoldReason;
-	endAt: number;
-	pauseEndAt?: number;
-}
-
-interface Desired {
-	activity?: Activity;
-	hold?: Hold;
-}
-
-type Sent = Activity | 'hidden';
-
 interface Share {
-	sent?: Sent;
+	sent?: Activity | 'hidden';
 	sentAt: number;
 	checkedAt: number;
-	visible: boolean;
+	visible?: boolean;
 	running: boolean;
 	buttons: number;
 	failures: number;
+	unreadable: number;
 	timer?: NodeJS.Timeout;
 }
-
-type Plan =
-	| { kind: 'none' }
-	| { kind: 'delete' }
-	| { kind: 'show'; activity: Activity }
-	| { kind: 'hold' };
 
 const HIDDEN_ACTIVITY = {
 	application_id: DISCORD_APP,
@@ -140,6 +103,22 @@ function toTokens(reply: unknown): Tokens | undefined {
 	return { access, refresh, expiresAt: Date.now() + Number(field(reply, 'expires_in')) * 1000 };
 }
 
+function listening({ timestamps, ...shown }: Activity, buttons: number) {
+	return {
+		...shown,
+		...buttonFormats[buttons],
+		application_id: DISCORD_APP,
+		name: 'Maple',
+		type: 2,
+		platform: 'desktop',
+		status_display_type: 2,
+		timestamps: {
+			start: String(timestamps.start),
+			end: timestamps.end && String(timestamps.end)
+		}
+	};
+}
+
 function changed({ timestamps: a, ...before }: Activity, { timestamps: b, ...after }: Activity) {
 	return (
 		JSON.stringify(before) !== JSON.stringify(after) ||
@@ -154,28 +133,37 @@ function invalidSession(status: number, reply: unknown) {
 	return status === 400 && typeof code === 'number' && INVALID_SESSION_CODES.has(code);
 }
 
+function retryAfterMs(reply: unknown) {
+	return Number(field(reply, 'retry_after') ?? 5) * 1000;
+}
+
+async function deleteSession(session: string, access: string, reason: string) {
+	const answer = await call('/users/@me/headless-sessions/delete', { token: session }, access);
+	console.log(`[DISCORD] Deleting a session (${reason}) answered ${answer.status}`);
+	return answer;
+}
+
 export class DiscordManager {
 	private readonly signIns = new Map<string, symbol>();
-	private readonly states = new Map<string, Desired>();
+	private readonly activities = new Map<string, Activity>();
 	private readonly shares = new Map<string, Share>();
-	private readonly timing: Timing;
+	private readonly timing: typeof TIMING;
 	private closed = false;
 
 	constructor(
 		private readonly db: Database,
 		private readonly io: MapleServer,
 		private readonly secret: string,
-		timing: DiscordTiming = {}
+		timing: Partial<typeof TIMING> = {}
 	) {
-		this.timing = {
-			settleMs: timing.settleMs ?? SETTLE_MS,
-			renewMs: timing.renewMs ?? RENEW_MS,
-			statusCheckMs: timing.statusCheckMs ?? STATUS_CHECK_MS,
-			idleMs: timing.idleMs ?? IDLE_MS,
-			disconnectGraceMs: timing.disconnectGraceMs ?? DISCONNECT_GRACE_MS,
-			stopGraceMs: timing.stopGraceMs ?? STOP_GRACE_MS,
-			maxBackoffMs: timing.maxBackoffMs ?? MAX_BACKOFF_MS
-		};
+		this.timing = { ...TIMING, ...timing };
+	}
+
+	resume() {
+		const saved = this.db.all(
+			'SELECT "userId", "discordId" FROM discord_accounts WHERE session IS NOT NULL'
+		);
+		for (const row of saved) void this.sync(String(row.userId), String(row.discordId));
 	}
 
 	close() {
@@ -212,7 +200,7 @@ export class DiscordManager {
 	disconnect(userId: string, id?: string) {
 		if (!id) {
 			this.signIns.delete(userId);
-			this.states.delete(userId);
+			this.activities.delete(userId);
 		}
 		for (const account of this.rows(userId)) {
 			if (id && account.id !== id) continue;
@@ -229,61 +217,11 @@ export class DiscordManager {
 		this.notify(userId);
 	}
 
-	show(userId: string, presence: Presence) {
+	show(userId: string, activity: Activity | null) {
 		if (this.closed) return;
-		const accounts = this.rows(userId);
-		if (presence === null) {
-			this.states.delete(userId);
-		} else if (typeof presence === 'string') {
-			const previous = this.states.get(userId);
-			const now = Date.now();
-			const grace = this.graceMs(presence);
-			if (previous?.hold) {
-				if (previous.hold.reason !== presence) {
-					if (presence === 'paused') {
-						const endAt = now + grace;
-						this.states.set(userId, { hold: { reason: presence, endAt, pauseEndAt: endAt } });
-					} else if (presence === 'disconnected' && previous.hold.reason === 'stopped') {
-						const limit = previous.hold.pauseEndAt ?? Infinity;
-						this.states.set(userId, {
-							hold: {
-								reason: presence,
-								endAt: Math.min(limit, now + grace),
-								pauseEndAt: previous.hold.pauseEndAt
-							}
-						});
-					} else {
-						this.states.set(userId, {
-							hold: {
-								reason: presence,
-								endAt: Math.min(previous.hold.endAt, now + grace),
-								pauseEndAt: previous.hold.pauseEndAt
-							}
-						});
-					}
-				}
-			} else if (previous?.activity || accounts.some((account) => account.session !== null)) {
-				const endAt = now + grace;
-				this.states.set(userId, {
-					hold: {
-						reason: presence,
-						endAt,
-						pauseEndAt: presence === 'paused' ? endAt : undefined
-					}
-				});
-			} else {
-				this.states.delete(userId);
-			}
-		} else {
-			this.states.set(userId, { activity: presence });
-		}
-		for (const { id } of accounts) void this.sync(userId, id);
-	}
-
-	private graceMs(reason: HoldReason) {
-		if (reason === 'paused') return this.timing.idleMs;
-		if (reason === 'disconnected') return this.timing.disconnectGraceMs;
-		return this.timing.stopGraceMs;
+		if (activity) this.activities.set(userId, activity);
+		else this.activities.delete(userId);
+		for (const { id } of this.rows(userId)) void this.sync(userId, id);
 	}
 
 	private rows(userId: string): Account[] {
@@ -361,7 +299,7 @@ export class DiscordManager {
 
 	private async revoke({ tokens, session }: Account) {
 		const { access, refresh } = await this.decrypt(tokens);
-		if (session) await call('/users/@me/headless-sessions/delete', { token: session }, access);
+		if (session) await deleteSession(session, access, 'unlinked');
 		await oauth('/token/revoke', { token: refresh, token_type_hint: 'refresh_token' });
 	}
 
@@ -397,86 +335,39 @@ export class DiscordManager {
 		await this.replaceTokens(userId, account.id, account.tokens, { ...tokens, expiresAt: 0 });
 	}
 
-	private plan(userId: string, account: Account, now: number): Plan {
-		const state = this.states.get(userId);
-		if (!state) return account.session ? { kind: 'delete' } : { kind: 'none' };
-		if (state.activity) return { kind: 'show', activity: state.activity };
-		if (!state.hold) return { kind: 'none' };
-		if (!account.session) return { kind: 'none' };
-		if (now >= state.hold.endAt) return { kind: 'delete' };
-		return { kind: 'hold' };
+	private needsPost(account: Account, share: Share, activity: Activity | undefined) {
+		if (!activity) return account.session !== null && share.sent !== 'hidden';
+		if (!share.sent || share.sent === 'hidden' || changed(share.sent, activity)) return true;
+		return account.session !== null && Date.now() >= share.sentAt + this.timing.renewMs;
 	}
 
-	private statusStale(share: Share, now: number) {
-		return share.checkedAt === 0 || now - share.checkedAt >= this.timing.statusCheckMs;
+	private expired(account: Account, share: Share) {
+		return (
+			account.session !== null &&
+			share.sentAt > 0 &&
+			Date.now() >= share.sentAt + this.timing.sessionMs
+		);
 	}
 
-	private needsPost(account: Account, share: Share, target: Sent, now: number) {
-		if (account.session !== null && now - share.sentAt >= this.timing.renewMs) return true;
-		if (target === 'hidden') return share.sent !== 'hidden';
-		return !share.sent || share.sent === 'hidden' || changed(share.sent, target);
-	}
-
-	private due(userId: string, id: string, share: Share) {
-		if (this.closed) return false;
+	private dueAt(userId: string, id: string, share: Share) {
 		const account = this.account(userId, id);
-		if (!account) return false;
-		const now = Date.now();
-		const plan = this.plan(userId, account, now);
-		if (plan.kind === 'none') return false;
-		if (plan.kind === 'delete') return true;
-		if (this.statusStale(share, now)) return true;
-		if (!share.visible) return account.session !== null;
-		if (!account.session && plan.kind === 'hold') return false;
-		return this.needsPost(account, share, plan.kind === 'hold' ? 'hidden' : plan.activity, now);
+		const activity = this.activities.get(userId);
+		if (this.closed || !account || (!account.session && !activity)) return Infinity;
+		const checkAt = share.checkedAt + this.timing.statusCheckMs;
+		if (!share.visible) return account.session ? 0 : checkAt;
+		if (this.needsPost(account, share, activity)) return 0;
+		if (!account.session) return checkAt;
+		const { renewMs, sessionMs } = this.timing;
+		return Math.min(checkAt, share.sentAt + (activity ? renewMs : sessionMs));
 	}
 
 	private schedule(userId: string, id: string, share: Share) {
-		if (share.timer) {
-			clearTimeout(share.timer);
-			share.timer = undefined;
-		}
-		const key = `${userId}:${id}`;
-		if (this.closed) {
-			this.shares.delete(key);
+		const dueAt = this.dueAt(userId, id, share);
+		if (dueAt === Infinity) {
+			this.shares.delete(`${userId}:${id}`);
 			return;
 		}
-		const account = this.account(userId, id);
-		if (!account) {
-			this.shares.delete(key);
-			return;
-		}
-		const now = Date.now();
-		const plan = this.plan(userId, account, now);
-		if (plan.kind === 'none') {
-			this.shares.delete(key);
-			const state = this.states.get(userId);
-			if (state?.hold && this.rows(userId).every((row) => row.session === null)) {
-				this.states.delete(userId);
-			}
-			return;
-		}
-		const state = this.states.get(userId);
-		const delays: number[] = [];
-		if (plan.kind === 'delete') {
-			delays.push(0);
-		} else {
-			if (share.checkedAt > 0) {
-				delays.push(Math.max(0, share.checkedAt + this.timing.statusCheckMs - now));
-			}
-			if (account.session !== null && share.visible && share.sentAt > 0) {
-				delays.push(Math.max(0, share.sentAt + this.timing.renewMs - now));
-			}
-			if (state?.hold && account.session !== null) {
-				delays.push(Math.max(0, state.hold.endAt - now));
-			}
-		}
-		if (delays.length === 0) return;
-		const wait = Math.min(...delays);
-		share.timer = setTimeout(() => {
-			share.timer = undefined;
-			void this.sync(userId, id);
-		}, wait);
+		share.timer = setTimeout(() => void this.sync(userId, id), Math.max(0, dueAt - Date.now()));
 		share.timer.unref();
 	}
 
@@ -486,10 +377,10 @@ export class DiscordManager {
 		const share = this.shares.get(key) ?? {
 			sentAt: 0,
 			checkedAt: 0,
-			visible: false,
 			running: false,
 			buttons: 0,
-			failures: 0
+			failures: 0,
+			unreadable: 0
 		};
 		if (share.timer) {
 			clearTimeout(share.timer);
@@ -500,12 +391,12 @@ export class DiscordManager {
 		this.shares.set(key, share);
 		try {
 			let wait = this.timing.settleMs;
-			while (this.due(userId, id, share)) {
+			while (this.dueAt(userId, id, share) <= Date.now()) {
 				await sleep(wait, undefined, { ref: false });
-				if (!this.due(userId, id, share)) break;
+				if (this.dueAt(userId, id, share) > Date.now()) break;
 				const retryAfter = await this.push(userId, id, share).catch((error: unknown) => {
 					console.error('[DISCORD] Updating a profile failed:', error);
-					return Math.min(this.timing.maxBackoffMs, 5000 * 2 ** Math.min(share.failures++, 4));
+					return this.backoff(share.failures++);
 				});
 				wait = Math.max(this.timing.settleMs, retryAfter ?? 0);
 			}
@@ -517,141 +408,102 @@ export class DiscordManager {
 		}
 	}
 
-	private async deleteSession(
-		userId: string,
-		account: Account,
-		share: Share,
-		token: string,
-		save: (session: string | null) => void
-	) {
-		const session = account.session;
-		if (!session) return;
-		const { status, reply } = await call(
-			'/users/@me/headless-sessions/delete',
-			{ token: session },
-			token
-		);
-		if (status === 429) return Number(field(reply, 'retry_after') ?? 5) * 1000;
-		if (status === 401) {
-			await this.expireAccess(userId, account);
-			throw new Error('Access was refused');
-		}
-		save(null);
-		share.sent = undefined;
-		share.sentAt = 0;
-		share.failures = 0;
-		return;
+	private backoff(failures: number) {
+		return Math.min(this.timing.maxBackoffMs, this.timing.retryMs * 2 ** Math.min(failures, 4));
 	}
 
-	private async checkStatus(
-		userId: string,
-		account: Account,
-		share: Share,
-		token: string
-	): Promise<{ done: true; retryAfter?: number } | { done: false }> {
-		const { status, reply } = await call('/users/@me/settings', {}, token, 'PATCH');
-		if (status === 429) {
-			return { done: true, retryAfter: Number(field(reply, 'retry_after') ?? 5) * 1000 };
-		}
-		if (status === 401) {
-			await this.expireAccess(userId, account);
-			throw new Error('Access was refused');
-		}
-		if (status === 200) {
-			const userStatus = field(reply, 'status');
-			share.visible = typeof userStatus === 'string' && VISIBLE_STATUSES.has(userStatus);
+	private saveSession(userId: string, id: string, share: Share, session: string | null) {
+		this.db.run('UPDATE discord_accounts SET session = ? WHERE "userId" = ? AND "discordId" = ?', [
+			session,
+			userId,
+			id
+		]);
+		share.failures = 0;
+		if (session) return;
+		share.sent = undefined;
+		share.sentAt = 0;
+	}
+
+	private async checkStatus(userId: string, account: Account, share: Share, token: string) {
+		const { status, reply } = await call('/users/@me/settings', {}, token, 'PATCH').catch(() => ({
+			status: 0,
+			reply: undefined
+		}));
+		const userStatus = status === 200 ? field(reply, 'status') : undefined;
+		const visible = VISIBLE_STATUSES.has(userStatus);
+		if (visible || INVISIBLE_STATUSES.has(userStatus)) {
+			share.visible = visible;
 			share.checkedAt = Date.now();
-			share.failures = 0;
-			return { done: false };
+			share.unreadable = 0;
+			return;
 		}
-		if (status >= 400 && status < 500) {
-			share.visible = false;
-			share.checkedAt = Date.now();
-			share.failures = 0;
-			return { done: false };
+		if (status === 401) await this.expireAccess(userId, account);
+		share.unreadable++;
+		if (share.visible !== false && share.unreadable < MAX_UNREADABLE_CHECKS) {
+			if (status !== 429) return this.backoff(share.unreadable - 1);
+			return Math.min(this.timing.maxBackoffMs, retryAfterMs(reply));
 		}
 		share.visible = false;
-		throw new Error(`Discord settings answered ${status}`);
+		share.checkedAt = Date.now();
 	}
 
 	private async push(userId: string, id: string, share: Share) {
 		const account = this.account(userId, id);
-		const token = account && (await this.accessToken(userId, account));
-		if (!account || !token) return;
-		const save = (session: string | null) =>
-			this.db.run(
-				'UPDATE discord_accounts SET session = ? WHERE "userId" = ? AND "discordId" = ?',
-				[session, userId, id]
-			);
-		const now = Date.now();
-		const plan = this.plan(userId, account, now);
-		if (plan.kind === 'none') return;
-		if (plan.kind === 'delete') {
-			return this.deleteSession(userId, account, share, token, save);
-		}
-		if (this.statusStale(share, now)) {
-			const checked = await this.checkStatus(userId, account, share, token);
-			if (checked.done) return checked.retryAfter;
+		if (!account) return;
+		if (this.expired(account, share)) return this.saveSession(userId, id, share, null);
+		const token = await this.accessToken(userId, account);
+		if (!token) return;
+		if (Date.now() >= share.checkedAt + this.timing.statusCheckMs) {
+			const retryAfter = await this.checkStatus(userId, account, share, token);
+			if (retryAfter !== undefined) return retryAfter;
 		}
 		if (!share.visible) {
-			if (account.session) return this.deleteSession(userId, account, share, token, save);
 			share.sent = undefined;
-			return;
+			if (!account.session) return;
+			const reason = share.unreadable < MAX_UNREADABLE_CHECKS ? 'invisible' : 'status unreadable';
+			const { status, reply } = await deleteSession(account.session, token, reason);
+			if (status === 429) return retryAfterMs(reply);
+			if (status === 401) {
+				await this.expireAccess(userId, account);
+				throw new Error('Access was refused');
+			}
+			if (status >= 500) throw new Error(`Discord answered ${status}`);
+			return this.saveSession(userId, id, share, null);
 		}
-		if (!account.session && plan.kind === 'hold') return;
-		const target: Sent = plan.kind === 'hold' ? 'hidden' : plan.activity;
-		if (!this.needsPost(account, share, target, Date.now())) return;
-		const activityBody =
-			plan.kind === 'hold'
-				? HIDDEN_ACTIVITY
-				: (() => {
-						const { timestamps, ...shown } = plan.activity;
-						return {
-							...shown,
-							...buttonFormats[share.buttons],
-							application_id: DISCORD_APP,
-							name: 'Maple',
-							type: 2,
-							platform: 'desktop',
-							status_display_type: 2,
-							timestamps: {
-								start: String(timestamps.start),
-								end: timestamps.end && String(timestamps.end)
-							}
-						};
-					})();
+		const activity = this.activities.get(userId);
+		if (this.expired(account, share) || !this.needsPost(account, share, activity)) return;
 		const { status, reply } = await call(
 			'/users/@me/headless-sessions',
 			{
-				activities: [activityBody],
+				activities: [activity ? listening(activity, share.buttons) : HIDDEN_ACTIVITY],
 				token: account.session ?? undefined
 			},
 			token
 		);
 		const session = field(reply, 'token');
 		if (status === 200 && typeof session === 'string') {
-			save(session);
-			share.failures = 0;
-		} else if (status === 429) return Number(field(reply, 'retry_after') ?? 5) * 1000;
+			this.saveSession(userId, id, share, session);
+		} else if (status === 429) return retryAfterMs(reply);
 		else if (status === 401) {
 			await this.expireAccess(userId, account);
 			throw new Error('Access was refused');
 		} else if (status < 400 || status >= 500) throw new Error(`Discord answered ${status}`);
-		else if (account.session && invalidSession(status, reply)) {
-			save(null);
-			share.sent = undefined;
-			share.checkedAt = 0;
-			return;
-		} else if (plan.kind === 'show' && status === 400 && share.buttons < buttonFormats.length - 1) {
+		else if (
+			activity &&
+			status === 400 &&
+			share.buttons < buttonFormats.length - 1 &&
+			!(account.session && invalidSession(status, reply))
+		) {
 			share.buttons++;
 			return;
 		} else if (account.session) {
-			save(null);
-			share.sent = undefined;
+			const code = Number(field(reply, 'code') ?? 0);
+			console.warn(`[DISCORD] A session was refused (${status}, code ${code})`);
+			this.saveSession(userId, id, share, null);
 			share.checkedAt = 0;
 			return;
 		} else console.warn(`[DISCORD] An activity was refused (${status}):`, reply);
-		share.sent = target;
+		share.sent = activity ?? 'hidden';
 		share.sentAt = Date.now();
 	}
 }
