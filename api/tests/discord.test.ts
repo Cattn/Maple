@@ -174,6 +174,45 @@ async function seedAccount(
 	);
 }
 
+function savedSession(userId: string) {
+	return harness.db.all('SELECT session FROM discord_accounts WHERE "userId" = ?', [userId])[0]
+		?.session;
+}
+
+function pause(ms: number) {
+	return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function withManager(
+	name: string,
+	timing: ConstructorParameters<typeof DiscordManager>[3],
+	run: (manager: DiscordManager, userId: string) => Promise<void>,
+	session: string | null = null
+) {
+	resetDiscord();
+	const userId = `u-${name}`;
+	const manager = new DiscordManager(harness.db, dummyIO, testEnv.BETTER_AUTH_SECRET, {
+		settleMs: 20,
+		...timing
+	});
+	try {
+		await seedAccount(harness.db, userId, name, session);
+		await run(manager, userId);
+	} finally {
+		manager.close();
+		harness.db.run('DELETE FROM discord_accounts WHERE "userId" = ?', [userId]);
+	}
+}
+
+async function shareThenHide(manager: DiscordManager, userId: string) {
+	manager.show(userId, sampleActivity('Song'));
+	await until(() => shown()[0]?.details === 'Song');
+	manager.show(userId, null);
+	await until(() => shown()[0]?.type === 6);
+	assert.deepEqual(shown()[0], hiddenActivity);
+	return [...sessions.keys()][0]!;
+}
+
 function sampleActivity(title: string): Activity {
 	return {
 		details: title,
@@ -264,14 +303,18 @@ test('shows playback on a connected Discord profile, keeps one session across pa
 	assert.deepEqual(await socket.emitWithAck('playbackUpdate', update), { ok: true });
 	assert.equal((await local(cover())).status, 200);
 
-	await socket.emitWithAck('playbackUpdate', { ...update, discord: false });
-	await until(() => sessions.size === 0);
 	assert.equal(discord.posts, posts);
-	await socket.emitWithAck('playbackUpdate', { ...update, discord: true });
-	await until(() => sessions.size === 1);
-
 	const sessionBeforePause = [...sessions.keys()][0];
 	const createsBeforePause = discord.creates;
+	await socket.emitWithAck('playbackUpdate', { ...update, discord: false });
+	await until(() => shown()[0]?.type === 6);
+	assert.deepEqual(shown()[0], hiddenActivity);
+	await socket.emitWithAck('playbackUpdate', { ...update, discord: true });
+	await until(() => shown()[0]?.type === 2);
+	assert.equal([...sessions.keys()][0], sessionBeforePause);
+	assert.equal(discord.creates, createsBeforePause);
+	assert.equal(discord.deletes, 0);
+
 	await socket.emitWithAck('playbackUpdate', { ...update, playing: false });
 	await until(() => shown()[0]?.type === 6);
 	assert.equal(sessions.size, 1);
@@ -292,6 +335,7 @@ test('shows playback on a connected Discord profile, keeps one session across pa
 	await until(() => shown()[0]?.type === 6);
 	assert.deepEqual(shown()[0], hiddenActivity);
 	assert.equal([...sessions.keys()][0], sessionBeforePause);
+	assert.equal(discord.deletes, 0);
 	const reconnected = client.socket();
 	await next(reconnected, 'connect');
 
@@ -360,8 +404,7 @@ test('never creates a session when Invisible or status is unreadable, and tracks
 	const manager = new DiscordManager(harness.db, dummyIO, testEnv.BETTER_AUTH_SECRET, {
 		settleMs: 25,
 		statusCheckMs: 300,
-		renewMs: 5000,
-		idleMs: 5000
+		renewMs: 5000
 	});
 	try {
 		await seedAccount(harness.db, 'u-status', 'ghost');
@@ -397,119 +440,173 @@ test('never creates a session when Invisible or status is unreadable, and tracks
 	}
 });
 
-test('holds sessions hidden until idle timeout, renews, and never creates a session while paused', async () => {
-	resetDiscord();
-	statuses.set('pauser', 'dnd');
-	const manager = new DiscordManager(harness.db, dummyIO, testEnv.BETTER_AUTH_SECRET, {
-		settleMs: 20,
-		statusCheckMs: 1000,
-		renewMs: 80,
-		idleMs: 260
+test('leaves a hidden session to expire without refreshing or deleting it', async () => {
+	await withManager('expiry', { renewMs: 80, sessionMs: 700 }, async (manager, userId) => {
+		manager.show(userId, null);
+		await pause(60);
+		assert.equal(discord.settingsCalls, 0);
+
+		const token = await shareThenHide(manager, userId);
+		const hiddenAt = Date.now();
+		const { posts } = discord;
+		await pause(300);
+		manager.show(userId, null);
+		assert.equal(savedSession(userId), token);
+
+		await until(() => savedSession(userId) === null);
+		assert.ok(Date.now() - hiddenAt >= 600);
+		assert.equal(discord.posts, posts);
+		assert.equal(discord.deletes, 0);
+
+		manager.show(userId, sampleActivity('Later'));
+		await until(() => shown().some(({ details }) => details === 'Later'));
+		assert.equal(discord.creates, 2);
+		assert.equal(discord.deletes, 0);
 	});
-	try {
-		await seedAccount(harness.db, 'u-pause', 'pauser');
+});
 
-		manager.show('u-pause', 'paused');
-		await new Promise((resolve) => setTimeout(resolve, 60));
-		assert.equal(sessions.size, 0);
-		assert.equal(discord.posts, 0);
+test('expires a hidden session after 20 minutes by default', async (context) => {
+	await withManager('minutes', { statusCheckMs: 60 * 60 * 1000 }, async (manager, userId) => {
+		const token = await shareThenHide(manager, userId);
+		await pause(50);
+		const realNow = Date.now;
+		let ahead = 19 * 60 * 1000;
+		context.mock.method(Date, 'now', () => realNow() + ahead);
+		manager.show(userId, null);
+		await pause(100);
+		assert.equal(savedSession(userId), token);
 
-		manager.show('u-pause', sampleActivity('Track One'));
-		await until(() => shown()[0]?.details === 'Track One');
-		const token = [...sessions.keys()][0];
+		ahead = 20 * 60 * 1000;
+		manager.show(userId, null);
+		await until(() => savedSession(userId) === null);
+		assert.equal(discord.deletes, 0);
+	});
+});
+
+test('renews a playing session and resumes on the same one while it is hidden', async () => {
+	await withManager('resume', { renewMs: 80, sessionMs: 5000 }, async (manager, userId) => {
+		const token = await shareThenHide(manager, userId);
+		await pause(150);
+		manager.show(userId, sampleActivity('Resumed'));
+		await until(() => shown()[0]?.details === 'Resumed');
+		const { updates } = discord;
+		await until(() => discord.updates > updates);
+		assert.deepEqual([...sessions.keys()], [token]);
 		assert.equal(discord.creates, 1);
+		assert.equal(discord.deletes, 0);
+	});
+});
 
-		manager.show('u-pause', 'paused');
-		await until(() => shown()[0]?.type === 6);
-		assert.deepEqual(shown()[0], hiddenActivity);
-		assert.equal([...sessions.keys()][0], token);
-
-		const updatesAfterPause = discord.updates;
-		await new Promise((resolve) => setTimeout(resolve, 110));
-		manager.show('u-pause', 'paused');
-		await until(() => discord.updates > updatesAfterPause);
-		assert.equal([...sessions.keys()][0], token);
-		assert.equal(discord.creates, 1);
-
+test('deletes a hidden session as soon as the listener is invisible', async (context) => {
+	const log = context.mock.method(console, 'log', () => {});
+	await withManager('vanish', { statusCheckMs: 100 }, async (manager, userId) => {
+		const token = await shareThenHide(manager, userId);
+		const { settingsCalls } = discord;
+		await until(() => discord.settingsCalls > settingsCalls + 1);
+		assert.equal(discord.deletes, 0);
+		statuses.set('vanish', 'invisible');
 		await until(() => sessions.size === 0);
+		await until(() => savedSession(userId) === null);
 		assert.equal(discord.deletes, 1);
-	} finally {
-		manager.close();
-		harness.db.run('DELETE FROM discord_accounts WHERE "userId" = ?', ['u-pause']);
-	}
-});
-
-test('uses shorter grace periods for disconnect and stop, tightens pause on close, and reuses session on return', async () => {
-	resetDiscord();
-	statuses.set('grace', 'dnd');
-	const manager = new DiscordManager(harness.db, dummyIO, testEnv.BETTER_AUTH_SECRET, {
-		settleMs: 20,
-		statusCheckMs: 5000,
-		renewMs: 5000,
-		idleMs: 1200,
-		disconnectGraceMs: 220,
-		stopGraceMs: 100
+		const lines = log.mock.calls.map((call) => String(call.arguments[0]));
+		assert.deepEqual(lines, ['[DISCORD] Deleting a session (invisible) answered 204']);
+		assert.equal(lines.join().includes(token), false);
 	});
-	try {
-		await seedAccount(harness.db, 'u-grace', 'grace');
-
-		manager.show('u-grace', sampleActivity('Song A'));
-		await until(() => shown()[0]?.details === 'Song A');
-		const firstToken = [...sessions.keys()][0]!;
-		assert.equal(discord.creates, 1);
-
-		manager.show('u-grace', 'stopped');
-		await until(() => shown()[0]?.type === 6);
-		assert.deepEqual(shown()[0], hiddenActivity);
-		assert.equal([...sessions.keys()][0], firstToken);
-		manager.show('u-grace', sampleActivity('Slow Next Song'));
-		await until(() => shown()[0]?.details === 'Slow Next Song');
-		assert.equal([...sessions.keys()][0], firstToken);
-		assert.equal(discord.creates, 1);
-
-		const stopStart = Date.now();
-		manager.show('u-grace', 'stopped');
-		await until(() => sessions.size === 0);
-		assert.ok(Date.now() - stopStart < 450);
-
-		manager.show('u-grace', sampleActivity('Song B'));
-		await until(() => shown()[0]?.details === 'Song B');
-		const secondToken = [...sessions.keys()][0]!;
-		assert.equal(discord.creates, 2);
-
-		manager.show('u-grace', 'disconnected');
-		await until(() => shown()[0]?.type === 6);
-		manager.show('u-grace', sampleActivity('Reconnected Song'));
-		await until(() => shown()[0]?.details === 'Reconnected Song');
-		assert.equal([...sessions.keys()][0], secondToken);
-		assert.equal(discord.creates, 2);
-
-		const pauseStart = Date.now();
-		manager.show('u-grace', 'paused');
-		await until(() => shown()[0]?.type === 6);
-		await new Promise((resolve) => setTimeout(resolve, 120));
-		assert.equal(sessions.size, 1);
-
-		manager.show('u-grace', 'disconnected');
-		await until(() => sessions.size === 0);
-		assert.ok(Date.now() - pauseStart < 700);
-
-		manager.show('u-grace', sampleActivity('Song C'));
-		await until(() => shown()[0]?.details === 'Song C');
-		const pagehideStart = Date.now();
-		manager.show('u-grace', 'stopped');
-		manager.show('u-grace', 'disconnected');
-		await new Promise((resolve) => setTimeout(resolve, 140));
-		assert.equal(sessions.size, 1);
-		await until(() => sessions.size === 0);
-		assert.ok(Date.now() - pagehideStart >= 200);
-	} finally {
-		manager.close();
-		harness.db.run('DELETE FROM discord_accounts WHERE "userId" = ?', ['u-grace']);
-	}
 });
 
-test('PlaybackManager maps pause, stop, disconnect, pagehide and non-owner close to the right Discord states', async () => {
+for (const [kind, failure] of Object.entries({
+	'server error': { status: 500 },
+	forbidden: { status: 403 },
+	'rate limit': { status: 429, body: { retry_after: 0.05 } },
+	'unknown status': { status: 200, body: {} }
+})) {
+	test(`keeps a hidden session after one failed status check but not after four: ${kind}`, async (context) => {
+		const log = context.mock.method(console, 'log', () => {});
+		const name = `unread-${failure.status}`;
+		const timing = { statusCheckMs: 150, retryMs: 40 };
+		await withManager(name, timing, async (manager, userId) => {
+			const token = await shareThenHide(manager, userId);
+			let { settingsCalls } = discord;
+			statuses.set(name, failure);
+			await until(() => discord.settingsCalls > settingsCalls);
+			statuses.set(name, 'dnd');
+			await pause(400);
+			assert.equal(savedSession(userId), token);
+			assert.equal(discord.deletes, 0);
+
+			settingsCalls = discord.settingsCalls;
+			statuses.set(name, failure);
+			await until(() => savedSession(userId) === null);
+			assert.equal(discord.settingsCalls - settingsCalls, 4);
+			assert.equal(discord.deletes, 1);
+			assert.equal(
+				log.mock.calls[0]?.arguments[0],
+				'[DISCORD] Deleting a session (status unreadable) answered 204'
+			);
+		});
+	});
+}
+
+test('hides a saved session once after a restart and keeps checking for invisible', async () => {
+	const timing = { statusCheckMs: 150, sessionMs: 5000 };
+	await withManager(
+		'comeback',
+		timing,
+		async (manager, userId) => {
+			sessions.set('saved', { type: 2 });
+			manager.resume();
+			await until(() => shown()[0]?.type === 6);
+			const { settingsCalls } = discord;
+			await until(() => discord.settingsCalls > settingsCalls + 1);
+			assert.equal(discord.posts, 1);
+			assert.equal(discord.creates, 0);
+			assert.equal(discord.deletes, 0);
+			assert.equal(savedSession(userId), 'saved');
+			statuses.set('comeback', 'invisible');
+			await until(() => savedSession(userId) === null);
+			assert.equal(discord.deletes, 1);
+		},
+		'saved'
+	);
+});
+
+test('forgets a saved session that ran out before a restart, and deletes one if invisible', async () => {
+	await withManager(
+		'late',
+		{},
+		async (manager, userId) => {
+			expiredSessions.add('gone');
+			manager.resume();
+			await until(() => savedSession(userId) === null);
+			assert.equal(discord.creates, 0);
+			assert.equal(discord.deletes, 0);
+		},
+		'gone'
+	);
+	await withManager(
+		'unseen',
+		{},
+		async (manager, userId) => {
+			statuses.set('unseen', 'invisible');
+			manager.resume();
+			await until(() => savedSession(userId) === null);
+			assert.equal(discord.posts, 0);
+			assert.equal(discord.deletes, 1);
+		},
+		'saved'
+	);
+});
+
+test('unlinking deletes a hidden session and revokes access', async () => {
+	await withManager('unlink', {}, async (manager, userId) => {
+		await shareThenHide(manager, userId);
+		manager.disconnect(userId, 'id-unlink');
+		await until(() => sessions.size === 0 && discord.revoked);
+		assert.equal(discord.deletes, 1);
+	});
+});
+
+test('PlaybackManager hides on pause, stop, disconnect and sharing off, and ignores a non-owner close', async () => {
 	const seen: unknown[] = [];
 	const mockDiscordManager = {
 		show: (_userId: string, presence: unknown) => seen.push(presence),
@@ -562,20 +659,26 @@ test('PlaybackManager maps pause, stop, disconnect, pagehide and non-owner close
 			}),
 			true
 		);
-		assert.equal(seen.at(-1), 'paused');
+		assert.equal(seen.at(-1), null);
 
 		playback.disconnect(bystander);
 		assert.equal(seen.length, 2);
 
 		playback.disconnect(owner);
-		assert.equal(seen.at(-1), 'disconnected');
+		assert.equal(seen.length, 3);
+		assert.equal(seen.at(-1), null);
 
 		const owner2 = makeSocket();
 		assert.equal(playback.start(owner2, { ...track, playbackId: 'p2' }), true);
+		const update = { ...track, playbackId: 'p2' };
+		assert.equal(playback.update(owner2, { ...update, discord: false }), true);
+		assert.equal(seen.at(-1), null);
+		assert.equal(playback.update(owner2, { ...update, discord: true }), true);
+		assert.notEqual(seen.at(-1), null);
 		assert.equal(playback.stop(owner2, { playbackId: 'p2' }), true);
-		assert.equal(seen.at(-1), 'stopped');
+		assert.equal(seen.at(-1), null);
 		playback.disconnect(owner2);
-		assert.equal(seen.at(-1), 'disconnected');
+		assert.equal(seen.length, 7);
 	} finally {
 		harness.db.run('DELETE FROM users WHERE id = ?', [userId]);
 	}
@@ -587,8 +690,7 @@ test('handles expired session tokens when playing, paused, or newly Invisible', 
 	const manager = new DiscordManager(harness.db, dummyIO, testEnv.BETTER_AUTH_SECRET, {
 		settleMs: 20,
 		statusCheckMs: 5000,
-		renewMs: 5000,
-		idleMs: 5000
+		renewMs: 5000
 	});
 	try {
 		await seedAccount(harness.db, 'u-stale', 'stale', 'old-session');
@@ -609,7 +711,9 @@ test('handles expired session tokens when playing, paused, or newly Invisible', 
 
 		manager.show('u-stale', sampleActivity('Should Not Recreate'));
 		await until(
-			() => harness.db.all('SELECT session FROM discord_accounts WHERE "userId" = ?', ['u-stale'])[0]?.session === null
+			() =>
+				harness.db.all('SELECT session FROM discord_accounts WHERE "userId" = ?', ['u-stale'])[0]
+					?.session === null
 		);
 		await new Promise((resolve) => setTimeout(resolve, 80));
 		assert.equal(sessions.size, 0);
@@ -621,9 +725,11 @@ test('handles expired session tokens when playing, paused, or newly Invisible', 
 		]);
 		expiredSessions.add('paused-expired');
 		statuses.set('stale', 'dnd');
-		manager.show('u-stale', 'paused');
+		manager.show('u-stale', null);
 		await until(
-			() => harness.db.all('SELECT session FROM discord_accounts WHERE "userId" = ?', ['u-stale'])[0]?.session === null
+			() =>
+				harness.db.all('SELECT session FROM discord_accounts WHERE "userId" = ?', ['u-stale'])[0]
+					?.session === null
 		);
 		await new Promise((resolve) => setTimeout(resolve, 80));
 		assert.equal(sessions.size, 0);
@@ -642,8 +748,7 @@ test('handles several linked accounts with independent statuses', async () => {
 	const manager = new DiscordManager(harness.db, dummyIO, testEnv.BETTER_AUTH_SECRET, {
 		settleMs: 20,
 		statusCheckMs: 120,
-		renewMs: 5000,
-		idleMs: 5000
+		renewMs: 5000
 	});
 	try {
 		await seedAccount(harness.db, 'u-multi', 'acc-dnd');
@@ -655,7 +760,10 @@ test('handles several linked accounts with independent statuses', async () => {
 		const keys = [...sessions.keys()];
 		assert.ok(keys.some((key) => key.startsWith('acc-dnd-')));
 		assert.ok(keys.some((key) => key.startsWith('acc-on-')));
-		assert.equal(keys.some((key) => key.startsWith('acc-inv-')), false);
+		assert.equal(
+			keys.some((key) => key.startsWith('acc-inv-')),
+			false
+		);
 
 		const onToken = keys.find((key) => key.startsWith('acc-on-'))!;
 		statuses.set('acc-dnd', 'invisible');
@@ -680,8 +788,7 @@ test('reuses persisted sessions across an API restart without creating extra ses
 	const firstManager = new DiscordManager(harness.db, dummyIO, testEnv.BETTER_AUTH_SECRET, {
 		settleMs: 20,
 		statusCheckMs: 5000,
-		renewMs: 5000,
-		idleMs: 5000
+		renewMs: 5000
 	});
 	try {
 		await seedAccount(harness.db, 'u-restart', 'restarted');
@@ -694,8 +801,7 @@ test('reuses persisted sessions across an API restart without creating extra ses
 		const secondManager = new DiscordManager(harness.db, dummyIO, testEnv.BETTER_AUTH_SECRET, {
 			settleMs: 20,
 			statusCheckMs: 5000,
-			renewMs: 5000,
-			idleMs: 5000
+			renewMs: 5000
 		});
 		try {
 			secondManager.show('u-restart', sampleActivity('After Restart'));
@@ -711,8 +817,7 @@ test('reuses persisted sessions across an API restart without creating extra ses
 		const thirdManager = new DiscordManager(harness.db, dummyIO, testEnv.BETTER_AUTH_SECRET, {
 			settleMs: 20,
 			statusCheckMs: 5000,
-			renewMs: 5000,
-			idleMs: 5000
+			renewMs: 5000
 		});
 		try {
 			thirdManager.show('u-restart', sampleActivity('Invisible After Restart'));
