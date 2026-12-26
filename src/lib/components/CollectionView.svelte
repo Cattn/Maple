@@ -606,10 +606,10 @@
 										use:press
 										class="tool focus-none"
 										disabled={!items.length}
-										title="Copy to a playlist that stays as it is now"
+										title="Duplicate as a playlist that won't update"
 										onclick={mix.onCopy}
 									>
-										{@render icon(ICONS.copy)} Copy
+										{@render icon(ICONS.copy)} Duplicate
 									</button>
 								{/if}
 								{#if onSave}

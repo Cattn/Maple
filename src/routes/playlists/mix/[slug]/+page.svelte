@@ -37,7 +37,7 @@
 			});
 		} catch (error) {
 			console.error('Unable to copy mix:', error);
-			toast.error('Could not copy this mix.');
+			toast.error('Could not duplicate this mix.');
 		}
 	}
 </script>

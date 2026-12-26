@@ -127,9 +127,8 @@
 		return null;
 	});
 
-	const single = $derived(
-		!(view === 'playing' && $isRemote) && !(link && view !== 'elsewhere' && view !== 'last')
-	);
+	const linked = $derived(!!link && view !== 'elsewhere' && view !== 'last');
+	const single = $derived(!(view === 'playing' && $isRemote) && !linked);
 
 	const upcoming = $derived.by((): Upcoming[] => {
 		if (view === 'elsewhere' || (view === 'playing' && $isRemote)) {
@@ -216,7 +215,6 @@
 		return left > 0 && left < ROW * 2 ? Math.floor(left / (rows + more)) : 0;
 	});
 	const position = $derived(saved?.session.snapshot.position ?? 0);
-	const duration = $derived(saved?.song.duration ?? 0);
 	const playCount = $derived(
 		$stats.perSongPlayCount[
 			(view === 'playing' ? $viewSong : view === 'resume' ? saved?.song : last)?.id ?? ''
@@ -274,6 +272,7 @@
 		'hero',
 		!song && 'welcome',
 		song && single && 'single',
+		song && linked && 'linked',
 		view === 'empty' && 'empty',
 		column && 'column'
 	]}
@@ -300,13 +299,7 @@
 				<h2 class="title {size}" {title}>{title}</h2>
 			</div>
 			<p class="artist">{song.artist || 'Unknown artist'}</p>
-			{#if details}<p class="details">{details}</p>{/if}
-			{#if view === 'resume' && duration > 0 && position > 1}
-				<div class="progress">
-					{@render progress(position / duration)}
-					<span>{formatTime(position)} of {formatTime(duration)}</span>
-				</div>
-			{/if}
+			{#if details && !column}<p class="details">{details}</p>{/if}
 		</div>
 		<div class="foot">
 			<div class="hm-group">
@@ -356,10 +349,16 @@
 							})}
 					>
 						{@render icon(ICONS.play)}
-						{view === 'resume' ? 'Resume' : view === 'last' ? 'Play again' : 'Play'}
+						{view === 'resume'
+							? position > 1
+								? `Resume at ${formatTime(position)}`
+								: 'Resume'
+							: view === 'last'
+								? 'Play again'
+								: 'Play'}
 					</button>
 				{/if}
-				{#if link && view !== 'elsewhere' && view !== 'last'}
+				{#if link && linked}
 					<a
 						href={resolve(...([link.path] as Parameters<typeof resolve>))}
 						use:press
@@ -545,17 +544,6 @@
 		display: flex;
 		width: 100%;
 		max-width: 22rem;
-		align-items: center;
-		gap: 0.75rem;
-		margin-top: 0.75rem;
-		color: rgb(var(--m3-scheme-on-surface-variant));
-		font-size: 0.8125rem;
-		font-variant-numeric: tabular-nums;
-		white-space: nowrap;
-	}
-
-	.lead + .progress {
-		margin-top: 0;
 	}
 
 	.track {
@@ -615,10 +603,6 @@
 	.column .artist {
 		margin: 0.125rem 0 0;
 		font-size: 1rem;
-	}
-
-	.column .progress {
-		margin-top: 0.375rem;
 	}
 
 	.column .foot {
@@ -747,11 +731,7 @@
 			line-height: 1.375rem;
 		}
 
-		.progress {
-			margin-top: 0.375rem;
-		}
-
-		.progress > span:last-child:not(.track) {
+		.details {
 			display: none;
 		}
 
@@ -762,6 +742,10 @@
 		.hero:not(.welcome) .hm-group > :global(.ob-btn) {
 			flex: 1 1 0;
 			padding-inline: 0.75rem;
+		}
+
+		.hero.linked .hm-group > :global(.primary) {
+			flex-grow: 1.35;
 		}
 
 		.hero.single {
