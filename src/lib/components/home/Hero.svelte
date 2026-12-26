@@ -104,7 +104,6 @@
 						: starter[0]
 	);
 	const title = $derived(song?.title?.trim() || 'Unknown track');
-	const size = $derived(title.length > 34 ? 'long' : '');
 
 	const source = $derived(
 		$isRemote
@@ -296,7 +295,7 @@
 						<span></span><span></span><span></span>
 					</span>
 				{/if}
-				<h2 class="title {size}" {title}>{title}</h2>
+				<h2 class="title" {title}>{title}</h2>
 			</div>
 			<p class="artist">{song.artist || 'Unknown artist'}</p>
 			{#if details && !column}<p class="details">{details}</p>{/if}
@@ -499,8 +498,6 @@
 	}
 
 	.title {
-		display: -webkit-box;
-		overflow: hidden;
 		margin: 0;
 		color: rgb(var(--m3-scheme-primary));
 		font-size: 2rem;
@@ -508,13 +505,13 @@
 		font-weight: 850;
 		font-variation-settings: 'wdth' 112;
 		overflow-wrap: anywhere;
-		-webkit-box-orient: vertical;
-		-webkit-line-clamp: 2;
-		line-clamp: 2;
 	}
 
-	.title.long {
-		font-size: 1.5rem;
+	.title-line .title {
+		overflow: hidden;
+		min-width: 0;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	.artist {
@@ -594,10 +591,6 @@
 
 	.column .title {
 		font-size: 1.5rem;
-	}
-
-	.column .title.long {
-		font-size: 1.1875rem;
 	}
 
 	.column .artist {
@@ -719,10 +712,6 @@
 
 		.title {
 			font-size: 1.375rem;
-		}
-
-		.title.long {
-			font-size: 1.125rem;
 		}
 
 		.artist {
