@@ -1,6 +1,6 @@
 # Maple benchmarks
 
-Three independent suites. Run from the repository root with Node 22.13+ and Chrome, Edge or Chromium installed. If dependencies are missing, run `npm ci --include=dev` and `npm --prefix api ci --include=dev`.
+Three independent suites. Run from the repository root with Node 22.19+ and Chrome, Edge or Chromium installed. If dependencies are missing, run `npm ci --include=dev` and `npm --prefix api ci --include=dev`.
 
 | Suite | Command | Covers | Baseline |
 | --- | --- | --- | --- |
