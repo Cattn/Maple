@@ -113,6 +113,19 @@ export function createManageUserRouter({
 		}, next);
 	});
 
+	router.post('/me/discord/:discordId/refresh', (req, res, next) => {
+		discord.refresh(accountId(req), req.params.discordId).then((result) => {
+			if (result === 'refreshed') return res.status(200).json({ message: 'Discord refreshed.' });
+			if (result === 'missing') {
+				return res.status(404).json({ error: 'This Discord account isn’t connected.' });
+			}
+			if (result === 'wait') {
+				return res.status(429).json({ error: 'Wait a minute before refreshing again.' });
+			}
+			return res.status(502).json({ error: 'Discord couldn’t be refreshed. Try again soon.' });
+		}, next);
+	});
+
 	router.delete('/me/discord/:discordId', (req, res) => {
 		discord.disconnect(accountId(req), req.params.discordId);
 		return res.status(200).json({ message: 'Discord disconnected.' });

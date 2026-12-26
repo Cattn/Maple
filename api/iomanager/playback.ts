@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { ArtworkLinks } from '../auth/artworkLinks.js';
-import { allows, sameLogin } from '../auth/session.js';
+import { activeSession, allows, sameLogin } from '../auth/session.js';
+import type { Database } from '../storage/sqlite.js';
 import type { SessionUser } from '../types/auth.js';
 import type {
 	CurrentPlayback,
@@ -17,6 +18,8 @@ import type { ProfileManager } from '../user/profiles.js';
 import { accountRoom, audience } from './io.js';
 
 const LEASE_MS = 90000;
+const UNKNOWN_LENGTH_MS = 3 * 60 * 1000;
+const DROP_REASONS = new Set(['transport close', 'transport error', 'ping timeout']);
 const SEEK_SECONDS = 2;
 const DISCORD_TEXT_LENGTH = 128;
 const DEFAULT_COVER = 'https://play.maple.music/web-app-manifest-512x512.png';
@@ -56,9 +59,20 @@ export class PlaybackManager {
 
 	start(client: MapleSocket, start: PlaybackStart) {
 		const id = client.data.user.id;
-		const { playbackId, discord = true, playing, position, playbackRate, ...track } = start;
-		if (!this.profiles.recordPlay(id, track)) return false;
-		clearTimeout(this.playbacks.get(id)?.lease);
+		const { playbackId, discord = true, playing, position, playbackRate, resume, ...track } = start;
+		const previous = this.playbacks.get(id);
+		let artwork: string | null = null;
+		if (resume) {
+			const latest = this.profiles.latestPlay(id);
+			if (latest?.playbackId !== playbackId) return false;
+			if (previous) {
+				if (!sameLogin(previous.owner.data.user, client.data.user)) return false;
+				previous.owner = client;
+				return this.update(client, start);
+			}
+			artwork = latest.artwork;
+		} else if (!this.profiles.recordPlay(id, track, playbackId)) return false;
+		clearTimeout(previous?.lease);
 		this.playbacks.set(id, {
 			...track,
 			owner: client,
@@ -67,7 +81,7 @@ export class PlaybackManager {
 			playing,
 			position: clamp(position, track.duration),
 			playbackRate,
-			artwork: null,
+			artwork,
 			receivedAt: Date.now(),
 			lease: this.lease(id)
 		});
@@ -102,9 +116,11 @@ export class PlaybackManager {
 	}
 
 	stop(client: MapleSocket, { playbackId }: PlaybackStop) {
-		const playback = this.owned(client, playbackId);
-		if (!playback) return false;
-		this.end(client.data.user.id);
+		const { user } = client.data;
+		const playback = this.playbacks.get(user.id);
+		if (playback?.playbackId !== playbackId || !sameLogin(playback.owner.data.user, user))
+			return false;
+		this.end(user.id);
 		return true;
 	}
 
@@ -127,9 +143,17 @@ export class PlaybackManager {
 		if (profile) client.emit('listening', { id, listening: this.listening(profile) });
 	}
 
-	disconnect(client: MapleSocket) {
+	disconnect(client: MapleSocket, reason: string) {
 		const id = client.data.user.id;
-		if (this.playbacks.get(id)?.owner === client) this.end(id);
+		if (this.playbacks.get(id)?.owner !== client) return;
+		if (DROP_REASONS.has(reason)) this.hold(id);
+		else this.end(id);
+	}
+
+	endRevoked(db: Database) {
+		for (const [id, { owner }] of this.playbacks) {
+			if (!owner.connected && activeSession(db, owner.data.user) === undefined) this.end(id);
+		}
 	}
 
 	storeArtwork(user: SessionUser, playbackId: string, image: Buffer) {
@@ -178,7 +202,19 @@ export class PlaybackManager {
 	}
 
 	private lease(id: string) {
-		return setTimeout(() => this.end(id), LEASE_MS);
+		return setTimeout(() => this.hold(id), LEASE_MS);
+	}
+
+	private hold(id: string) {
+		const playback = this.playbacks.get(id);
+		if (!playback) return;
+		const { playing, position, duration, playbackRate, receivedAt } = playback;
+		const length =
+			duration === null ? UNKNOWN_LENGTH_MS : ((duration - position) / playbackRate) * 1000;
+		const left = receivedAt + length - Date.now();
+		if (!playing || left <= 0) return this.end(id);
+		clearTimeout(playback.lease);
+		playback.lease = setTimeout(() => this.end(id), left);
 	}
 
 	private current(id: string): CurrentPlayback | null {

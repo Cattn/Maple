@@ -24,7 +24,8 @@ export const playbackStartSchema: z.ZodType<PlaybackStart> = z.object({
 	playing: z.boolean().default(true),
 	position: position.default(0),
 	playbackRate,
-	discord: z.boolean().optional()
+	discord: z.boolean().optional(),
+	resume: z.boolean().optional()
 });
 
 export const playbackUpdateSchema: z.ZodType<PlaybackUpdate> = z.object({

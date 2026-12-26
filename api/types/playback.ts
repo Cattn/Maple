@@ -13,6 +13,7 @@ export interface PlaybackStart extends Track {
 	position: number;
 	playbackRate: number;
 	discord?: boolean;
+	resume?: boolean;
 }
 
 export interface PlaybackUpdate {

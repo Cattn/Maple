@@ -301,26 +301,133 @@ test('expired, revoked and deleted sessions stop stale sockets', async () => {
 	assert.deepEqual(await removed, { id: leaver.id });
 });
 
-test('a playback lease expires without reviving the previous device', async (context) => {
+async function drop(socket: Socket) {
+	const gone = next(socket, 'disconnect');
+	socket.io.engine.close();
+	await gone;
+	await new Promise((resolve) => setTimeout(resolve, 100));
+}
+
+async function current(id = alice.id) {
+	return field(await publicListening(id), 'current');
+}
+
+test('a lease running out keeps the song until its end, or three minutes if the length is unknown', async (context) => {
 	const owner = await connected(alice.client);
 	const friend = await connected(bob.client);
 	context.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
 	try {
-		const started = next(friend, 'listening');
-		assert.deepEqual(await owner.emitWithAck('playbackStart', track('leased', 'Leased')), {
+		for (const [duration, end] of [
+			[120, 120000],
+			[null, 180000]
+		] as const) {
+			const leased = { ...track('leased', 'Leased'), duration };
+			assert.deepEqual(await owner.emitWithAck('playbackStart', leased), { ok: true });
+			context.mock.timers.tick(90001);
+			assert.equal(field(await current(), 'title'), 'Leased');
+			context.mock.timers.tick(end - 90001 - 1000);
+			assert.equal(field(await current(), 'title'), 'Leased');
+			const ended = next(friend, 'listening');
+			context.mock.timers.tick(1001);
+			assert.equal(field(field(await ended, 'listening'), 'lastPlayed') !== null, true);
+			assert.equal(await current(), null);
+			assert.equal((await owner.emitWithAck('playbackUpdate', update('leased', 1))).ok, false);
+		}
+
+		assert.deepEqual(await owner.emitWithAck('playbackStart', track('idle', 'Idle')), { ok: true });
+		assert.deepEqual(await owner.emitWithAck('playbackUpdate', update('idle', 5, false)), {
 			ok: true
 		});
-		await started;
-		const ended = next(friend, 'listening');
 		context.mock.timers.tick(90001);
-		const cleared = field(await ended, 'listening');
-		assert.equal(field(cleared, 'current'), null);
-		assert.equal(field(field(cleared, 'lastPlayed'), 'title'), 'Leased');
-		assert.equal(field(await publicListening(alice.id), 'current'), null);
-		assert.equal((await owner.emitWithAck('playbackUpdate', update('leased', 1))).ok, false);
+		assert.equal(await current(), null);
 	} finally {
 		context.mock.timers.reset();
 	}
+});
+
+test('a dropped owner resumes the same play, quietly and with its artwork', async () => {
+	const owner = await connected(alice.client);
+	const friend = await connected(bob.client);
+	await owner.emitWithAck('playbackStart', track('drop', 'Drop'));
+	assert.equal((await uploadArt(alice, 'drop', png)).status, 200);
+	const before = stored();
+	const quiet = silent(friend, 'listening', 400);
+	await drop(owner);
+	assert.equal(field(await current(), 'title'), 'Drop');
+
+	const socket = alice.client.socket();
+	sockets.push(socket);
+	assert.deepEqual(await next(socket, 'playbackOwnership'), { playbackId: 'drop' });
+	const resume = { ...track('drop', 'Drop'), position: 0.3, resume: true };
+	assert.deepEqual(await socket.emitWithAck('playbackStart', resume), { ok: true });
+	await quiet;
+	assert.deepEqual(stored(), before);
+
+	assert.deepEqual(await socket.emitWithAck('playbackStop', { playbackId: 'drop' }), { ok: true });
+	assert.equal(await current(), null);
+	assert.deepEqual(await socket.emitWithAck('playbackStart', resume), { ok: true });
+	assert.equal(field(await current(), 'artwork'), before.artwork_id);
+	assert.deepEqual(stored(), before);
+	await socket.emitWithAck('playbackStop', { playbackId: 'drop' });
+});
+
+test('resuming never takes over from a device that claimed in the meantime', async () => {
+	const owner = await connected(alice.client);
+	await owner.emitWithAck('playbackStart', track('phone', 'Phone'));
+	await drop(owner);
+	const other = await connected(await session('alice'));
+	assert.equal(
+		(await other.emitWithAck('playbackStart', { ...track('phone', 'Phone'), resume: true })).ok,
+		false
+	);
+	assert.deepEqual(await other.emitWithAck('playbackStart', track('laptop', 'Laptop')), {
+		ok: true
+	});
+	const back = await connected(alice.client);
+	const resume = { ...track('phone', 'Phone'), resume: true };
+	assert.equal((await back.emitWithAck('playbackStart', resume)).ok, false);
+	assert.equal(field(await current(), 'title'), 'Laptop');
+	await other.emitWithAck('playbackStop', { playbackId: 'laptop' });
+	assert.equal((await back.emitWithAck('playbackStart', resume)).ok, false);
+	assert.equal(await current(), null);
+});
+
+test('a stop right before a close, a clean disconnect and a paused drop hide right away', async () => {
+	const closing = await connected(alice.client);
+	await closing.emitWithAck('playbackStart', track('closing', 'Closing'));
+	closing.emit('playbackStop', { playbackId: 'closing' });
+	await drop(closing);
+	assert.equal(await current(), null);
+
+	const leaving = await connected(alice.client);
+	await leaving.emitWithAck('playbackStart', track('leave', 'Leave'));
+	leaving.disconnect();
+	await new Promise((resolve) => setTimeout(resolve, 100));
+	assert.equal(await current(), null);
+
+	const paused = await connected(alice.client);
+	await paused.emitWithAck('playbackStart', track('paused', 'Paused'));
+	await paused.emitWithAck('playbackUpdate', update('paused', 5, false));
+	await drop(paused);
+	assert.equal(await current(), null);
+});
+
+test('a returning tab can stop a song it dropped, and signing out ends a dropped one', async () => {
+	const owner = await connected(alice.client);
+	await owner.emitWithAck('playbackStart', track('ended', 'Ended'));
+	await drop(owner);
+	const back = await connected(alice.client);
+	assert.deepEqual(await back.emitWithAck('playbackStop', { playbackId: 'ended' }), { ok: true });
+	assert.equal(await current(), null);
+
+	const client = await session('alice');
+	const phone = await connected(client);
+	await phone.emitWithAck('playbackStart', track('signout', 'Signout'));
+	await drop(phone);
+	assert.equal(field(await current(), 'title'), 'Signout');
+	assert.equal((await client.post('/api/auth/sign-out')).status, 200);
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	assert.equal(await current(), null);
 });
 
 test('an idle socket disconnects when its session expires', async () => {
