@@ -138,6 +138,7 @@
 </script>
 
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { COVER_SHAPES, COVER_SHAPE_VIEWBOX } from '$lib/shapes';
 	import {
 		artworkVersion,
@@ -241,7 +242,11 @@
 		const currentKey = key;
 		const list = candidates;
 		if (!list.length || (lazy && !visible)) return;
-		if (cachedFirstArtwork(list) !== undefined) return;
+		const cached = cachedFirstArtwork(list);
+		if (cached !== undefined) {
+			if (untrack(() => url) === undefined) resolved = { key: currentKey, url: cached };
+			return;
+		}
 		let cancelled = false;
 		resolveFirstArtwork(list).then((value) => {
 			if (!cancelled) resolved = { key: currentKey, url: value };

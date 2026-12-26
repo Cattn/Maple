@@ -1,0 +1,29 @@
+<script lang="ts">
+	import Banner from './Banner.svelte';
+	import { ICONS as GLYPHS } from '$lib/components/onboarding/types';
+	import { countSongs } from '$lib/home';
+	import { stats } from '$lib/store';
+
+	const year = new Date().getFullYear();
+	const listened = $derived(Math.floor($stats.secondsListened / 60));
+	const hours = $derived(Math.floor(listened / 60));
+	const total = $derived(
+		hours >= 2 ? `${hours.toLocaleString()} hours` : `${listened.toLocaleString()} minutes`
+	);
+	const songs = $derived(countSongs($stats.uniqueSongIds.length));
+	const artist = $derived(
+		Object.entries($stats.perArtistSeconds).reduce(
+			(top, entry) => (entry[1] > top[1] ? entry : top),
+			['', 0] as [string, number]
+		)[0]
+	);
+</script>
+
+<Banner
+	path="/wrapped"
+	icon={GLYPHS.note}
+	title="Maple Wrapped {year}"
+	line={[total, songs, artist && `Mostly ${artist}`].filter(Boolean).join(' · ')}
+	accent
+	class="wrapped-banner"
+/>

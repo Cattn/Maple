@@ -133,3 +133,4 @@ export const tracks = () => tracksState;
 export const playlists = () => playlistsState;
 export const artists = () => artistsState;
 export const albums = () => albumsState;
+export const isLibraryLoaded = () => libraryLoaded;
