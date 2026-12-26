@@ -115,6 +115,13 @@ export class UserManager {
 			(response) => response.json()
 		);
 
+	public static refreshDiscord = (id: string) =>
+		send(
+			`/user/manage/me/discord/${encodeURIComponent(id)}/refresh`,
+			{ method: 'POST', signal: AbortSignal.timeout(30000) },
+			'Failed to refresh Discord'
+		);
+
 	public static disconnectDiscord = (id: string) =>
 		send(
 			`/user/manage/me/discord/${encodeURIComponent(id)}`,

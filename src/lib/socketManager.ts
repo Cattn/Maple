@@ -204,6 +204,7 @@ function openEarly() {
 
 function restart(client: MapleSocket) {
 	restartedAt = Date.now();
+	if (client.connected) client.io._close();
 	client.disconnect().connect();
 }
 

@@ -31,7 +31,8 @@ const TIMING = {
 	statusCheckMs: 60 * 1000,
 	sessionMs: 20 * 60 * 1000,
 	retryMs: 5000,
-	maxBackoffMs: 60 * 1000
+	maxBackoffMs: 60 * 1000,
+	refreshMs: 60 * 1000
 };
 
 interface Tokens {
@@ -51,6 +52,8 @@ interface Share {
 	checkedAt: number;
 	visible?: boolean;
 	running: boolean;
+	refreshing: boolean;
+	pushing?: Promise<number | void>;
 	buttons: number;
 	failures: number;
 	unreadable: number;
@@ -147,6 +150,7 @@ export class DiscordManager {
 	private readonly signIns = new Map<string, symbol>();
 	private readonly activities = new Map<string, Activity>();
 	private readonly shares = new Map<string, Share>();
+	private readonly refreshes = new Map<string, number>();
 	private readonly timing: typeof TIMING;
 	private closed = false;
 
@@ -212,6 +216,7 @@ export class DiscordManager {
 			const share = this.shares.get(key);
 			if (share?.timer) clearTimeout(share.timer);
 			this.shares.delete(key);
+			this.refreshes.delete(key);
 			void this.revoke(account).catch(() => console.error('[DISCORD] Revoking access failed'));
 		}
 		this.notify(userId);
@@ -222,6 +227,61 @@ export class DiscordManager {
 		if (activity) this.activities.set(userId, activity);
 		else this.activities.delete(userId);
 		for (const { id } of this.rows(userId)) void this.sync(userId, id);
+	}
+
+	async refresh(userId: string, id: string): Promise<'refreshed' | 'failed' | 'wait' | 'missing'> {
+		if (!this.account(userId, id)) return 'missing';
+		const key = `${userId}:${id}`;
+		if (this.shares.get(key)?.refreshing) return 'wait';
+		if (Date.now() < (this.refreshes.get(key) ?? 0) + this.timing.refreshMs) return 'wait';
+		this.refreshes.set(key, Date.now());
+		const share = this.share(key);
+		share.refreshing = true;
+		clearTimeout(share.timer);
+		share.timer = undefined;
+		try {
+			return (await this.renew(userId, id, share)) ? 'refreshed' : 'failed';
+		} catch (error) {
+			console.error('[DISCORD] Refreshing a session failed:', error);
+			return 'failed';
+		} finally {
+			share.refreshing = false;
+			void this.sync(userId, id);
+		}
+	}
+
+	private async renew(userId: string, id: string, share: Share) {
+		await share.pushing;
+		const account = this.account(userId, id);
+		if (!account) return false;
+		if (account.session) {
+			const token = await this.accessToken(userId, account);
+			if (!token) return false;
+			const retryAfter = await this.endSession(userId, account, share, token, 'refreshed');
+			if (retryAfter !== undefined) return false;
+		} else this.saveSession(userId, id, share, null);
+		share.checkedAt = 0;
+		while (this.dueAt(userId, id, share) <= Date.now()) {
+			if ((await this.push(userId, id, share)) !== undefined) return false;
+		}
+		const renewed = this.account(userId, id);
+		if (!renewed) return false;
+		if (renewed.session || !this.activities.has(userId)) return true;
+		return share.visible === false && share.unreadable === 0;
+	}
+
+	private share(key: string) {
+		const share = this.shares.get(key) ?? {
+			sentAt: 0,
+			checkedAt: 0,
+			running: false,
+			refreshing: false,
+			buttons: 0,
+			failures: 0,
+			unreadable: 0
+		};
+		this.shares.set(key, share);
+		return share;
 	}
 
 	private rows(userId: string): Account[] {
@@ -373,38 +433,29 @@ export class DiscordManager {
 
 	private async sync(userId: string, id: string) {
 		if (this.closed) return;
-		const key = `${userId}:${id}`;
-		const share = this.shares.get(key) ?? {
-			sentAt: 0,
-			checkedAt: 0,
-			running: false,
-			buttons: 0,
-			failures: 0,
-			unreadable: 0
-		};
+		const share = this.share(`${userId}:${id}`);
 		if (share.timer) {
 			clearTimeout(share.timer);
 			share.timer = undefined;
 		}
-		if (share.running) return;
+		if (share.running || share.refreshing) return;
 		share.running = true;
-		this.shares.set(key, share);
 		try {
 			let wait = this.timing.settleMs;
 			while (this.dueAt(userId, id, share) <= Date.now()) {
 				await sleep(wait, undefined, { ref: false });
-				if (this.dueAt(userId, id, share) > Date.now()) break;
-				const retryAfter = await this.push(userId, id, share).catch((error: unknown) => {
+				if (share.refreshing || this.dueAt(userId, id, share) > Date.now()) break;
+				share.pushing = this.push(userId, id, share).catch((error: unknown) => {
 					console.error('[DISCORD] Updating a profile failed:', error);
 					return this.backoff(share.failures++);
 				});
-				wait = Math.max(this.timing.settleMs, retryAfter ?? 0);
+				wait = Math.max(this.timing.settleMs, (await share.pushing) ?? 0);
 			}
 		} catch (error) {
 			console.error('[DISCORD] Sharing playback failed:', error);
 		} finally {
 			share.running = false;
-			this.schedule(userId, id, share);
+			if (!share.refreshing) this.schedule(userId, id, share);
 		}
 	}
 
@@ -447,6 +498,25 @@ export class DiscordManager {
 		share.checkedAt = Date.now();
 	}
 
+	private async endSession(
+		userId: string,
+		account: Account,
+		share: Share,
+		token: string,
+		reason: string
+	): Promise<number | undefined> {
+		if (!account.session) return;
+		const { status, reply } = await deleteSession(account.session, token, reason);
+		if (status === 429) return retryAfterMs(reply);
+		if (status === 401) {
+			await this.expireAccess(userId, account);
+			throw new Error('Access was refused');
+		}
+		if (status >= 500) throw new Error(`Discord answered ${status}`);
+		this.saveSession(userId, account.id, share, null);
+		return;
+	}
+
 	private async push(userId: string, id: string, share: Share) {
 		const account = this.account(userId, id);
 		if (!account) return;
@@ -461,14 +531,7 @@ export class DiscordManager {
 			share.sent = undefined;
 			if (!account.session) return;
 			const reason = share.unreadable < MAX_UNREADABLE_CHECKS ? 'invisible' : 'status unreadable';
-			const { status, reply } = await deleteSession(account.session, token, reason);
-			if (status === 429) return retryAfterMs(reply);
-			if (status === 401) {
-				await this.expireAccess(userId, account);
-				throw new Error('Access was refused');
-			}
-			if (status >= 500) throw new Error(`Discord answered ${status}`);
-			return this.saveSession(userId, id, share, null);
+			return this.endSession(userId, account, share, token, reason);
 		}
 		const activity = this.activities.get(userId);
 		if (this.expired(account, share) || !this.needsPost(account, share, activity)) return;

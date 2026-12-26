@@ -8,9 +8,20 @@ import type { MapleSocket, Song } from '$lib/types';
 const HEARTBEAT_MS = 25000;
 const MAX_SECONDS = 86400;
 
-let playbackId: string | undefined;
+interface Claim {
+	id: string;
+	song: Song;
+	artwork: () => Promise<File | undefined>;
+	recorded: boolean;
+	uploaded: boolean;
+	replaced: boolean;
+}
+
+let claim: Claim | undefined;
 let owned = false;
 let ownerPlaybackId: string | null = null;
+let justConnected = false;
+const ownIds = new Set<string>();
 let heartbeat: ReturnType<typeof setInterval> | undefined;
 let uploadQueue: Promise<void> = Promise.resolve();
 
@@ -55,30 +66,39 @@ function release() {
 }
 
 export function ownsPlayback() {
-	return owned;
+	return owned || (!!claim && !claim.replaced && !get(socket)?.connected);
 }
 
 export function sendUpdate() {
-	if (!owned || !playbackId) return;
-	const id = playbackId;
+	if (!owned || !claim) return;
+	const { id } = claim;
 	void send((client) => client.emitWithAck('playbackUpdate', snapshot(id))).then((reply) => {
-		if (reply && !reply.ok && playbackId === id) release();
+		if (reply && !reply.ok && claim?.id === id) release();
 	});
 }
 
 export function stopPlayback() {
-	const id = playbackId;
-	playbackId = undefined;
+	const id = claim?.id;
+	claim = undefined;
 	release();
 	if (id) void send((client) => client.emitWithAck('playbackStop', { playbackId: id }));
 }
 
 export async function claimPlayback(song: Song, artwork: () => Promise<File | undefined>) {
 	release();
+	claim = undefined;
+	if (!get(isLoggedIn)) return;
 	const id = crypto.randomUUID();
-	playbackId = id;
+	ownIds.add(id);
+	claim = { id, song, artwork, recorded: false, uploaded: false, replaced: false };
+	await start(claim);
+}
+
+async function start(started: Claim) {
+	const { id, song, artwork } = started;
 	if (!get(isLoggedIn)) return;
 	const connection = get(socket);
+	const resume = started.recorded || ownerPlaybackId === id;
 	const state = snapshot(id);
 	const reply = await send((client) =>
 		client.emitWithAck('playbackStart', {
@@ -86,13 +106,16 @@ export async function claimPlayback(song: Song, artwork: () => Promise<File | un
 			title: text(song.title) || 'Unknown Title',
 			artist: text(song.artist),
 			album: text(song.album),
-			duration: state.duration ?? (song.duration > 0 ? seconds(song.duration) : null)
+			duration: state.duration ?? (song.duration > 0 ? seconds(song.duration) : null),
+			resume
 		})
 	);
-	if (reply && !reply.ok) console.error('Unable to report playback:', reply.error);
+	if (reply?.ok) started.recorded = true;
+	else if (reply && resume) started.replaced = true;
+	else if (reply) console.error('Unable to report playback:', reply.error);
 	if (
 		!reply?.ok ||
-		playbackId !== id ||
+		claim !== started ||
 		ownerPlaybackId !== id ||
 		!get(isLoggedIn) ||
 		get(socket) !== connection ||
@@ -100,26 +123,45 @@ export async function claimPlayback(song: Song, artwork: () => Promise<File | un
 	)
 		return;
 	owned = true;
+	ownIds.clear();
+	ownIds.add(id);
+	clearInterval(heartbeat);
 	heartbeat = setInterval(sendUpdate, HEARTBEAT_MS);
 	sendUpdate();
 	// Track uploads separately from playback, and serialize writes to the account's cover.
 	uploadQueue = uploadQueue.then(async () => {
-		if (!owned || playbackId !== id) return;
+		if (!owned || claim !== started || started.uploaded) return;
 		try {
 			const file = await artwork();
-			if (file && owned && playbackId === id) await UserManager.setAlbumArt(file, id);
+			if (!file || !owned || claim !== started) return;
+			started.uploaded = !('error' in (await UserManager.setAlbumArt(file, id)));
 		} catch (error) {
 			console.error('Unable to upload artwork:', error);
 		}
 	});
 }
 
+function reclaim() {
+	if (claim && !claim.replaced) {
+		if (ownerPlaybackId === claim.id || snapshot(claim.id).playing) return void start(claim);
+	}
+	const id = ownerPlaybackId;
+	if (id) void send((client) => client.emitWithAck('playbackStop', { playbackId: id }));
+}
+
 export function watchPlayback(client: MapleSocket) {
+	client.on('connect', () => {
+		if (get(socket) === client) justConnected = true;
+	});
 	// Ownership broadcasts carry the owner's playbackId; they never claim playback for an old tab.
 	client.on('playbackOwnership', (data) => {
 		if (get(socket) !== client) return;
+		const reconnected = justConnected;
+		justConnected = false;
 		ownerPlaybackId = data.playbackId;
-		if (data.playbackId !== playbackId) release();
+		if (reconnected && (!data.playbackId || ownIds.has(data.playbackId))) return reclaim();
+		if (data.playbackId !== claim?.id) release();
+		if (claim && data.playbackId) claim.replaced = data.playbackId !== claim.id;
 	});
 	client.on('disconnect', () => {
 		if (get(socket) !== client) return;

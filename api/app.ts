@@ -112,10 +112,10 @@ export function createMaple(
 	seedApps(db);
 	pruneTokens(db);
 	const pruning = setInterval(() => pruneTokens(db), PRUNE_INTERVAL_MS).unref();
-	const blocking = setInterval(
-		() => disconnectRemovedApps(io, db),
-		BLOCK_CHECK_INTERVAL_MS
-	).unref();
+	const blocking = setInterval(() => {
+		disconnectRemovedApps(io, db);
+		playback.endRevoked(db);
+	}, BLOCK_CHECK_INTERVAL_MS).unref();
 	server.on('close', () => {
 		clearInterval(pruning);
 		clearInterval(blocking);
@@ -126,9 +126,16 @@ export function createMaple(
 		sendEmail,
 		onSessionRevoked: (sessionId) => {
 			disconnectSession(io, sessionId);
-			setImmediate(() => disconnectSession(io, sessionId));
+			playback.endRevoked(db);
+			setImmediate(() => {
+				disconnectSession(io, sessionId);
+				playback.endRevoked(db);
+			});
 		},
-		onLinksChanged: () => disconnectRemovedApps(io, db)
+		onLinksChanged: () => {
+			disconnectRemovedApps(io, db);
+			playback.endRevoked(db);
+		}
 	});
 	const links = createArtworkLinks(config.authSecret, config.apiURL);
 	const profiles = new ProfileManager(db);
@@ -184,7 +191,10 @@ export function createMaple(
 		res.status(200).send('Hello! I is alive!');
 	});
 
-	app.use(['/get', '/user/manage', '/user/friends', '/user/apps', '/public/get'], compressResponses);
+	app.use(
+		['/get', '/user/manage', '/user/friends', '/user/apps', '/public/get'],
+		compressResponses
+	);
 	app.use('/get', createGetRouter(services));
 	app.use('/user/manage', createManageUserRouter(services));
 	app.use('/public/get', createPublicGetRouter(services));

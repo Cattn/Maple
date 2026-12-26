@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { symmetricEncrypt } from 'better-auth/crypto';
-import type { MapleServer } from '../types/socket.js';
+import { createArtworkLinks } from '../auth/artworkLinks.js';
+import { PlaybackManager } from '../iomanager/playback.js';
+import type { MapleServer, MapleSocket } from '../types/socket.js';
 import { DISCORD_APP, DiscordManager, type Activity } from '../user/discord.js';
+import { FriendshipManager } from '../user/friendships.js';
+import { ProfileManager } from '../user/profiles.js';
 import { json, next, startMaple, testEnv, verifiedAccount, type Harness } from './harness.js';
 
 interface Shown {
@@ -612,10 +616,6 @@ test('PlaybackManager hides on pause, stop, disconnect and sharing off, and igno
 		show: (_userId: string, presence: unknown) => seen.push(presence),
 		accounts: () => []
 	} as unknown as DiscordManager;
-	const { PlaybackManager } = await import('../iomanager/playback.js');
-	const { ProfileManager } = await import('../user/profiles.js');
-	const { FriendshipManager } = await import('../user/friendships.js');
-	const { createArtworkLinks } = await import('../auth/artworkLinks.js');
 	const profiles = new ProfileManager(harness.db);
 	const friendships = new FriendshipManager(harness.db, dummyIO);
 	const links = createArtworkLinks(testEnv.BETTER_AUTH_SECRET, harness.base);
@@ -661,10 +661,10 @@ test('PlaybackManager hides on pause, stop, disconnect and sharing off, and igno
 		);
 		assert.equal(seen.at(-1), null);
 
-		playback.disconnect(bystander);
+		playback.disconnect(bystander, 'client namespace disconnect');
 		assert.equal(seen.length, 2);
 
-		playback.disconnect(owner);
+		playback.disconnect(owner, 'client namespace disconnect');
 		assert.equal(seen.length, 3);
 		assert.equal(seen.at(-1), null);
 
@@ -677,7 +677,7 @@ test('PlaybackManager hides on pause, stop, disconnect and sharing off, and igno
 		assert.notEqual(seen.at(-1), null);
 		assert.equal(playback.stop(owner2, { playbackId: 'p2' }), true);
 		assert.equal(seen.at(-1), null);
-		playback.disconnect(owner2);
+		playback.disconnect(owner2, 'transport close');
 		assert.equal(seen.length, 7);
 	} finally {
 		harness.db.run('DELETE FROM users WHERE id = ?', [userId]);
@@ -830,4 +830,177 @@ test('reuses persisted sessions across an API restart without creating extra ses
 	} finally {
 		harness.db.run('DELETE FROM discord_accounts WHERE "userId" = ?', ['u-restart']);
 	}
+});
+
+async function withPlayback(
+	name: string,
+	timing: ConstructorParameters<typeof DiscordManager>[3],
+	run: (context: {
+		playback: PlaybackManager;
+		manager: DiscordManager;
+		userId: string;
+		socket: () => MapleSocket;
+	}) => Promise<void>
+) {
+	await withManager(name, timing, async (manager, userId) => {
+		const playback = new PlaybackManager(
+			dummyIO,
+			new ProfileManager(harness.db),
+			new FriendshipManager(harness.db, dummyIO),
+			createArtworkLinks(testEnv.BETTER_AUTH_SECRET, harness.base),
+			manager
+		);
+		const socket = () =>
+			({
+				data: { user: { kind: 'web', id: userId, sessionId: 's1' } },
+				emit: () => true
+			}) as unknown as MapleSocket;
+		try {
+			await run({ playback, manager, userId, socket });
+		} finally {
+			playback.end(userId);
+		}
+	});
+}
+
+function playing(playbackId: string, duration: number | null, position = 0) {
+	return {
+		playbackId,
+		title: 'Dropped',
+		artist: 'Artist',
+		album: 'Album',
+		duration,
+		playing: true,
+		position,
+		playbackRate: 1
+	};
+}
+
+test('keeps the song up after a drop until it would have ended, then hides it', async () => {
+	await withPlayback('drop', {}, async ({ playback, socket }) => {
+		const owner = socket();
+		playback.start(owner, { ...playing('d1', 12, 8), playbackRate: 2 });
+		await until(() => shown()[0]?.details === 'Dropped');
+		const { posts } = discord;
+		playback.disconnect(owner, 'ping timeout');
+		await pause(1000);
+		assert.equal(shown()[0]?.details, 'Dropped');
+		assert.equal(discord.posts, posts);
+		await until(() => shown()[0]?.type === 6);
+		assert.equal(discord.creates, 1);
+		assert.equal(discord.deletes, 0);
+	});
+});
+
+test('makes no extra Discord calls when a dropped phone comes back', async () => {
+	await withPlayback('return', {}, async ({ playback, socket }) => {
+		const owner = socket();
+		playback.start(owner, playing('r1', 180));
+		await until(() => shown()[0]?.details === 'Dropped');
+		const { posts } = discord;
+		playback.disconnect(owner, 'transport close');
+		await pause(100);
+		const returned = socket();
+		assert.equal(playback.start(returned, { ...playing('r1', 180, 0.1), resume: true }), true);
+		playback.disconnect(owner, 'transport close');
+		await pause(150);
+		assert.equal(discord.posts, posts);
+		assert.equal(shown()[0]?.details, 'Dropped');
+		assert.equal(playback.stop(returned, { playbackId: 'r1' }), true);
+		await until(() => shown()[0]?.type === 6);
+	});
+});
+
+test('keeps checking for invisible while a dropped song is still up', async (context) => {
+	context.mock.method(console, 'log', () => {});
+	await withPlayback('dropghost', { statusCheckMs: 100 }, async ({ playback, socket }) => {
+		const owner = socket();
+		playback.start(owner, playing('g1', 180));
+		await until(() => shown()[0]?.details === 'Dropped');
+		playback.disconnect(owner, 'transport close');
+		await pause(150);
+		assert.equal(sessions.size, 1);
+		statuses.set('dropghost', 'invisible');
+		await until(() => sessions.size === 0);
+		assert.equal(discord.deletes, 1);
+	});
+});
+
+test('refreshing ends the session, shares the song on a new one and limits repeats', async (context) => {
+	context.mock.method(console, 'log', () => {});
+	await withManager('fresh', { refreshMs: 300 }, async (manager, userId) => {
+		manager.show(userId, sampleActivity('Song'));
+		await until(() => shown()[0]?.details === 'Song');
+		const token = [...sessions.keys()][0];
+		const results = await Promise.all([
+			manager.refresh(userId, 'id-fresh'),
+			manager.refresh(userId, 'id-fresh')
+		]);
+		assert.deepEqual(results, ['refreshed', 'wait']);
+		assert.equal(discord.deletes, 1);
+		assert.equal(discord.creates, 2);
+		assert.equal(sessions.size, 1);
+		assert.equal(shown()[0]?.details, 'Song');
+		assert.notEqual([...sessions.keys()][0], token);
+		assert.equal(await manager.refresh(userId, 'id-other'), 'missing');
+
+		manager.show(userId, null);
+		await until(() => shown()[0]?.type === 6);
+		await pause(300);
+		assert.equal(await manager.refresh(userId, 'id-fresh'), 'refreshed');
+		assert.equal(sessions.size, 0);
+		assert.equal(savedSession(userId), null);
+		assert.equal(discord.creates, 2);
+	});
+});
+
+test('refreshing while invisible shares nothing, and reports a failure', async (context) => {
+	context.mock.method(console, 'log', () => {});
+	await withManager('shy', { refreshMs: 0 }, async (manager, userId) => {
+		statuses.set('shy', 'invisible');
+		manager.show(userId, sampleActivity('Secret'));
+		await until(() => discord.settingsCalls);
+		await pause(50);
+		assert.equal(await manager.refresh(userId, 'id-shy'), 'refreshed');
+		assert.equal(discord.posts, 0);
+		statuses.set('shy', { status: 500 });
+		assert.equal(await manager.refresh(userId, 'id-shy'), 'failed');
+		assert.equal(discord.posts, 0);
+	});
+});
+
+test('refreshing during an update leaves exactly one session', async (context) => {
+	context.mock.method(console, 'log', () => {});
+	await withManager('overlap', {}, async (manager, userId) => {
+		manager.show(userId, sampleActivity('Song'));
+		await until(() => discord.settingsCalls);
+		assert.equal(await manager.refresh(userId, 'id-overlap'), 'refreshed');
+		await pause(100);
+		assert.equal(sessions.size, 1);
+		assert.equal(savedSession(userId), [...sessions.keys()][0]);
+	});
+});
+
+test('the refresh endpoint needs a sign-in, a linked account and a pause between presses', async (context) => {
+	context.mock.method(console, 'log', () => {});
+	resetDiscord();
+	const { client, id } = await verifiedAccount(harness, 'presser', 'presser@example.test');
+	const path = '/user/manage/me/discord/id-presser/refresh';
+	assert.equal((await harness.client().post(path)).status, 401);
+	assert.equal((await client.post(path)).status, 404);
+	await seedAccount(harness.db, id, 'presser', 'old');
+	sessions.set('old', hiddenActivity);
+	assert.equal((await client.post(path)).status, 200);
+	assert.equal(sessions.size, 0);
+	const limited = await client.post(path);
+	assert.equal(limited.status, 429);
+	assert.equal((await json(limited)).error, 'Wait a minute before refreshing again.');
+	assert.equal(discord.deletes, 1);
+	const realNow = Date.now;
+	let ahead = 55 * 1000;
+	context.mock.method(Date, 'now', () => realNow() + ahead);
+	assert.equal((await client.post(path)).status, 429);
+	ahead = 60 * 1000;
+	assert.equal((await client.post(path)).status, 200);
+	harness.db.run('DELETE FROM discord_accounts WHERE "userId" = ?', [id]);
 });

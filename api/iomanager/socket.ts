@@ -115,8 +115,8 @@ export function setupSocket(services: Services, origins: string[]) {
 			handle('playbackStop', playbackStopSchema, (data) => playback.stop(client, data))
 		);
 
-		client.on('disconnect', () => {
-			playback.disconnect(client);
+		client.on('disconnect', (reason) => {
+			playback.disconnect(client, reason);
 			console.log('[SOCKET] User disconnected: ' + id);
 		});
 	});

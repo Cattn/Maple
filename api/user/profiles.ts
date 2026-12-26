@@ -143,8 +143,8 @@ export class ProfileManager {
 		return this.db.run(sql, [picture, hashPicture(picture), id]) > 0;
 	}
 
-	recordPlay(id: string, track: Track) {
-		const played = JSON.stringify({ ...track, playedAt: new Date().toISOString() });
+	recordPlay(id: string, track: Track, playbackId: string) {
+		const played = JSON.stringify({ ...track, playbackId, playedAt: new Date().toISOString() });
 		return this.db.transaction((transaction) => {
 			if (transaction.all('SELECT 1 FROM users WHERE id = ?', [id]).length === 0) return false;
 			transaction.run(
@@ -155,6 +155,16 @@ export class ProfileManager {
 			);
 			return true;
 		});
+	}
+
+	latestPlay(id: string) {
+		const sql = 'SELECT playing, artwork_id FROM live_status WHERE user_id = ?';
+		const row = this.db.all(sql, [id])[0];
+		if (typeof row?.playing !== 'string') return undefined;
+		return {
+			playbackId: field(JSON.parse(row.playing), 'playbackId'),
+			artwork: typeof row.artwork_id === 'string' ? row.artwork_id : null
+		};
 	}
 
 	setAlbumArt(id: string, artworkId: string, albumArt: Buffer) {
