@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Artwork from '$lib/components/Artwork.svelte';
+	import Artwork from '#lib/components/Artwork.svelte';
 
 	let {
 		path,

@@ -1,7 +1,7 @@
-import type { DiscordSignIn, DiscordStatus } from '$shared/types/discord';
-import { SERVER } from '$lib/api/server';
-import { accountRevision, clearAccount } from '$lib/store';
-import type { Friend, FriendRequests, ListeningVisibility, Profile, User } from '$lib/types';
+import type { DiscordSignIn, DiscordStatus } from '#shared/types/discord.ts';
+import { SERVER } from '#lib/api/urls.ts';
+import { accountRevision, clearAccount } from '#lib/store.ts';
+import type { Friend, FriendRequests, ListeningVisibility, Profile, User } from '#lib/types/index.ts';
 
 export async function request(path: string, init: RequestInit = {}) {
 	const revision = accountRevision;

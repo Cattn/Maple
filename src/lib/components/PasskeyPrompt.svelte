@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { Button, Dialog } from 'm3-svelte';
 	import { page } from '$app/state';
-	import { authClient, errorMessage } from '$lib/api/auth';
-	import { SavedUser } from '$lib/store';
+	import { authClient, errorMessage } from '#lib/api/auth.ts';
+	import { SavedUser } from '#lib/store.ts';
 
 	let open = $state(false);
 	let adding = $state(false);

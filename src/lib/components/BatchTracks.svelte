@@ -25,7 +25,7 @@
 
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { formatSize } from '$lib/devices';
+	import { formatSize } from '#lib/devices.ts';
 
 	/**
 	 * The card for several tracks (in the transfer popup and the Transfers tab): "N tracks", or

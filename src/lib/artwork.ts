@@ -1,5 +1,5 @@
 import { writable } from 'svelte/store';
-import { IMAGE_CHANGED_EVENT, OPFS } from '$lib/opfs';
+import { IMAGE_CHANGED_EVENT, OPFS } from '#lib/opfs.ts';
 import { QuantizerCelebi, Score } from '@ktibow/material-color-utilities-nightly';
 
 type Fingerprint = { size: number; hash: string };

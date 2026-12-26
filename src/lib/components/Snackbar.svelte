@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { press } from '$lib/playerUi';
-	import { actionsOf, pauseToast, resumeToast, toast, type ToastAction, type ToastItem } from '$lib/toast';
+	import { press } from '#lib/playerUi.ts';
+	import { actionsOf, pauseToast, resumeToast, toast, type ToastAction, type ToastItem } from '#lib/toast.ts';
 
 	let { item }: { item: ToastItem } = $props();
 

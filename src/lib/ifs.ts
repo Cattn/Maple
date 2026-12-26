@@ -1,5 +1,5 @@
-import type { SongSource } from '$lib/types';
-import { IDB } from '$lib/idb';
+import type { SongSource } from '#lib/types/index.ts';
+import { IDB } from '#lib/idb.ts';
 import { readonly, writable } from 'svelte/store';
 import { v4 as uuidv4 } from 'uuid';
 

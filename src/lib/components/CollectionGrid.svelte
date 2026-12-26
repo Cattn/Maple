@@ -1,19 +1,19 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import { resolve } from '$app/paths';
-	import type { Album, Artist, Playlist, Song } from '$lib/types';
+	import type { Album, Artist, Playlist, Song } from '#lib/types/index.ts';
 	import CollectionCard from './CollectionCard.svelte';
 	import SearchField from './SearchField.svelte';
 	import SortControls from './SortControls.svelte';
-	import { albums, artists, playlists, refreshLibrary, tracks } from '$lib/global.svelte';
+	import { albums, artists, playlists, refreshLibrary, tracks } from '#lib/global.svelte.ts';
 	import { get } from 'svelte/store';
-	import { findMix, savedMixes, type Mix } from '$lib/mixes';
-	import { sortCache, stats, statsLoaded, title } from '$lib/store';
-	import type { CollectionKind } from '$lib/collections';
-	import { fillScroller } from '$lib/scroller';
-	import { sortItems } from '$lib/sort';
-	import { VirtualList } from '$lib/virtualList.svelte';
-	import { PLAYER_ICONS as ICONS } from '$lib/playerUi';
+	import { findMix, savedMixes, type Mix } from '#lib/mixes.ts';
+	import { sortCache, stats, statsLoaded, title } from '#lib/store.ts';
+	import type { CollectionKind } from '#lib/collections.ts';
+	import { fillScroller } from '#lib/scroller.ts';
+	import { sortItems } from '#lib/sort.ts';
+	import { VirtualList } from '#lib/virtualList.svelte.ts';
+	import { PLAYER_ICONS as ICONS } from '#lib/playerUi.ts';
 
 	type Item = Playlist | Album | Artist | Song;
 

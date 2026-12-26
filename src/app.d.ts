@@ -4,7 +4,7 @@ declare global {
 	namespace App {
 		// interface Error {}
 		interface Locals {
-			user: import('$lib/types').User | null;
+			user: import('#lib/types/index.ts').User | null;
 		}
 		// interface PageData {}
 		interface PageState {

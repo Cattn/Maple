@@ -1,7 +1,7 @@
-import { IFS } from '$lib/ifs';
-import { LIBRARY_CHANGED_EVENT, OPFS } from '$lib/opfs';
-import UserSettings from '$lib/preferences/usersettings';
-import type { Playlist, Song } from '$lib/types';
+import { IFS } from '#lib/ifs.ts';
+import { LIBRARY_CHANGED_EVENT, OPFS } from '#lib/opfs.ts';
+import UserSettings from '#lib/preferences/usersettings.ts';
+import type { Playlist, Song } from '#lib/types/index.ts';
 import { get } from 'svelte/store';
 
 export const RADIO_FILE = '.maple-radio.json';

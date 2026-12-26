@@ -2,10 +2,10 @@
 	import { Button } from 'm3-svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { p2pEnabled } from '$lib/store';
+	import { p2pEnabled } from '#lib/store.ts';
 	import { SvelteMap } from 'svelte/reactivity';
-	import type { OwnDevice } from '$shared/types/peer';
-	import { tracks } from '$lib/global.svelte';
+	import type { OwnDevice } from '#shared/types/peer.ts';
+	import { tracks } from '#lib/global.svelte.ts';
 	import {
 		groupOf,
 		incomingBatches,
@@ -19,7 +19,7 @@
 		openSendPopup,
 		selfId,
 		transferDevices
-	} from '$lib/devices';
+	} from '#lib/devices.ts';
 	import AppIcon from './AppIcon.svelte';
 	import SelectTracks from './SelectTracks.svelte';
 

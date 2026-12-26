@@ -1,14 +1,14 @@
 <script lang="ts">
-	import '$lib/components/wrapped/wrapped.css';
+	import '#lib/components/wrapped/wrapped.css';
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
 	import { afterNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { fade, scale } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
-	import { OPFS } from '$lib/opfs';
-	import { normalizeStats } from '$lib/stats';
-	import { SavedUser, stats, title } from '$lib/store';
+	import { OPFS } from '#lib/opfs.ts';
+	import { normalizeStats } from '#lib/stats.ts';
+	import { SavedUser, stats, title } from '#lib/store.ts';
 	import {
 		buildWrapped,
 		collectArtwork,
@@ -17,11 +17,11 @@
 		wrappedProgress,
 		WRAPPED_MIN_MINUTES,
 		type WrappedData
-	} from '$lib/wrapped';
-	import { findMissingArtwork } from '$lib/artwork';
-	import WrappedStory from '$lib/components/wrapped/WrappedStory.svelte';
-	import Shape from '$lib/components/wrapped/Shape.svelte';
-	import { fillScroller } from '$lib/scroller';
+	} from '#lib/wrapped.ts';
+	import { findMissingArtwork } from '#lib/artwork.ts';
+	import WrappedStory from '#lib/components/wrapped/WrappedStory.svelte';
+	import Shape from '#lib/components/wrapped/Shape.svelte';
+	import { fillScroller } from '#lib/scroller.ts';
 
 	const MIN_LOADING_MS = 1600;
 	const IMAGE_BUDGET_MS = 2500;

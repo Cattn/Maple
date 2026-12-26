@@ -2,21 +2,21 @@
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import type { ZodType } from 'zod';
-	import { isLoggedIn, title } from '$lib/store';
+	import { isLoggedIn, title } from '#lib/store.ts';
 	import { resolve } from '$app/paths';
-	import { authClient, errorMessage, verifiedURL } from '$lib/api/auth';
-	import AuthField from '$lib/components/auth/AuthField.svelte';
-	import AuthShell from '$lib/components/auth/AuthShell.svelte';
-	import { AUTH_ICONS } from '$lib/components/auth/icons';
-	import VerifyEmail from '$lib/components/VerifyEmail.svelte';
-	import { PLAYER_ICONS, press } from '$lib/playerUi';
+	import { authClient, errorMessage, verifiedURL } from '#lib/api/auth.ts';
+	import AuthField from '#lib/components/auth/AuthField.svelte';
+	import AuthShell from '#lib/components/auth/AuthShell.svelte';
+	import { AUTH_ICONS } from '#lib/components/auth/icons.ts';
+	import VerifyEmail from '#lib/components/VerifyEmail.svelte';
+	import { PLAYER_ICONS, press } from '#lib/playerUi.ts';
 	import {
 		emailSchema,
 		firstIssue,
 		passwordLength,
 		passwordSchema,
 		usernameSchema
-	} from '$shared/validation/account';
+	} from '#shared/validation/account.ts';
 
 	let email = $state('');
 	let username = $state('');
@@ -66,7 +66,7 @@
 	}
 
 	$effect(() => {
-		if ($isLoggedIn) void goto(resolve('/'), { replaceState: true });
+		if ($isLoggedIn) void goto(resolve('/'), { replace: true });
 	});
 
 	onMount(async () => {

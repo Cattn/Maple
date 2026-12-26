@@ -3,7 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { loadSession } from '$lib/api/auth';
+	import { loadSession } from '#lib/api/auth.ts';
 	import {
 		createOwnApp,
 		createToken,
@@ -12,16 +12,16 @@
 		removeToken,
 		setOwnAppIcon,
 		updateOwnApp
-	} from '$lib/api/ownApps';
-	import { day, lastUsed, linkedBy, people, SCOPES } from '$lib/apps';
-	import AppIcon from '$lib/components/AppIcon.svelte';
-	import { confirmDialog } from '$lib/confirm.svelte';
-	import { prepareProfilePhoto } from '$lib/profilePhoto';
-	import { title } from '$lib/store';
-	import { toast } from '$lib/toast';
-	import type { OwnApp, Scope } from '$shared/types/app';
-	import { firstIssue } from '$shared/validation/account';
-	import { appNameSchema, appWebsiteSchema } from '$shared/validation/app';
+	} from '#lib/api/ownApps.ts';
+	import { day, lastUsed, linkedBy, people, SCOPES } from '#lib/apps.ts';
+	import AppIcon from '#lib/components/AppIcon.svelte';
+	import { confirmDialog } from '#lib/confirm.svelte.ts';
+	import { prepareProfilePhoto } from '#lib/profilePhoto.ts';
+	import { title } from '#lib/store.ts';
+	import { toast } from '#lib/toast.ts';
+	import type { OwnApp, Scope } from '#shared/types/app.ts';
+	import { firstIssue } from '#shared/validation/account.ts';
+	import { appNameSchema, appWebsiteSchema } from '#shared/validation/app.ts';
 
 	const allScopes = Object.keys(SCOPES) as Scope[];
 	const inputClass =
@@ -84,7 +84,7 @@
 		void (async () => {
 			if (!(await loadSession())) {
 				const login = `/login?next=${encodeURIComponent(page.url.pathname)}`;
-				void goto(resolve(...([login] as Parameters<typeof resolve>)), { replaceState: true });
+				void goto(resolve(...([login] as Parameters<typeof resolve>)), { replace: true });
 				return;
 			}
 			if (wanted === 'new') show(undefined);
@@ -148,7 +148,7 @@
 		show(next);
 		busy = false;
 		if (created)
-			await goto(resolve('/developers/[app]', { app: clientId }), { replaceState: true });
+			await goto(resolve('/developers/[app]', { app: clientId }), { replace: true });
 	}
 
 	async function remove() {

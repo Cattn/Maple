@@ -3,9 +3,9 @@
 	import { onMount, type Component } from 'svelte';
 	import { cubicOut, quintInOut } from 'svelte/easing';
 	import { fade } from 'svelte/transition';
-	import { toast } from '$lib/toast';
-	import { OPFS } from '$lib/opfs';
-	import type { WrappedData } from '$lib/wrapped';
+	import { toast } from '#lib/toast.ts';
+	import { OPFS } from '#lib/opfs.ts';
+	import type { WrappedData } from '#lib/wrapped.ts';
 	import { FINISH_EVENT, type SlideProps } from './types';
 	import Intro from './slides/Intro.svelte';
 	import Minutes from './slides/Minutes.svelte';

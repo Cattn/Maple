@@ -1,12 +1,12 @@
 <script lang="ts">
-	import '$lib/components/wrapped/wrapped.css';
-	import '$lib/components/onboarding/onboarding.css';
+	import '#lib/components/wrapped/wrapped.css';
+	import '#lib/components/onboarding/onboarding.css';
 	import type { Snippet } from 'svelte';
 	import { fly } from 'svelte/transition';
 	import { easeEmphasizedDecel } from 'm3-svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import Shape from '$lib/components/wrapped/Shape.svelte';
+	import Shape from '#lib/components/wrapped/Shape.svelte';
 
 	let {
 		title,

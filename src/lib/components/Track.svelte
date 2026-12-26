@@ -1,22 +1,22 @@
 <script lang="ts">
 	import ExternalLyrics from './ExternalLyrics.svelte';
-	import UserSettings from '$lib/preferences/usersettings';
+	import UserSettings from '#lib/preferences/usersettings.ts';
 	import { onMount, type Snippet } from 'svelte';
-	import type { Song, Playlist, Album, Artist } from '$lib/types';
-	import { playlists } from '$lib/global.svelte';
-	import { OPFS } from '$lib/opfs';
+	import type { Song, Playlist, Album, Artist } from '#lib/types/index.ts';
+	import { playlists } from '#lib/global.svelte.ts';
+	import { OPFS } from '#lib/opfs.ts';
 	import Artwork from './Artwork.svelte';
-	import { generatedArtwork, isGeneratedArtwork } from '$lib/artwork';
+	import { generatedArtwork, isGeneratedArtwork } from '#lib/artwork.ts';
 	import { goto } from '$app/navigation';
-	import { refreshLibrary } from '$lib/global.svelte';
+	import { refreshLibrary } from '#lib/global.svelte.ts';
 	import { v4 as uuidv4 } from 'uuid';
-	import { startPlayback } from '$lib/player';
-	import { recentlyPlayedManager, type QueueSource } from '$lib/store';
-	import { confirmDialog } from '$lib/confirm.svelte';
-	import { openSendPopup, sendAlbum, sendPlaylist } from '$lib/devices';
-	import { addToQueue } from '$lib/queue';
-	import { longPress } from '$lib/longPress';
-	import { collectionSongs } from '$lib/collections';
+	import { startPlayback } from '#lib/player.ts';
+	import { recentlyPlayedManager, type QueueSource } from '#lib/store.ts';
+	import { confirmDialog } from '#lib/confirm.svelte.ts';
+	import { openSendPopup, sendAlbum, sendPlaylist } from '#lib/devices.ts';
+	import { addToQueue } from '#lib/queue.ts';
+	import { longPress } from '#lib/longPress.ts';
+	import { collectionSongs } from '#lib/collections.ts';
 
 	const CONTEXT_MENU_EVENT = 'track-context-menu-open';
 

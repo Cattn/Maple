@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { formatHour, hourMood } from '$lib/wrapped';
+	import { formatHour, hourMood } from '#lib/wrapped.ts';
 	import type { SlideProps } from '../types';
 
 	let { data }: SlideProps = $props();

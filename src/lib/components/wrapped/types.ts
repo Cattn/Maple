@@ -1,4 +1,4 @@
-import type { WrappedData } from '$lib/wrapped';
+import type { WrappedData } from '#lib/wrapped.ts';
 
 export const FINISH_EVENT = 'wrapped:finish-animations';
 

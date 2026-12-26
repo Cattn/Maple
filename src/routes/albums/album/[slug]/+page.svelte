@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import type { Album, Song } from '$lib/types';
-	import CollectionView from '$lib/components/CollectionView.svelte';
-	import { albumItems } from '$lib/collections';
-	import { sendAlbum } from '$lib/devices';
-	import { artists, refreshLibrary, tracks } from '$lib/global.svelte';
-	import { OPFS } from '$lib/opfs';
-	import { title } from '$lib/store';
+	import type { Album, Song } from '#lib/types/index.ts';
+	import CollectionView from '#lib/components/CollectionView.svelte';
+	import { albumItems } from '#lib/collections.ts';
+	import { sendAlbum } from '#lib/devices.ts';
+	import { artists, refreshLibrary, tracks } from '#lib/global.svelte.ts';
+	import { OPFS } from '#lib/opfs.ts';
+	import { title } from '#lib/store.ts';
 
 	let { data }: { data: { albumId: string } } = $props();
 

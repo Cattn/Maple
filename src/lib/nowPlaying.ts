@@ -1,7 +1,7 @@
 import { derived } from 'svelte/store';
 import type { Song } from './types';
 import { activeSong, audioPlayer, curTime, currentDuration, loopMode, shuffleEnabled } from './store';
-import type { ConnectCommand } from '$shared/types/connect';
+import type { ConnectCommand } from '#shared/types/connect.ts';
 import { remote, remotePosition, supports } from './connect';
 
 export const isRemote = derived(remote, (value) => !!value);

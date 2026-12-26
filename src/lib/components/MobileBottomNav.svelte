@@ -4,9 +4,9 @@
 	import { fade, scale } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import { prefersReducedMotion } from 'svelte/motion';
-	import { isLoggedIn } from '$lib/store';
-	import { createLibrary } from '$lib/library';
-	import { NAV_ICONS, NAV_ROUTES, isRouteActive } from '$lib/navigation';
+	import { isLoggedIn } from '#lib/store.ts';
+	import { createLibrary } from '#lib/library.ts';
+	import { NAV_ICONS, NAV_ROUTES, isRouteActive } from '#lib/navigation.ts';
 
 	const tabs = NAV_ROUTES.slice(0, 3);
 	const extras = NAV_ROUTES.slice(3);

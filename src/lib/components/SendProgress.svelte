@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Readable } from 'svelte/store';
 	import { LinearProgress } from 'm3-svelte';
-	import type { SendingProgress } from '$lib/devices';
+	import type { SendingProgress } from '#lib/devices.ts';
 
 	let { progress }: { progress: Readable<SendingProgress | undefined> } = $props();
 </script>

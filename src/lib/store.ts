@@ -1,10 +1,10 @@
-import { browser } from '$app/environment';
+import { browser } from '$app/env';
 //import { Peer } from 'peerjs';
 import { derived, get, writable } from 'svelte/store';
-import type { Friend, FriendRequests, MapleSocket, Song, User } from '$lib/types';
+import type { Friend, FriendRequests, MapleSocket, Song, User } from '#lib/types/index.ts';
 import { normalizeStats, stats, statsManager, type StatsSnapshot } from './stats';
 export { stats, statsManager };
-import { OPFS } from '$lib/opfs';
+import { OPFS } from '#lib/opfs.ts';
 import UserSettings from './preferences/usersettings';
 
 export type QueueSource = 'none' | 'album' | 'playlist' | 'artist' | 'tracks' | 'recent' | 'custom';

@@ -3,7 +3,7 @@
 	import { fly, fade } from 'svelte/transition';
 	import { easeEmphasizedDecel } from 'm3-svelte';
 	import { MediaQuery } from 'svelte/reactivity';
-	import { toasts } from '$lib/toast';
+	import { toasts } from '#lib/toast.ts';
 	import Snackbar from './Snackbar.svelte';
 
 	let { bottom = '1rem', right }: { bottom?: string; right?: string } = $props();

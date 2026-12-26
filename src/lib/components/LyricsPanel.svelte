@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { activeSong, audioPlayer, curTime } from '$lib/store';
-	import { seekTo } from '$lib/player';
-	import { press } from '$lib/playerUi';
-	import { activeLineIndex, isSynced } from '$lib/lyrics';
+	import { activeSong, audioPlayer, curTime } from '#lib/store.ts';
+	import { seekTo } from '#lib/player.ts';
+	import { press } from '#lib/playerUi.ts';
+	import { activeLineIndex, isSynced } from '#lib/lyrics.ts';
 
 	let { onClose, mobile = false }: { onClose: () => void; mobile?: boolean } = $props();
 

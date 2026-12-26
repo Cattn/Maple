@@ -10,7 +10,7 @@ import {
 	type TransferredPlaylistMetadata,
 	type TransferredTrackMetadata
 } from './types';
-import type { IceServer } from '$shared/types/peer';
+import type { IceServer } from '#shared/types/peer.ts';
 import { createSHA256 } from 'hash-wasm';
 import * as z from 'zod';
 

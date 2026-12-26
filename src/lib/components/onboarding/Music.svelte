@@ -3,10 +3,10 @@
 	import { flip } from 'svelte/animate';
 	import { cubicOut } from 'svelte/easing';
 	import { fade, fly } from 'svelte/transition';
-	import Artwork from '$lib/components/Artwork.svelte';
-	import WaveSeek from '$lib/components/WaveSeek.svelte';
-	import Shape from '$lib/components/wrapped/Shape.svelte';
-	import { albums, artists, tracks } from '$lib/global.svelte';
+	import Artwork from '#lib/components/Artwork.svelte';
+	import WaveSeek from '#lib/components/WaveSeek.svelte';
+	import Shape from '#lib/components/wrapped/Shape.svelte';
+	import { albums, artists, tracks } from '#lib/global.svelte.ts';
 	import {
 		createLibrary,
 		importProgress,
@@ -17,8 +17,8 @@
 		pickLibraryDirectory,
 		pickLibraryFolder,
 		type ImportedTrack
-	} from '$lib/library';
-	import { press } from '$lib/playerUi';
+	} from '#lib/library.ts';
+	import { press } from '#lib/playerUi.ts';
 	import { ICONS } from './types';
 
 	let canLink = $state(false);

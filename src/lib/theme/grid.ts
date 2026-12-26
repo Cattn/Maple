@@ -1,6 +1,6 @@
-import { browser } from '$app/environment';
+import { browser } from '$app/env';
 import { writable, get } from 'svelte/store';
-import { Settings } from '$lib/preferences/fetch';
+import { Settings } from '#lib/preferences/fetch.ts';
 
 export const GRID_COLUMN_OPTIONS = [4, 5, 6, 7, 8] as const;
 export const DEFAULT_GRID_COLUMNS = 6;

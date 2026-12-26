@@ -107,7 +107,7 @@ export function createMaple(
 		pingInterval: PING_INTERVAL_MS,
 		pingTimeout: PING_TIMEOUT_MS,
 		perMessageDeflate: false,
-		httpCompression: true
+		httpCompression: { threshold: 0 }
 	});
 	seedApps(db);
 	pruneTokens(db);

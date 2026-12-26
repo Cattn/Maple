@@ -10,18 +10,18 @@
 		loopMode,
 		queueState,
 		shuffleEnabled
-	} from '$lib/store';
-	import { next, previous, togglePlay, seekTo, toggleShuffle, toggleLoop } from '$lib/player';
-	import { PLAYER_ICONS as ICONS, describeQueueSource, formatTime, press } from '$lib/playerUi';
-	import { activeLineIndex, hasLyrics, isSynced } from '$lib/lyrics';
+	} from '#lib/store.ts';
+	import { next, previous, togglePlay, seekTo, toggleShuffle, toggleLoop } from '#lib/player.ts';
+	import { PLAYER_ICONS as ICONS, describeQueueSource, formatTime, press } from '#lib/playerUi.ts';
+	import { activeLineIndex, hasLyrics, isSynced } from '#lib/lyrics.ts';
 	import {
 		artworkSourceColor,
 		artworkVersion,
 		cachedFirstArtwork,
 		isGeneratedArtwork,
 		resolveFirstArtwork
-	} from '$lib/artwork';
-	import { schemeColors, themeSettings } from '$lib/theme/theme';
+	} from '#lib/artwork.ts';
+	import { schemeColors, themeSettings } from '#lib/theme/theme.ts';
 	import Artwork from './Artwork.svelte';
 	import WaveSeek from './WaveSeek.svelte';
 	import VolumeControl from './VolumeControl.svelte';

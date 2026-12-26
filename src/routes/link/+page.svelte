@@ -5,12 +5,12 @@
 	import { onMount } from 'svelte';
 	import { fly } from 'svelte/transition';
 	import { easeEmphasizedDecel } from 'm3-svelte';
-	import type { Scope } from '$shared/types/app';
-	import { authClient, loadSession } from '$lib/api/auth';
-	import { appDetails, IDENTITY, SCOPES, toScopes, type AppDetails } from '$lib/apps';
-	import AppIcon from '$lib/components/AppIcon.svelte';
-	import { press } from '$lib/playerUi';
-	import { SavedUser, title } from '$lib/store';
+	import type { Scope } from '#shared/types/app.ts';
+	import { authClient, loadSession } from '#lib/api/auth.ts';
+	import { appDetails, IDENTITY, SCOPES, toScopes, type AppDetails } from '#lib/apps.ts';
+	import AppIcon from '#lib/components/AppIcon.svelte';
+	import { press } from '#lib/playerUi.ts';
+	import { SavedUser, title } from '#lib/store.ts';
 
 	type DeviceError = {
 		status?: number;
@@ -122,7 +122,7 @@
 		if (!(await loadSession())) {
 			const next = page.url.pathname + page.url.search;
 			const login = `/login?next=${encodeURIComponent(next)}`;
-			void goto(resolve(...([login] as Parameters<typeof resolve>)), { replaceState: true });
+			void goto(resolve(...([login] as Parameters<typeof resolve>)), { replace: true });
 			return;
 		}
 		ready = true;

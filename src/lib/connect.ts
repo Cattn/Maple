@@ -1,6 +1,6 @@
-import { browser } from '$app/environment';
+import { browser } from '$app/env';
 import { derived, get, readable, writable } from 'svelte/store';
-import { toast } from '$lib/toast';
+import { toast } from '#lib/toast.ts';
 import type {
 	ArtworkRef,
 	ConnectCollection,
@@ -14,8 +14,8 @@ import type {
 	ConnectTrack,
 	ContinueResult,
 	ContinueSnapshot
-} from '$shared/types/connect';
-import type { OwnDevice } from '$shared/types/peer';
+} from '#shared/types/connect.ts';
+import type { OwnDevice } from '#shared/types/peer.ts';
 import type { MapleSocket, Song } from './types';
 import { accountDevices, expectOfferFrom, selfId, sendSongsTo } from './devices';
 import {
@@ -35,7 +35,7 @@ import {
 	saveTarget,
 	setRemoteSender,
 	type Timed
-} from './remote';
+} from './remotePlayer';
 import { localPlayer, replaceQueue } from './player';
 import { enqueue } from './queue';
 import { IMAGE_CHANGED_EVENT, OPFS, TRACKS_CHANGED_EVENT } from './opfs';

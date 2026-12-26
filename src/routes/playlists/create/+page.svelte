@@ -5,12 +5,12 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { v4 as uuidv4 } from 'uuid';
-	import CollectionView from '$lib/components/CollectionView.svelte';
-	import { generatedArtwork } from '$lib/artwork';
-	import { DEFAULT_PLAYLIST_NAME } from '$lib/collections';
-	import { refreshLibrary, tracks } from '$lib/global.svelte';
-	import { OPFS } from '$lib/opfs';
-	import { title } from '$lib/store';
+	import CollectionView from '#lib/components/CollectionView.svelte';
+	import { generatedArtwork } from '#lib/artwork.ts';
+	import { DEFAULT_PLAYLIST_NAME } from '#lib/collections.ts';
+	import { refreshLibrary, tracks } from '#lib/global.svelte.ts';
+	import { OPFS } from '#lib/opfs.ts';
+	import { title } from '#lib/store.ts';
 
 	const picked = new SvelteSet<string>();
 	let loaded = $state(false);

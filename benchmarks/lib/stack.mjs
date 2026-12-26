@@ -123,7 +123,6 @@ export async function buildApp(directory) {
 			'api',
 			'package.json',
 			'server.js',
-			'svelte.config.js',
 			'tsconfig.json',
 			'vite.config.ts'
 		])

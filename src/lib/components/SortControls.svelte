@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { PLAYER_ICONS, press } from '$lib/playerUi';
+	import { PLAYER_ICONS, press } from '#lib/playerUi.ts';
 	import SelectMenu from './SelectMenu.svelte';
 
 	let {

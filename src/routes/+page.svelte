@@ -1,29 +1,29 @@
 <script lang="ts">
-	import '$lib/components/onboarding/onboarding.css';
-	import '$lib/components/home/home.css';
+	import '#lib/components/onboarding/onboarding.css';
+	import '#lib/components/home/home.css';
 	import { onMount, untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
-	import { getSidePanelOpen } from '$lib/sidePanel';
-	import { fillScroller, markPosition } from '$lib/scroller';
+	import { getSidePanelOpen } from '#lib/sidePanel.ts';
+	import { fillScroller, markPosition } from '#lib/scroller.ts';
 	import { resolve } from '$app/paths';
-	import Banner from '$lib/components/home/Banner.svelte';
-	import CardRow from '$lib/components/home/CardRow.svelte';
-	import Decades from '$lib/components/home/Decades.svelte';
-	import Hero from '$lib/components/home/Hero.svelte';
-	import MixTile from '$lib/components/home/MixTile.svelte';
-	import PeoplePanel from '$lib/components/home/PeoplePanel.svelte';
-	import Recent from '$lib/components/home/Recent.svelte';
-	import SongRows from '$lib/components/home/SongRows.svelte';
-	import Week from '$lib/components/home/Week.svelte';
-	import WrappedBanner from '$lib/components/home/WrappedBanner.svelte';
-	import SearchField from '$lib/components/SearchField.svelte';
-	import { albums, artists, isLibraryLoaded, playlists, tracks } from '$lib/global.svelte';
-	import { friendActivity, searchLibrary, shuffleSongs, type Library } from '$lib/home';
-	import { buildHome } from '$lib/homeSections';
-	import { ICONS as GLYPHS } from '$lib/components/onboarding/types';
-	import { PLAYER_ICONS as ICONS, press } from '$lib/playerUi';
-	import { connectDevices } from '$lib/connect';
-	import { refreshFriends, refreshRequests } from '$lib/refreshFriends';
+	import Banner from '#lib/components/home/Banner.svelte';
+	import CardRow from '#lib/components/home/CardRow.svelte';
+	import Decades from '#lib/components/home/Decades.svelte';
+	import Hero from '#lib/components/home/Hero.svelte';
+	import MixTile from '#lib/components/home/MixTile.svelte';
+	import PeoplePanel from '#lib/components/home/PeoplePanel.svelte';
+	import Recent from '#lib/components/home/Recent.svelte';
+	import SongRows from '#lib/components/home/SongRows.svelte';
+	import Week from '#lib/components/home/Week.svelte';
+	import WrappedBanner from '#lib/components/home/WrappedBanner.svelte';
+	import SearchField from '#lib/components/SearchField.svelte';
+	import { albums, artists, isLibraryLoaded, playlists, tracks } from '#lib/global.svelte.ts';
+	import { friendActivity, searchLibrary, shuffleSongs, type Library } from '#lib/home.ts';
+	import { buildHome } from '#lib/homeSections.ts';
+	import { ICONS as GLYPHS } from '#lib/components/onboarding/types.ts';
+	import { PLAYER_ICONS as ICONS, press } from '#lib/playerUi.ts';
+	import { connectDevices } from '#lib/connect.ts';
+	import { refreshFriends, refreshRequests } from '#lib/refreshFriends.ts';
 	import {
 		friends,
 		isLoggedIn,
@@ -32,8 +32,8 @@
 		stats,
 		statsLoaded,
 		title
-	} from '$lib/store';
-	import { WRAPPED_MIN_MINUTES } from '$lib/wrapped';
+	} from '#lib/store.ts';
+	import { WRAPPED_MIN_MINUTES } from '#lib/wrapped.ts';
 
 	const PEOPLE_KEY = 'maple.home.people';
 

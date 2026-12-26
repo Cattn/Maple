@@ -55,8 +55,8 @@
 </script>
 
 <script lang="ts">
-	import type { ArtworkKind } from '$shared/types/connect';
-	import { artworkKey, remoteArtwork, requestArtwork } from '$lib/connect';
+	import type { ArtworkKind } from '#shared/types/connect.ts';
+	import { artworkKey, remoteArtwork, requestArtwork } from '#lib/connect.ts';
 	import Artwork from './Artwork.svelte';
 
 	let {

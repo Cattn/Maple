@@ -9,12 +9,12 @@ import {
 	topArtists,
 	type HomeCard,
 	type Library
-} from '$lib/home';
-import { buildMixes, libraryDecades, savedMixes } from '$lib/mixes';
-import { viewSong } from '$lib/nowPlaying';
-import { savedSession, sourceVisits } from '$lib/session';
-import { queueState, recentlyPlayed, stats } from '$lib/store';
-import type { Song } from '$lib/types';
+} from '#lib/home.ts';
+import { buildMixes, libraryDecades, savedMixes } from '#lib/mixes.ts';
+import { viewSong } from '#lib/nowPlaying.ts';
+import { savedSession, sourceVisits } from '#lib/session.ts';
+import { queueState, recentlyPlayed, stats } from '#lib/store.ts';
+import type { Song } from '#lib/types/index.ts';
 
 export function buildHome(library: Library) {
 	const { tracks, albums, artists } = library;

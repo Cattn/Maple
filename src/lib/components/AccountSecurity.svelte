@@ -4,10 +4,10 @@
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { slide } from 'svelte/transition';
-	import { toast } from '$lib/toast';
+	import { toast } from '#lib/toast.ts';
 	import type { Passkey } from '@better-auth/passkey';
-	import { authClient, errorMessage, signOut, verifiedURL, type AuthError } from '$lib/api/auth';
-	import { emailSchema, firstIssue, passwordSchema } from '$shared/validation/account';
+	import { authClient, errorMessage, signOut, verifiedURL, type AuthError } from '#lib/api/auth.ts';
+	import { emailSchema, firstIssue, passwordSchema } from '#shared/validation/account.ts';
 
 	const inputClass =
 		'bg-surface text-on-surface placeholder:text-on-surface-variant/60 ring-outline-variant focus:ring-primary w-full rounded-xl px-3.5 py-2.5 text-sm ring-1 transition focus:ring-2 focus:outline-none';

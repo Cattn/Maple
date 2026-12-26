@@ -3,9 +3,9 @@
 </script>
 
 <script lang="ts">
-	import { viewVolume } from '$lib/nowPlaying';
-	import { setVolumeLevel } from '$lib/player';
-	import { PLAYER_ICONS as ICONS, press } from '$lib/playerUi';
+	import { viewVolume } from '#lib/nowPlaying.ts';
+	import { setVolumeLevel } from '#lib/player.ts';
+	import { PLAYER_ICONS as ICONS, press } from '#lib/playerUi.ts';
 
 	let { responsive = false }: { responsive?: boolean } = $props();
 

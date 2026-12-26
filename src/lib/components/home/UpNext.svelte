@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import type { Song } from '$lib/types';
+	import type { Song } from '#lib/types/index.ts';
 
 	export type Upcoming = {
 		track: Pick<Song, 'id' | 'title' | 'artist' | 'album' | 'duration'> & { image?: string | Blob };
@@ -9,9 +9,9 @@
 </script>
 
 <script lang="ts">
-	import Artwork from '$lib/components/Artwork.svelte';
-	import RemoteArtwork from '$lib/components/RemoteArtwork.svelte';
-	import { formatTime } from '$lib/playerUi';
+	import Artwork from '#lib/components/Artwork.svelte';
+	import RemoteArtwork from '#lib/components/RemoteArtwork.svelte';
+	import { formatTime } from '#lib/playerUi.ts';
 
 	let {
 		heading,

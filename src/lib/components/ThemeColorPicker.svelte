@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { browser } from '$app/environment';
+	import { browser } from '$app/env';
 	import { onDestroy } from 'svelte';
-	import { DEFAULT_SOURCE_COLOR, THEME_PRESETS } from '$lib/theme/theme';
+	import { DEFAULT_SOURCE_COLOR, THEME_PRESETS } from '#lib/theme/theme.ts';
 
 	let {
 		value,

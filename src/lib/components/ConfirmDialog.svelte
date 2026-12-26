@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Button, Dialog } from 'm3-svelte';
-	import { confirmState, settleConfirm } from '$lib/confirm.svelte';
+	import { confirmState, settleConfirm } from '#lib/confirm.svelte.ts';
 
 	let open = $state(false);
 	let headline = $state('');

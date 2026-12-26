@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import Artwork from '$lib/components/Artwork.svelte';
-	import { countSongs } from '$lib/home';
-	import { mixSlug, type Decade } from '$lib/mixes';
+	import Artwork from '#lib/components/Artwork.svelte';
+	import { countSongs } from '#lib/home.ts';
+	import { mixSlug, type Decade } from '#lib/mixes.ts';
 
 	let { decades }: { decades: Decade[] } = $props();
 

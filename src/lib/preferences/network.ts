@@ -4,8 +4,8 @@ import {
 	socketEnabled,
 	switchMode,
 	switchToasts
-} from '$lib/store';
-import { clearTransferHistory } from '$lib/transferHistory';
+} from '#lib/store.ts';
+import { clearTransferHistory } from '#lib/transferHistory.ts';
 import { Settings } from './fetch';
 import UserSettings from './usersettings';
 

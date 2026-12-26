@@ -5,15 +5,15 @@
 	import { Button, Dialog, LinearProgress } from 'm3-svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import type { TransferFile } from '$shared/types/peer';
-	import { DEVICE_PROTOCOL } from '$shared/types/peer';
-	import { OPFS } from '$lib/opfs';
-	import { IFS } from '$lib/ifs';
-	import UserSettings, { INTERNAL_LOCATION } from '$lib/preferences/usersettings';
-	import { openTrackFile } from '$lib/library';
-	import { friends, isLoggedIn, onlineFriends, p2pEnabled, socketEnabled } from '$lib/store';
-	import { SERVER } from '$lib/api/server';
-	import type { Friend } from '$lib/types';
+	import type { TransferFile } from '#shared/types/peer.ts';
+	import { DEVICE_PROTOCOL } from '#shared/types/peer.ts';
+	import { OPFS } from '#lib/opfs.ts';
+	import { IFS } from '#lib/ifs.ts';
+	import UserSettings, { INTERNAL_LOCATION } from '#lib/preferences/usersettings.ts';
+	import { openTrackFile } from '#lib/library.ts';
+	import { friends, isLoggedIn, onlineFriends, p2pEnabled, socketEnabled } from '#lib/store.ts';
+	import { SERVER } from '#lib/api/urls.ts';
+	import type { Friend } from '#lib/types/index.ts';
 	import AppIcon from './AppIcon.svelte';
 	import DeviceMessage from './DeviceMessage.svelte';
 	import SelectMenu from './SelectMenu.svelte';
@@ -49,7 +49,7 @@
 		type BatchDuplicateChoice,
 		type IncomingBatch,
 		type SendTarget
-	} from '$lib/devices';
+	} from '#lib/devices.ts';
 
 	/**
 	 * One track another device is sending to this one. This device's own sends are toasts (see

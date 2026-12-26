@@ -1,6 +1,6 @@
-import type { Album, Artist, Song } from '$lib/types';
-import type { StatsSnapshot } from '$lib/stats';
-import { generatedArtwork, isGeneratedArtwork } from '$lib/artwork';
+import type { Album, Artist, Song } from '#lib/types/index.ts';
+import type { StatsSnapshot } from '#lib/stats.ts';
+import { generatedArtwork, isGeneratedArtwork } from '#lib/artwork.ts';
 
 export type WrappedSong = {
 	id: string;

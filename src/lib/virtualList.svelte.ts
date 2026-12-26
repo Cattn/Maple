@@ -1,5 +1,5 @@
 import { tick, untrack } from 'svelte';
-import { findScrollers } from '$lib/scroller';
+import { findScrollers } from '#lib/scroller.ts';
 
 const OVERSCAN = 480;
 const LEAD = '';

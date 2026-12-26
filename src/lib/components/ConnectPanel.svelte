@@ -4,9 +4,9 @@
 	import { untrack } from 'svelte';
 	import { fade, fly, slide } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
-	import type { ConnectCollection, ConnectQueryResult, ConnectTrack } from '$shared/types/connect';
-	import { activeSong, audioPlayer, connectEnabled, isLoggedIn, socketEnabled } from '$lib/store';
-	import { accountDevices, selfId } from '$lib/devices';
+	import type { ConnectCollection, ConnectQueryResult, ConnectTrack } from '#shared/types/connect.ts';
+	import { activeSong, audioPlayer, connectEnabled, isLoggedIn, socketEnabled } from '#lib/store.ts';
+	import { accountDevices, selfId } from '#lib/devices.ts';
 	import {
 		connectDevices,
 		connectTarget,
@@ -18,12 +18,12 @@
 		remoteLibraries,
 		sendCommand,
 		type ConnectDevice
-	} from '$lib/connect';
-	import { PLAYER_ICONS as ICONS, deviceIcon, formatTime, press } from '$lib/playerUi';
-	import { canControl } from '$lib/nowPlaying';
+	} from '#lib/connect.ts';
+	import { PLAYER_ICONS as ICONS, deviceIcon, formatTime, press } from '#lib/playerUi.ts';
+	import { canControl } from '#lib/nowPlaying.ts';
 	import AppIcon from './AppIcon.svelte';
 	import RemoteArtwork from './RemoteArtwork.svelte';
-	import { switchDevice } from '$lib/switching';
+	import { switchDevice } from '#lib/switching.ts';
 
 	let { onClose, mobile = false }: { onClose: () => void; mobile?: boolean } = $props();
 

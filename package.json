@@ -3,6 +3,11 @@
 	"private": true,
 	"version": "0.0.1",
 	"type": "module",
+	"imports": {
+		"#lib/*": "./src/lib/*",
+		"#shared/types/*": "./api/types/*",
+		"#shared/validation/*": "./api/validation/*"
+	},
 	"scripts": {
 		"dev": "vite dev",
 		"build": "vite build",
@@ -24,6 +29,7 @@
 		"@typescript-eslint/parser": "^8.77.0",
 		"eslint": "^9.39.2",
 		"eslint-plugin-svelte": "^3.24.1",
+		"magicast": "^0.5.5",
 		"prettier": "^3.7.4",
 		"prettier-plugin-svelte": "^3.4.1",
 		"prettier-plugin-tailwindcss": "^0.7.2",

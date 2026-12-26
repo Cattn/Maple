@@ -1,23 +1,23 @@
 <script lang="ts">
-	import '$lib/components/wrapped/wrapped.css';
-	import '$lib/components/onboarding/onboarding.css';
+	import '#lib/components/wrapped/wrapped.css';
+	import '#lib/components/onboarding/onboarding.css';
 	import { onMount, tick, type Component } from 'svelte';
 	import { cubicOut, quintInOut } from 'svelte/easing';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import Account from '$lib/components/onboarding/Account.svelte';
-	import Backdrop from '$lib/components/onboarding/Backdrop.svelte';
-	import Dock from '$lib/components/onboarding/Dock.svelte';
-	import Look from '$lib/components/onboarding/Look.svelte';
-	import Music from '$lib/components/onboarding/Music.svelte';
-	import Ready from '$lib/components/onboarding/Ready.svelte';
-	import Welcome from '$lib/components/onboarding/Welcome.svelte';
-	import { ICONS, STEP_IDS, type StepId } from '$lib/components/onboarding/types';
-	import { tracks } from '$lib/global.svelte';
-	import { importNotices, importProgress } from '$lib/library';
-	import { PLAYER_ICONS } from '$lib/playerUi';
-	import { isLoggedIn, title } from '$lib/store';
+	import Account from '#lib/components/onboarding/Account.svelte';
+	import Backdrop from '#lib/components/onboarding/Backdrop.svelte';
+	import Dock from '#lib/components/onboarding/Dock.svelte';
+	import Look from '#lib/components/onboarding/Look.svelte';
+	import Music from '#lib/components/onboarding/Music.svelte';
+	import Ready from '#lib/components/onboarding/Ready.svelte';
+	import Welcome from '#lib/components/onboarding/Welcome.svelte';
+	import { ICONS, STEP_IDS, type StepId } from '#lib/components/onboarding/types.ts';
+	import { tracks } from '#lib/global.svelte.ts';
+	import { importNotices, importProgress } from '#lib/library.ts';
+	import { PLAYER_ICONS } from '#lib/playerUi.ts';
+	import { isLoggedIn, title } from '#lib/store.ts';
 
 	type Step = {
 		id: StepId;
@@ -41,7 +41,7 @@
 	};
 	const STEPS: Step[] = STEP_IDS.map((id) => ({ id, ...DETAILS[id] }));
 
-	const stepIndex = (url: URL) =>
+	const stepIndex = (url: typeof page.url) =>
 		Math.max(
 			0,
 			STEPS.findIndex((step) => step.id === url.searchParams.get('step'))
@@ -74,10 +74,10 @@
 	let direction = $state<1 | -1>(1);
 	let stage: HTMLElement;
 
-	const navigate = (path: string, replaceState = false) =>
+	const navigate = (path: string, replace = false) =>
 		goto(resolve(...([path] as Parameters<typeof resolve>)), {
-			replaceState,
-			keepFocus: path.startsWith('/onboard')
+			replace,
+			reset: !path.startsWith('/onboard')
 		});
 	const stepPath = (id: StepId) => (id === 'welcome' ? '/onboard' : `/onboard?step=${id}`);
 
@@ -86,8 +86,8 @@
 		direction = stepIndex(to.url) >= stepIndex(from.url) ? 1 : -1;
 	});
 
-	async function go(target: number, replaceState = false) {
-		await navigate(stepPath(STEPS[target].id), replaceState);
+	async function go(target: number, replace = false) {
+		await navigate(stepPath(STEPS[target].id), replace);
 		await tick();
 		stage
 			.querySelector<HTMLElement>(`[data-step="${STEPS[target].id}"] h1`)

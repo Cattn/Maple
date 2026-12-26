@@ -2,20 +2,20 @@
 	import { untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { resolve } from '$app/paths';
-	import AppIcon from '$lib/components/AppIcon.svelte';
-	import Shape from '$lib/components/wrapped/Shape.svelte';
-	import { ICONS as GLYPHS } from '$lib/components/onboarding/types';
-	import { UserManager } from '$lib/api/UserManager';
-	import { SERVER } from '$lib/api/server';
-	import { connectDevices, connectTarget, matchTracks } from '$lib/connect';
-	import { countSongs, friendActivity, playInAlbum, shortAgo, type Library } from '$lib/home';
-	import { viewPlaying, viewSong } from '$lib/nowPlaying';
-	import { PLAYER_ICONS as ICONS, deviceIcon, press } from '$lib/playerUi';
-	import { refreshFriends, refreshRequests } from '$lib/refreshFriends';
-	import { friends, isLoggedIn, pendingRequests } from '$lib/store';
-	import { switchDevice } from '$lib/switching';
-	import { toast } from '$lib/toast';
-	import type { Profile, Song } from '$lib/types';
+	import AppIcon from '#lib/components/AppIcon.svelte';
+	import Shape from '#lib/components/wrapped/Shape.svelte';
+	import { ICONS as GLYPHS } from '#lib/components/onboarding/types.ts';
+	import { UserManager } from '#lib/api/UserManager.ts';
+	import { SERVER } from '#lib/api/urls.ts';
+	import { connectDevices, connectTarget, matchTracks } from '#lib/connect.ts';
+	import { countSongs, friendActivity, playInAlbum, shortAgo, type Library } from '#lib/home.ts';
+	import { viewPlaying, viewSong } from '#lib/nowPlaying.ts';
+	import { PLAYER_ICONS as ICONS, deviceIcon, press } from '#lib/playerUi.ts';
+	import { refreshFriends, refreshRequests } from '#lib/refreshFriends.ts';
+	import { friends, isLoggedIn, pendingRequests } from '#lib/store.ts';
+	import { switchDevice } from '#lib/switching.ts';
+	import { toast } from '#lib/toast.ts';
+	import type { Profile, Song } from '#lib/types/index.ts';
 
 	let { library, now }: { library: Library; now: number } = $props();
 

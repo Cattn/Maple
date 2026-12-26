@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { PLAYER_ICONS } from '$lib/playerUi';
+	import { PLAYER_ICONS } from '#lib/playerUi.ts';
 
 	let {
 		value = $bindable(''),

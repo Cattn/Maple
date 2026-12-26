@@ -1,6 +1,6 @@
-import { request } from '$lib/api/UserManager';
-import type { OwnApp } from '$shared/types/app';
-import type { AppInput } from '$shared/validation/app';
+import { request } from '#lib/api/UserManager.ts';
+import type { OwnApp } from '#shared/types/app.ts';
+import type { AppInput } from '#shared/validation/app.ts';
 
 type Result<T> = { data: T; error?: undefined } | { data?: undefined; error: string };
 

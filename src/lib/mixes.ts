@@ -1,13 +1,13 @@
 import { get, writable } from 'svelte/store';
 import { v4 as uuidv4 } from 'uuid';
-import { browser } from '$app/environment';
-import type { Playlist, Song } from '$lib/types';
-import { generatedArtwork, isGeneratedArtwork } from '$lib/artwork';
-import { refreshLibrary } from '$lib/global.svelte';
-import { countSongs, DAY, dailyShuffle, type History } from '$lib/home';
-import { OPFS } from '$lib/opfs';
-import { startPlayback } from '$lib/player';
-import { shuffleEnabled } from '$lib/store';
+import { browser } from '$app/env';
+import type { Playlist, Song } from '#lib/types/index.ts';
+import { generatedArtwork, isGeneratedArtwork } from '#lib/artwork.ts';
+import { refreshLibrary } from '#lib/global.svelte.ts';
+import { countSongs, DAY, dailyShuffle, type History } from '#lib/home.ts';
+import { OPFS } from '#lib/opfs.ts';
+import { startPlayback } from '#lib/player.ts';
+import { shuffleEnabled } from '#lib/store.ts';
 
 export type Mix = { id: string; title: string; caption: string; songs: Song[]; cover?: Song };
 export type SavedMix = { id: string; at: number };

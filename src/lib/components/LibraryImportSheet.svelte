@@ -11,7 +11,7 @@
 		isWebkitDirectorySupported,
 		pickLibraryDirectory,
 		pickLibraryFolder
-	} from '$lib/library';
+	} from '#lib/library.ts';
 
 	type ImportMode = 'link' | 'copy';
 

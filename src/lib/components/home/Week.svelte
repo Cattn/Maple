@@ -1,6 +1,6 @@
 <script lang="ts">
-	import type { WeekDay } from '$lib/home';
-	import { formatTotal } from '$lib/playerUi';
+	import type { WeekDay } from '#lib/home.ts';
+	import { formatTotal } from '#lib/playerUi.ts';
 
 	let { days }: { days: WeekDay[] } = $props();
 

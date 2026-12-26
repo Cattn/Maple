@@ -1,12 +1,12 @@
 import { derived, writable, get, type Readable, type Writable } from 'svelte/store';
-import { toast } from '$lib/toast';
+import { toast } from '#lib/toast.ts';
 import { v4 as uuidv4, validate as isUuid } from 'uuid';
 
-import type { DeviceType, IceServer, OwnDevice, PeerClientEvents, TransferBatch } from '$shared/types/peer';
-import { DEVICE_PROTOCOL, senderPeerId } from '$shared/types/peer';
-import type { TransferBatchTrack, TransferEnded, TransferFile } from '$shared/types/peer';
-import type { TransferOffer, TransferReply, ManifestReply } from '$shared/types/peer';
-import type { AppTrackRequest, TrackRequestReply } from '$shared/types/peer';
+import type { DeviceType, IceServer, OwnDevice, PeerClientEvents, TransferBatch } from '#shared/types/peer.ts';
+import { DEVICE_PROTOCOL, senderPeerId } from '#shared/types/peer.ts';
+import type { TransferBatchTrack, TransferEnded, TransferFile } from '#shared/types/peer.ts';
+import type { TransferOffer, TransferReply, ManifestReply } from '#shared/types/peer.ts';
+import type { AppTrackRequest, TrackRequestReply } from '#shared/types/peer.ts';
 
 import type { DataConnection, Peer } from 'peerjs';
 import {
@@ -23,7 +23,7 @@ import {
 	type TransferredTrackMetadata as Meta
 } from './types';
 import type { DuplicateChoice } from './library';
-import { PEER_SERVER } from './api/server';
+import { PEER_SERVER } from './api/urls';
 import DeviceMessage from './components/DeviceMessage.svelte';
 import SendProgress from './components/SendProgress.svelte';
 import { browser } from '$app/env';

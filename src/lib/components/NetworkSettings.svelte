@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { Switch } from 'm3-svelte';
-	import { IFS } from '$lib/ifs';
-	import type { NetworkSettings } from '$lib/preferences/network';
-	import { INTERNAL_LOCATION } from '$lib/preferences/usersettings';
-	import { isLoggedIn } from '$lib/store';
+	import { IFS } from '#lib/ifs.ts';
+	import type { NetworkSettings } from '#lib/preferences/network.ts';
+	import { INTERNAL_LOCATION } from '#lib/preferences/usersettings.ts';
+	import { isLoggedIn } from '#lib/store.ts';
 	import SelectMenu from './SelectMenu.svelte';
 
 	let { values = $bindable(), onmanageapps }: { values: NetworkSettings; onmanageapps: () => void } =
