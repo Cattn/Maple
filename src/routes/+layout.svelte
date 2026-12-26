@@ -8,6 +8,7 @@
 	import { title, loadPreferencesStore, appUpdateReady, activeSong } from '$lib/store';
 	import { seekBy, togglePlay } from '$lib/player';
 	import { loadSession } from '$lib/api/auth';
+	import { SERVER } from '$lib/api/server';
 	import { onMount } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { Snackbar } from 'm3-svelte';
@@ -17,7 +18,7 @@
 	import { base, resolve } from '$app/paths';
 	import { page } from '$app/stores';
 	import '$lib/socketManager';
-	import { dev } from '$app/environment';
+	import { browser, dev } from '$app/environment';
 	import Snackbars from '$lib/components/Snackbars.svelte';
 	import { createLibrary } from '$lib/library';
 	import LibraryImportSheet from '$lib/components/LibraryImportSheet.svelte';
@@ -29,14 +30,27 @@
 	import ConnectPanel from '$lib/components/ConnectPanel.svelte';
 	import { hasLyrics } from '$lib/lyrics';
 	import { startRadio } from '$lib/radio';
+	import { startSession } from '$lib/session';
+	import { setSidePanelOpen } from '$lib/sidePanel';
 
 	let { children, data } = $props();
+	const initialSession = browser ? loadSession() : null;
+	const apiOrigin = (() => {
+		try {
+			const url = new URL(SERVER);
+			return url.protocol === 'http:' || url.protocol === 'https:' ? url.origin : null;
+		} catch {
+			return null;
+		}
+	})();
+	const preconnectApi = $derived(apiOrigin !== null && apiOrigin !== $page.url.origin);
 	let lyricsOpen = $state(false);
 	let queueOpen = $state(false);
 	let connectOpen = $state(false);
 	const showLyrics = $derived(lyricsOpen && hasLyrics($activeSong));
 	const onboarding = $derived($page.url.pathname === '/onboard');
 	const showSidePanel = $derived(!onboarding && (queueOpen || showLyrics || connectOpen));
+	setSidePanelOpen(() => showSidePanel);
 	const immersiveMobile = $derived(onboarding || $page.url.pathname === '/wrapped');
 	const desktopLayout = new MediaQuery('min-width: 768px');
 	const mobileToastOffset = $derived({
@@ -105,6 +119,8 @@
 
 	onMount(() => startRadio());
 
+	onMount(() => startSession());
+
 	onMount(() => {
 		const refreshSession = () => {
 			if (
@@ -153,7 +169,7 @@
 			goto(resolve('/onboard'));
 		}
 
-		await loadSession();
+		await (initialSession ?? loadSession());
 	});
 </script>
 
@@ -186,6 +202,10 @@
 <svelte:window onkeydown={handleKeydown} />
 
 <svelte:head>
+	{#if preconnectApi && apiOrigin}
+		<link rel="preconnect" href={apiOrigin} crossorigin="anonymous" />
+		<link rel="dns-prefetch" href={apiOrigin} />
+	{/if}
 	<link rel="manifest" href={`${base}/${dev ? 'manifest.json' : 'manifest.webmanifest'}`} />
 	<title>{$title}</title>
 </svelte:head>

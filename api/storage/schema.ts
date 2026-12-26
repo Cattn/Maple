@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import { hashPicture } from './pictures.js';
 
 export const schema = readFileSync(new URL('schema.sql', import.meta.url), 'utf8');
 export const tables = {
@@ -285,6 +286,33 @@ const upgrades = [
 	WHEN NOT EXISTS (SELECT 1 FROM auth_oauth_refresh_token WHERE "referenceId" = OLD."referenceId")
 	BEGIN
 		DELETE FROM auth_app_link WHERE "id" = OLD."referenceId";
+	END;`,
+	`CREATE TABLE discord_accounts (
+		"userId" text not null primary key references auth_user ("id") on delete cascade,
+		"name" text not null,
+		"tokens" text not null,
+		"session" text
+	);`,
+	`CREATE TABLE discord_accounts_v7 (
+		"userId" text not null references auth_user ("id") on delete cascade,
+		"discordId" text not null,
+		"name" text not null,
+		"tokens" text not null,
+		"session" text,
+		primary key ("userId", "discordId")
+	);
+	INSERT INTO discord_accounts_v7 (rowid, "userId", "discordId", name, tokens, session)
+		SELECT rowid, "userId", name, name, tokens, session FROM discord_accounts;
+	DROP TABLE discord_accounts;
+	ALTER TABLE discord_accounts_v7 RENAME TO discord_accounts;`,
+	`ALTER TABLE users ADD COLUMN pfp_hash TEXT;
+	UPDATE users SET pfp_hash = hash_picture(pfp) WHERE pfp IS NOT NULL;
+	CREATE INDEX users_profile ON users(id, username, name, listening_visibility, pfp_hash);
+	CREATE INDEX live_status_listening ON live_status(user_id, playing, artwork_id);
+	CREATE TRIGGER users_pfp_changed AFTER UPDATE OF pfp ON users
+	WHEN NEW.pfp_hash IS OLD.pfp_hash AND NEW.pfp IS NOT OLD.pfp
+	BEGIN
+		UPDATE users SET pfp_hash = NULL WHERE rowid = NEW.rowid;
 	END;`
 ];
 
@@ -295,6 +323,7 @@ export function readVersion(database: DatabaseSync) {
 }
 
 export function upgradeSchema(database: DatabaseSync, from: number, to = currentVersion) {
+	database.function('hash_picture', { deterministic: true }, hashPicture);
 	for (let version = from + 1; version <= to; version++) {
 		const sql = upgrades[version - 2];
 		if (!sql) throw new Error(`No SQLite upgrade to schema version ${version}.`);

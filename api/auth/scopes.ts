@@ -4,7 +4,11 @@ export const appScopes = [
 	'listening:read',
 	'listening:write',
 	'connect:device',
-	'connect:remote'
+	'connect:remote',
+	'transfer:receive',
+	'transfer:automatic',
+	'transfer:send',
+	'transfer:add'
 ] as const;
 
 export type Scope = (typeof appScopes)[number];

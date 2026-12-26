@@ -21,6 +21,7 @@
 	import { next, previous, togglePlay, seekTo, toggleShuffle, toggleLoop } from '$lib/player';
 	import { PLAYER_ICONS as ICONS, describeQueueSource, formatTime, press } from '$lib/playerUi';
 	import { page } from '$app/state';
+	import { untrack } from 'svelte';
 	import { fly, fade } from 'svelte/transition';
 	import { easeEmphasizedDecel, easeEmphasizedAccel } from 'm3-svelte';
 
@@ -28,6 +29,8 @@
 	const DISMISS_THRESHOLD = 120;
 	const RING_RADIUS = 21;
 	const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
+	const RING_STEP = 0.1;
+	const RING_GLIDE = 1.5;
 
 	let lyricsOpen = $state(false);
 	let queueOpen = $state(false);
@@ -56,6 +59,17 @@
 	const fraction = $derived(
 		duration > 0 && Number.isFinite(duration) ? Math.min(1, Math.max(0, progress / duration)) : 0
 	);
+	let ringOffset = $state(RING_LENGTH);
+	let ringGlide = $state(false);
+
+	$effect.pre(() => {
+		const target = RING_LENGTH * (1 - fraction);
+		const distance = Math.abs(target - untrack(() => ringOffset));
+		if (distance < RING_STEP && fraction > 0 && fraction < 1) return;
+		ringGlide = distance > RING_GLIDE;
+		ringOffset = target;
+	});
+
 	const showLyricsButton = $derived(!$isRemote && hasLyrics($activeSong));
 	const stackOpen = $derived(queueOpen || connectOpen || (lyricsOpen && showLyricsButton));
 	const playingFrom = $derived(
@@ -451,12 +465,12 @@
 				<svg class="progress-ring" viewBox="0 0 48 48" aria-hidden="true">
 					<circle class="ring-track" cx="24" cy="24" r={RING_RADIUS} />
 					<circle
-						class="ring-fill"
+						class={['ring-fill', ringGlide && 'glide']}
 						cx="24"
 						cy="24"
 						r={RING_RADIUS}
 						stroke-dasharray={RING_LENGTH}
-						stroke-dashoffset={RING_LENGTH * (1 - fraction)}
+						stroke-dashoffset={ringOffset}
 					/>
 				</svg>
 				<span class="mini-play-core">
@@ -702,6 +716,9 @@
 	.ring-fill {
 		stroke: rgb(var(--m3-scheme-primary));
 		stroke-linecap: round;
+	}
+
+	.ring-fill.glide {
 		transition: stroke-dashoffset 250ms linear;
 	}
 

@@ -13,52 +13,36 @@
 	const GAP = 6;
 	const AMPLITUDE = 3;
 	const WAVELENGTH = 36;
+	const PERIOD = 400 * Math.PI;
+	const START = STROKE / 2;
 
 	let trackEl = $state<HTMLDivElement | null>(null);
 	let width = $state(0);
-	let amplitude = $state(0);
-	let phase = $state(0);
 	let dragging = $state(false);
 
 	const known = $derived(max > 0 && Number.isFinite(max));
 	const seekable = $derived(known && !!onseek);
 	const fraction = $derived(known ? Math.min(1, Math.max(0, value / max)) : 0);
 
-	$effect(() => {
-		const target = playing && width > 0 ? 1 : 0;
-		let frame = 0;
-		let last = performance.now();
-		const tick = (now: number) => {
-			const dt = Math.min(64, now - last);
-			last = now;
-			amplitude += (target - amplitude) * Math.min(1, dt / 140);
-			if (Math.abs(target - amplitude) < 0.01) amplitude = target;
-			if (target > 0) phase = (phase + dt * 0.005) % (Math.PI * 2);
-			if (target > 0 || amplitude !== target) frame = requestAnimationFrame(tick);
-		};
-		frame = requestAnimationFrame(tick);
-		return () => cancelAnimationFrame(frame);
-	});
-
 	const thumbX = $derived(
 		Math.min(Math.max(fraction * width, STROKE / 2), Math.max(width - STROKE / 2, STROKE / 2))
 	);
 
+	const waveEnd = $derived(thumbX - GAP);
 	const wavePath = $derived.by(() => {
-		const start = STROKE / 2;
-		const end = thumbX - GAP;
-		if (end <= start) return '';
-		const mid = WAVE_HEIGHT / 2;
-		const amp = AMPLITUDE * amplitude;
+		if (width <= 0) return '';
 		const k = (Math.PI * 2) / WAVELENGTH;
 		let d = '';
-		for (let x = start; ; x = Math.min(x + 2, end)) {
-			const y = mid + amp * Math.sin(x * k - phase);
-			d += `${d ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(2)}`;
-			if (x >= end) break;
+		for (let x = 0; x <= width + WAVELENGTH; x += 2) {
+			d += `${d ? 'L' : 'M'}${x} ${(WAVE_HEIGHT / 2 + AMPLITUDE * Math.sin(x * k)).toFixed(2)}`;
 		}
 		return d;
 	});
+
+	function capDelay(x: number) {
+		const turns = 0.25 - x / WAVELENGTH;
+		return (Math.floor(turns) - turns) * PERIOD;
+	}
 
 	function seekFromPointer(event: PointerEvent) {
 		if (!trackEl || !seekable) return;
@@ -92,7 +76,7 @@
 </script>
 
 <div
-	class={['seek', dragging && 'dragging', !seekable && 'disabled']}
+	class={['seek', playing && 'playing', dragging && 'dragging', !seekable && 'disabled']}
 	role="presentation"
 	onpointerdown={handleDown}
 	onpointermove={handleMove}
@@ -108,15 +92,33 @@
 			min={0}
 			max={known ? max : 0}
 			step={1}
-			{value}
+			value={Math.round(value)}
 			disabled={!seekable}
 			oninput={(e) => onseek?.(Number(e.currentTarget.value))}
 		/>
-		<svg class="wave" {width} height={WAVE_HEIGHT} aria-hidden="true">
-			{#if wavePath}
-				<path d={wavePath} />
-			{/if}
-		</svg>
+		<div
+			class={['wave', waveEnd <= START && 'empty']}
+			style:--wave-length="{WAVELENGTH}px"
+			style:--wave-height="{AMPLITUDE}px"
+			style:--wave-period="{PERIOD}ms"
+			aria-hidden="true"
+		>
+			<div class="played" style:left="{START}px" style:width="{Math.max(0, waveEnd - START)}px">
+				<svg
+					style:left="{-WAVELENGTH - START}px"
+					width={width + WAVELENGTH}
+					height={WAVE_HEIGHT}
+				>
+					<path d={wavePath} />
+				</svg>
+			</div>
+			<span class="cap" style:left="0px" style:animation-delay="{capDelay(START)}ms"></span>
+			<span
+				class="cap"
+				style:left="{Math.max(0, waveEnd - START)}px"
+				style:animation-delay="{capDelay(waveEnd)}ms"
+			></span>
+		</div>
 		{#if thumbX + GAP < width - STROKE}
 			<span class="rest" style:left="{fraction > 0 ? thumbX + GAP : 0}px" aria-hidden="true"></span>
 		{/if}
@@ -140,6 +142,7 @@
 	.inner {
 		position: relative;
 		height: 1.25rem;
+		contain: layout size style;
 	}
 
 	input {
@@ -152,20 +155,93 @@
 		pointer-events: none;
 	}
 
-	.wave {
-		position: absolute;
-		top: 0;
-		left: 0;
-		overflow: visible;
-		pointer-events: none;
+	@property --wave-amplitude {
+		syntax: '<number>';
+		inherits: true;
+		initial-value: 0.001;
 	}
 
-	.wave path {
+	.wave {
+		--wave-amplitude: 0.001;
+		position: absolute;
+		inset: 0;
+		pointer-events: none;
+		transition: --wave-amplitude 645ms cubic-bezier(0.2, 0.92, 0.4, 1);
+	}
+
+	.playing .wave {
+		--wave-amplitude: 1;
+	}
+
+	@starting-style {
+		.playing .wave {
+			--wave-amplitude: 0.001;
+		}
+	}
+
+	.wave.empty {
+		opacity: 0;
+	}
+
+	.played {
+		position: absolute;
+		top: 0;
+		height: 20px;
+		overflow: hidden;
+		contain: strict;
+	}
+
+	.played svg {
+		position: absolute;
+		top: 0;
+		max-width: none;
+		overflow: visible;
+		will-change: transform;
+		animation: wave-travel var(--wave-period) linear infinite paused;
+	}
+
+	.played path {
 		fill: none;
 		stroke: rgb(var(--m3-scheme-primary));
 		stroke-width: 4px;
 		stroke-linecap: round;
 		stroke-linejoin: round;
+		vector-effect: non-scaling-stroke;
+		transform: scaleY(var(--wave-amplitude));
+		transform-origin: 0 10px;
+	}
+
+	.cap {
+		position: absolute;
+		top: 8px;
+		width: 4px;
+		height: 4px;
+		border-radius: 50%;
+		background: rgb(var(--m3-scheme-primary));
+		will-change: transform;
+		animation: wave-bob var(--wave-period) cubic-bezier(0.3642, 0, 0.6358, 1) infinite paused;
+	}
+
+	.playing .played svg,
+	.playing .cap {
+		animation-play-state: running;
+	}
+
+	@keyframes wave-travel {
+		to {
+			transform: translate3d(var(--wave-length), 0, 0);
+		}
+	}
+
+	@keyframes wave-bob {
+		from,
+		to {
+			transform: translate3d(0, calc(var(--wave-height) * var(--wave-amplitude)), 0);
+		}
+
+		50% {
+			transform: translate3d(0, calc(var(--wave-height) * var(--wave-amplitude) * -1), 0);
+		}
 	}
 
 	.rest,

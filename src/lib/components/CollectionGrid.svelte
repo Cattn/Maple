@@ -6,11 +6,13 @@
 	import SearchField from './SearchField.svelte';
 	import SortControls from './SortControls.svelte';
 	import { albums, artists, playlists, refreshLibrary, tracks } from '$lib/global.svelte';
-	import { sortCache, title } from '$lib/store';
+	import { get } from 'svelte/store';
+	import { findMix, savedMixes, type Mix } from '$lib/mixes';
+	import { sortCache, stats, statsLoaded, title } from '$lib/store';
 	import type { CollectionKind } from '$lib/collections';
-	import { FlipList } from '$lib/flip.svelte';
 	import { fillScroller } from '$lib/scroller';
 	import { sortItems } from '$lib/sort';
+	import { VirtualList } from '$lib/virtualList.svelte';
 	import { PLAYER_ICONS as ICONS } from '$lib/playerUi';
 
 	type Item = Playlist | Album | Artist | Song;
@@ -68,7 +70,25 @@
 	let searchField = $state<SearchField>();
 	let list = $state<HTMLUListElement>();
 
-	const all = $derived<Item[]>(view.items());
+	const mixes = $derived.by(() => {
+		if (kind !== 'playlist' || !$statsLoaded) return [];
+		const songs = tracks();
+		return $savedMixes.flatMap(({ id, at }): { mix: Mix; item: Playlist }[] => {
+			const mix = untrack(() => findMix(id, songs, get(stats)));
+			if (!mix) return [];
+			const item = {
+				id: `mix:${id}`,
+				name: mix.title,
+				description: '',
+				tracks: mix.songs.map((song) => song.id),
+				image: mix.cover?.image,
+				createdAt: at,
+				modifiedAt: at
+			};
+			return [{ mix, item }];
+		});
+	});
+	const all = $derived<Item[]>([...view.items(), ...mixes.map(({ item }) => item)]);
 	const sorted = $derived(sortItems(all, sortKey as keyof Item, descending));
 	const needle = $derived(query.trim().toLowerCase());
 	const shown = $derived(
@@ -84,10 +104,13 @@
 		sortCache[plural] = { items: all, sortKey, descending, sorted };
 	});
 
-	const rendered = new FlipList(
-		() => shown,
-		() => list
-	);
+	const rendered = new VirtualList<Item>({
+		items: () => shown,
+		key: (item) => item.id,
+		list: () => list,
+		estimate: 17,
+		lead: untrack(() => (kind === 'playlist' ? 1 : 0))
+	});
 
 	const countTracks = (item: Item) =>
 		'title' in item ? 1 : (item.tracks ?? []).filter((id) => libraryIds.has(id)).length;
@@ -105,9 +128,15 @@
 			: `${count.toLocaleString()} ${count === 1 ? 'track' : 'tracks'}`;
 
 	function onWindowKeydown(event: KeyboardEvent) {
-		if ((event.metaKey || event.ctrlKey) && event.key === 'k') {
+		if (
+			(event.metaKey || event.ctrlKey) &&
+			!event.altKey &&
+			!event.shiftKey &&
+			event.key.toLowerCase() === 'f' &&
+			searchField
+		) {
 			event.preventDefault();
-			searchField?.focus();
+			searchField.focus();
 		}
 	}
 
@@ -155,23 +184,33 @@
 					: `Upload some music and its ${plural} will show up here.`
 			)}
 		{:else}
-			<ul class="md:grid-cols-library grid grid-cols-2" bind:this={list}>
-				{#if kind === 'playlist'}
-					<li>
+			<ul
+				class="md:grid-cols-library grid grid-cols-2"
+				bind:this={list}
+				data-total-count={rendered.count}
+			>
+				{#if rendered.lead}
+					<li style:margin={rendered.lead.margin}>
 						<a class="card create focus-none" href={resolve('/playlists/create')}>
 							<span class="create-tile">{@render icon(ICONS.add)}</span>
 							<span class="name">Create Playlist</span>
 						</a>
 					</li>
 				{/if}
-				{#each rendered.items as item (item.id)}
+				{#each rendered.entries as { item, index, margin } (item.id)}
 					{@const count = countTracks(item)}
-					<li>
+					{@const mix = mixes.find((entry) => entry.item.id === item.id)?.mix}
+					<li
+						aria-posinset={index + 1}
+						aria-setsize={rendered.count}
+						style:margin
+					>
 						<CollectionCard
 							{kind}
 							{item}
 							playable={count > 0}
-							caption={caption(item, count)}
+							caption={mix ? `Mix · ${caption(item, count)}` : caption(item, count)}
+							{mix}
 							queue={kind === 'track' ? (shown as Song[]) : undefined}
 						/>
 					</li>
@@ -255,8 +294,11 @@
 
 	li {
 		min-width: 0;
-		content-visibility: auto;
-		contain-intrinsic-size: auto 17rem;
+		contain: content;
+	}
+
+	li :global(:is(.name, .meta)) {
+		min-height: 1lh;
 	}
 
 	.card {

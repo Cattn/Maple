@@ -5,6 +5,10 @@ export type DeviceType = 'desktop' | 'mobile' | 'app';
 
 export const DEVICE_PROTOCOL = 1;
 
+export function senderPeerId(transferId: string) {
+	return `${transferId}-sender`;
+}
+
 export interface DeviceCapabilities {
 	receive: boolean;
 	control: boolean;
@@ -20,6 +24,8 @@ export interface OwnDevice {
     capabilities: DeviceCapabilities;
     protocol: number;
     app?: AppIdentity;
+    group?: string;
+    host?: string;
 }
 
 export interface TransferFile {
@@ -58,6 +64,13 @@ export interface TransferOffer {
     friendId?: string
     file: TransferFile
     batch?: TransferBatch
+    automatic?: boolean
+}
+
+export interface IceServer {
+    urls: string[]
+    username?: string
+    credential?: string
 }
 
 export interface TransferDecision {
@@ -65,14 +78,18 @@ export interface TransferDecision {
     accepted: boolean
 }
 
+/** Sent to the sender. `iceServers` is only set for an accepted offer, when the server has TURN. */
+export interface TransferDecided extends TransferDecision {
+    iceServers?: IceServer[]
+}
+
 export interface TransferFinish {
     transferId: string
     outcome: 'completed' | 'failed'
 }
 
-export interface TransferReady {
+export interface TransferConnect {
     transferId: string
-    peerId: string
 }
 
 export interface TransferCancel {
@@ -86,6 +103,7 @@ export interface TransferEnded {
 
 export interface DeviceRegistration {
 	id: string;
+	host?: string;
 	name: string;
 	deviceType: DeviceType;
     trackCount?: number;
@@ -107,7 +125,21 @@ export interface ManifestRequest {
 
 export type ManifestReply = | { ok: true; tracks: ManifestTrack[] } | { ok: false; error: string};
 
+export interface TrackRequest {
+    trackIds: string[];
+}
+
+export interface AppTrackRequest extends TrackRequest {
+    targetDeviceId: string;
+    automatic: boolean;
+}
+
+export type TrackRequestReply = { ok: true } | { ok: false; error: string; missing?: boolean };
+
 export type TransferReply = | { ok: true; transferId: string } | { ok: false; error: string};
+
+/** `iceServers` is only set when accepting an offer, and only when the server has TURN. */
+export type RespondReply = | { ok: true; transferId: string; iceServers?: IceServer[] } | { ok: false; error: string};
 
 export interface PeerClientEvents {
 	'peer:register': (device: DeviceRegistration, reply?: (result: RegisterReply) => void) => void;
@@ -117,16 +149,12 @@ export interface PeerClientEvents {
     ) => void
     'peer:respond': (
         decision: TransferDecision,
-        reply: (result: TransferReply) => void
+        reply: (result: RespondReply) => void
     ) => void
     'peer:cancel': (
         request: TransferCancel,
         reply: (result: TransferReply) => void
     ) => void;
-    'peer:ready': (
-        request: TransferReady,
-        reply: (result: TransferReply) => void
-    ) => void
     'peer:finish': (
         request: TransferFinish,
         reply: (result: TransferReply) => void
@@ -135,15 +163,23 @@ export interface PeerClientEvents {
         request: ManifestRequest,
         reply: (result: ManifestReply) => void
     ) => void
+    'peer:request': (
+        request: TrackRequest,
+        reply: (result: TrackRequestReply) => void
+    ) => void
 }
 
 export interface PeerServerEvents {
 	'peer:devices': (devices: OwnDevice[]) => void;
     'peer:incoming': (offer: TransferOffer) => void;
-    'peer:decision': (decision: TransferDecision) => void;
+    'peer:decision': (decision: TransferDecided) => void;
     'peer:ended': (event: TransferEnded) => void;
-    'peer:connect': (event: TransferReady) => void;
+    'peer:connect': (event: TransferConnect) => void;
     'peer:answered': (event: TransferCancel) => void;
     'peer:friends': (ids: string[]) => void;
     'peer:manifest': (reply: (tracks: ManifestTrack[] | null) => void) => void;
+    'peer:request': (
+        request: AppTrackRequest,
+        reply: (result: TrackRequestReply) => void
+    ) => void;
 }

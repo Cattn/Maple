@@ -1,6 +1,13 @@
-import { DatabaseSync, type SQLInputValue, type SQLOutputValue } from 'node:sqlite';
+import {
+	DatabaseSync,
+	type SQLInputValue,
+	type SQLOutputValue,
+	type StatementSync
+} from 'node:sqlite';
 import { accessSync } from 'node:fs';
 import { validateSchema } from './schema.js';
+
+const MAX_CACHED_STATEMENTS = 256;
 
 export type Value = Exclude<SQLOutputValue, Uint8Array> | Buffer;
 export type Row = Record<string, Value>;
@@ -18,9 +25,13 @@ export interface Database extends Statements {
 
 function decodeRow(row: Record<string, SQLOutputValue>): Row {
 	const result: Row = {};
-	for (const [key, value] of Object.entries(row)) {
+	for (const key in row) {
+		const value = row[key]!;
 		// node:sqlite returns Uint8Array; Express and base64 callers need Buffer.
-		result[key] = value instanceof Uint8Array ? Buffer.from(value) : value;
+		result[key] =
+			value instanceof Uint8Array
+				? Buffer.from(value.buffer, value.byteOffset, value.byteLength)
+				: value;
 	}
 	return result;
 }
@@ -33,20 +44,34 @@ export function openDatabase(filename: string): Database {
 	try {
 		validateSchema(database);
 		database.exec(
-			'PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;'
+			'PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; ' +
+				'PRAGMA temp_store = MEMORY; PRAGMA cache_size = -16000; PRAGMA mmap_size = 67108864;'
 		);
 	} catch (error) {
 		database.close();
 		throw error;
 	}
 
+	const prepared = new Map<string, StatementSync>();
+
+	function prepare(sql: string) {
+		const cached = prepared.get(sql);
+		if (cached) return cached;
+		const statement = database.prepare(sql);
+		if (prepared.size >= MAX_CACHED_STATEMENTS) {
+			const oldest = prepared.keys().next();
+			if (!oldest.done) prepared.delete(oldest.value);
+		}
+		prepared.set(sql, statement);
+		return statement;
+	}
+
 	const statements: Statements = {
 		all: (sql, parameters = []) =>
-			database
-				.prepare(sql)
+			prepare(sql)
 				.all(...parameters)
 				.map(decodeRow),
-		run: (sql, parameters = []) => Number(database.prepare(sql).run(...parameters).changes)
+		run: (sql, parameters = []) => Number(prepare(sql).run(...parameters).changes)
 	};
 
 	function transaction<T>(work: (transaction: Statements) => T): T {
@@ -70,5 +95,10 @@ export function openDatabase(filename: string): Database {
 		}
 	}
 
-	return { ...statements, connection: database, transaction, close: () => database.close() };
+	function close() {
+		prepared.clear();
+		database.close();
+	}
+
+	return { ...statements, connection: database, transaction, close };
 }

@@ -1,5 +1,4 @@
 import { Settings } from './fetch';
-import { browser } from '$app/environment';
 
 /** Maple's own storage on this device, as opposed to a linked (external) folder. */
 export const INTERNAL_LOCATION = 'internal';
@@ -11,11 +10,6 @@ let webhookSettings = new Settings('webhook');
 webhookEnabled =
 	webhookSettings.get('enabled') !== null ? webhookSettings.get('enabled') : webhookEnabled;
 webhookURL = webhookSettings.get('url') !== null ? webhookSettings.get('url') : webhookURL;
-
-let discord = false;
-
-let discordSettings = new Settings('discord');
-discord = discordSettings.get('enabled') !== null ? discordSettings.get('enabled') : discord;
 
 let p2p = true;
 let connect = true;
@@ -35,6 +29,11 @@ jellyfinMode =
 	preferences.get('jellyfinMode') !== null ? preferences.get('jellyfinMode') : jellyfinMode;
 let inGameRadio = preferences.get('inGameRadio') === true;
 let libraryRadio = preferences.get('libraryRadio') !== false;
+
+export type LinkedFolderDuplicates = 'skip' | 'replace';
+
+const linkedFolderDuplicates: LinkedFolderDuplicates =
+	preferences.get('linkedFolderDuplicates') === 'replace' ? 'replace' : 'skip';
 
 let sourceColor = '#8f4a4c';
 let isDarkMode = false;
@@ -56,10 +55,15 @@ const UserSettings = {
 			| 'continue'
 			| 'control',
 		switchToasts: preferences.get('switchToasts') !== false,
+		missingOnSwitch: (preferences.get('missingOnSwitch') ?? 'ask') as 'ask' | 'send' | 'never',
+		missingInQueue: (preferences.get('missingInQueue') ?? 'send') as 'ask' | 'send' | 'never',
+		sendToApps: preferences.get('sendToApps') !== false,
+		addFromApps: preferences.get('addFromApps') !== false,
 		devMode,
 		showLogging,
 		socket,
 		jellyfinMode,
+		linkedFolderDuplicates,
 		inGameRadio,
 		libraryRadio,
 		addExternalLyrics: preferences.get('addExternalLyrics') ?? false,
@@ -69,15 +73,6 @@ const UserSettings = {
 	theme: {
 		sourceColor,
 		isDarkMode
-	},
-	discord: {
-		get enabled(): boolean {
-			return discord;
-		},
-		set enabled(value: boolean) {
-			discord = value;
-			if (browser) window.dispatchEvent(new Event('discordSettingsChanged'));
-		}
 	}
 };
 

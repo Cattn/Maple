@@ -33,14 +33,9 @@ export const manifestRequestSchema = z.object({
 	targetDeviceId: z.string().min(1).max(128)
 });
 
-export const manifestSchema = z
-	.array(
-		z.object({
-			id: z.string().min(1).max(128),
-			title: z.string(),
-			artist: z.string()
-		})
-	)
+export const trackRequestSchema = z.object({
+	trackIds: z.array(z.string().min(1).max(128)).min(1).max(MAX_BATCH_FILES)
+});
 
 export const transferRequestSchema = z.object({
 	targetDeviceId: z.string().min(1).max(128).optional(),
@@ -52,6 +47,7 @@ export const transferRequestSchema = z.object({
 export const deviceRegistrationSchema = z.object({
 	id: z.uuid(),
 	name: z.string().trim().min(1).max(40),
+	host: z.string().trim().min(1).max(40).optional(),
 	deviceType: z.enum(['desktop', 'mobile', 'app']).default('app'),
 	trackCount: z.number().int().nonnegative().optional(),
 	capabilities: z
@@ -72,14 +68,6 @@ export const transferDecisionSchema = z.object({
 
 export const transferCancelSchema = z.object({
 	transferId: z.uuid()
-});
-
-export const transferReadySchema = z.object({
-	transferId: z.uuid(),
-	peerId: z
-		.string()
-		.max(128)
-		.regex(/^[a-zA-Z0-9]+(?:[ _-][a-zA-Z0-9]+)*$/)
 });
 
 export const transferFinishSchema = z.object({

@@ -1,8 +1,7 @@
+import type { DiscordSignIn, DiscordStatus } from '$shared/types/discord';
 import { SERVER } from '$lib/api/server';
 import { accountRevision, clearAccount } from '$lib/store';
 import type { Friend, FriendRequests, ListeningVisibility, Profile, User } from '$lib/types';
-
-type Result = { success: true } | { error: string };
 
 export async function request(path: string, init: RequestInit = {}) {
 	const revision = accountRevision;
@@ -24,10 +23,15 @@ async function read<T>(path: string): Promise<T | undefined> {
 	}
 }
 
-async function send(path: string, init: RequestInit, fallback: string): Promise<Result> {
+async function send<T = { success: true }>(
+	path: string,
+	init: RequestInit,
+	fallback: string,
+	parse: (response: Response) => T | Promise<T> = () => ({ success: true }) as T
+): Promise<T | { error: string }> {
 	try {
 		const response = await request(path, init);
-		if (response.ok) return { success: true };
+		if (response.ok) return await parse(response);
 		const data: { error?: string } = await response.json().catch(() => ({}));
 		return { error: data.error || fallback };
 	} catch (e) {
@@ -46,21 +50,43 @@ function form(fields: Record<string, string | File>): RequestInit {
 	return { method: 'PUT', body: formData };
 }
 
+let pfpRevision = 0;
+
+const PFP_HASH_RE = /^[a-z0-9_-]{1,64}$/i;
+
+function pfpVersion(pfp: string): string {
+	if (PFP_HASH_RE.test(pfp)) return encodeURIComponent(pfp);
+	let hash = 0x811c9dc5;
+	for (let i = 0; i < pfp.length; i++) {
+		hash ^= pfp.charCodeAt(i);
+		hash = Math.imul(hash, 0x01000193);
+	}
+	const token = `${pfp.length.toString(36)}-${(hash >>> 0).toString(36)}`;
+	return pfpRevision ? `${token}-${pfpRevision}` : token;
+}
+
 export class UserManager {
 	public static getMe = async () => {
-		const user = await read<User>('/get/me');
+		const user = await read<User>('/get/me?pfp=hash');
 		return (
 			user && {
 				...user,
 				pfp: user.pfp
-					? `${SERVER}/public/get/pfp/${encodeURIComponent(user.id)}?v=${Date.now()}`
+					? `${SERVER}/public/get/pfp/${encodeURIComponent(user.id)}?v=${pfpVersion(String(user.pfp))}`
 					: null
 			}
 		);
 	};
 
-	public static updateProfilePicture = (file: File) =>
-		send('/user/manage/me/pfp', form({ pfp: file }), 'Failed to update profile picture');
+	public static updateProfilePicture = async (file: File) => {
+		const result = await send(
+			'/user/manage/me/pfp',
+			form({ pfp: file }),
+			'Failed to update profile picture'
+		);
+		if (!('error' in result)) pfpRevision++;
+		return result;
+	};
 
 	public static updateDisplayName = (displayName: string) =>
 		send('/user/manage/me', json('PATCH', { displayName }), 'Failed to update display name');
@@ -77,6 +103,30 @@ export class UserManager {
 			'/user/manage/me/albumArt',
 			{ ...form({ playbackId, albumArt: file }), signal: AbortSignal.timeout(15000) },
 			'Failed to update album art'
+		);
+
+	public static getDiscord = () => read<DiscordStatus>('/user/manage/me/discord');
+
+	public static connectDiscord = () =>
+		send<DiscordSignIn>(
+			'/user/manage/me/discord',
+			{ method: 'POST', signal: AbortSignal.timeout(20000) },
+			'Failed to connect Discord',
+			(response) => response.json()
+		);
+
+	public static refreshDiscord = (id: string) =>
+		send(
+			`/user/manage/me/discord/${encodeURIComponent(id)}/refresh`,
+			{ method: 'POST', signal: AbortSignal.timeout(30000) },
+			'Failed to refresh Discord'
+		);
+
+	public static disconnectDiscord = (id: string) =>
+		send(
+			`/user/manage/me/discord/${encodeURIComponent(id)}`,
+			{ method: 'DELETE' },
+			'Failed to disconnect Discord'
 		);
 
 	public static getFriends = () => read<Friend[]>('/user/friends/me');

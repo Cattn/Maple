@@ -8,7 +8,7 @@ declare global {
 		}
 		// interface PageData {}
 		interface PageState {
-			settingsSection?: 'app' | 'connections';
+			settingsSection?: 'connections' | 'network';
 		}
 		// interface Platform {}
 	}

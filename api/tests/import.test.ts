@@ -1,16 +1,16 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createFile } from '../storage/create-file.js';
 import { importSnapshot, type Source } from '../storage/import.js';
 import { openDatabase } from '../storage/sqlite.js';
+import { createTempDirectory } from '../storage/temp-directory.js';
 
-const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'maple-import-test-'));
+const { directory, remove } = createTempDirectory('maple-import-test-');
 
-after(() => fs.rmSync(directory, { recursive: true, force: true }));
+after(remove);
 
 function source(data: Record<string, Record<string, unknown>[]>): Source {
 	return {

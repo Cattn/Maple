@@ -53,6 +53,7 @@ export type ConnectCommand =
 	| { type: 'playIndex'; index: number }
 	| { type: 'playCollection'; kind: CollectionKind; id?: string; trackId?: string }
 	| { type: 'continue'; snapshot: ContinueSnapshot; replace?: boolean; exact?: boolean }
+	| { type: 'enqueue'; tracks: ConnectTrack[]; next?: boolean }
 	| { type: 'expectFrom'; deviceId: string; context?: ContinueSnapshot }
 	| {
 			type: 'sendTracks';

@@ -1,17 +1,26 @@
 import type { Database } from "../storage/sqlite.js";
-import type { DeviceRegistration, OwnDevice, RegisterReply, TransferOffer, TransferEnded, TransferFile } from "../types/peer.js";
+import type { ConnectCommand } from "../types/connect.js";
+import { senderPeerId } from "../types/peer.js";
+import type { DeviceRegistration, IceServer, OwnDevice, ManifestTrack, RegisterReply, TrackRequestReply, TransferOffer, TransferEnded, TransferFile } from "../types/peer.js";
 import type { SessionUser } from "../types/auth.js";
+import type { TurnConfig } from "../config.js";
 import type { MapleServer, MapleSocket } from "../types/socket.js";
 import type { FriendshipManager } from "../user/friendships.js";
 import type { ProfileManager } from "../user/profiles.js";
-import { activeSession } from "../auth/session.js";
+import { activeSession, allows } from "../auth/session.js";
 import { toAppDevice } from "./apps.js";
+import { createIceServers } from "./ice.js";
 import { accountRoom, audience } from "./io.js";
 import { randomUUID } from "node:crypto";
-import { transferRequestSchema, deviceRegistrationSchema, transferDecisionSchema, transferCancelSchema, transferReadySchema, transferFinishSchema, manifestRequestSchema, manifestSchema } from "../validation/peer.js";
+import { isRecord } from "../types/record.js";
+import { transferRequestSchema, deviceRegistrationSchema, transferDecisionSchema, transferCancelSchema, transferFinishSchema, manifestRequestSchema, trackRequestSchema } from "../validation/peer.js";
 
+const UUID_LENGTH = 36;
 const OFFER_EXPIRY_MS = 300_000; // 5 minutes until expiration
 const MANIFEST_TIMEOUT_MS = 10_000; // 10 seconds until timeout
+const REQUEST_TIMEOUT_MS = 75_000;
+const SHARED_QUEUE_MS = 24 * 60 * 60_000;
+const MAX_TRACK_ID_LENGTH = 128;
 
 interface ConnectedDevice {
 	device: OwnDevice;
@@ -24,9 +33,15 @@ interface PendingOffer {
 	offer: TransferOffer;
 	senderSocketId: string;
 	targetSocketIds: string[];
-	targetPeerId?: string;
+	connected?: boolean;
 	status: 'pending' | 'accepted';
 	expiryTimer: ReturnType<typeof setTimeout>;
+}
+
+interface SharedQueue {
+	senderId: string;
+	trackIds: Set<string>;
+	expiresAt: number;
 }
 
 interface ApprovedBatch {
@@ -46,7 +61,27 @@ function toDevice(user: SessionUser, registration: DeviceRegistration): OwnDevic
 }
 
 function newestSocket(device: ConnectedDevice): string | undefined {
-	return [...device.socketIds].at(-1);
+	let newest: string | undefined;
+	for (const id of device.socketIds) newest = id;
+	return newest;
+}
+
+function validTrackId(id: unknown): id is string {
+	if (typeof id !== 'string' || id.length === 0) return false;
+	if (id.length <= MAX_TRACK_ID_LENGTH) return true;
+	return id.length <= MAX_TRACK_ID_LENGTH * 2 && [...id].length <= MAX_TRACK_ID_LENGTH;
+}
+
+function parseManifest(value: unknown): ManifestTrack[] | undefined {
+	if (!Array.isArray(value)) return undefined;
+	const tracks: ManifestTrack[] = [];
+	for (const track of value as unknown[]) {
+		if (!isRecord(track)) return undefined;
+		const { id, title, artist } = track;
+		if (!validTrackId(id) || typeof title !== 'string' || typeof artist !== 'string') return undefined;
+		tracks.push({ id, title, artist });
+	}
+	return tracks;
 }
 
 function batchKey(senderSocketId: string, batchId: string): string {
@@ -64,13 +99,19 @@ export class PeerManager {
 	private deviceListeners: ((accountId: string, deviceId: string, device: OwnDevice | undefined) => void)[] = [];
 	private offers = new Map<string, PendingOffer>();
 	private approvedBatches = new Map<string, ApprovedBatch>();
+	private sharedQueues = new Map<string, SharedQueue>();
 
 	constructor(
 		private io: MapleServer,
 		private db: Database,
 		private friendships: FriendshipManager,
-		private profiles: ProfileManager
+		private profiles: ProfileManager,
+		private turn?: TurnConfig
 	) {}
+
+	private iceServers(accountId: string): { iceServers?: IceServer[] } {
+		return this.turn ? { iceServers: createIceServers(this.turn, accountId) } : {};
+	}
 
 	onDeviceChange(listener: (accountId: string, deviceId: string, device: OwnDevice | undefined) => void): void {
 		this.deviceListeners.push(listener);
@@ -84,6 +125,41 @@ export class PeerManager {
 	deviceOf(client: MapleSocket): OwnDevice | undefined {
 		const deviceId = this.socketDevices.get(client.id);
 		return deviceId === undefined ? undefined : this.accounts.get(client.data.user.id)?.get(deviceId)?.device;
+	}
+
+	shareQueue(sender: OwnDevice, target: OwnDevice, command: ConnectCommand): void {
+		if (command.type !== 'continue' && command.type !== 'enqueue') return;
+		const now = Date.now();
+		for (const [id, { expiresAt }] of this.sharedQueues) {
+			if (expiresAt <= now) this.sharedQueues.delete(id);
+		}
+		if (!target.app || !target.capabilities.receive) return;
+		const trackIds = new Set<string>();
+		if (command.type === 'continue') {
+			const { before = [], current, queue } = command.snapshot;
+			for (const { id } of [...before, current, ...queue]) trackIds.add(id);
+		} else {
+			for (const id of this.queueFor(target.id)?.trackIds ?? []) trackIds.add(id);
+			for (const { id } of command.tracks) trackIds.add(id);
+		}
+		this.sharedQueues.set(target.id, { senderId: sender.id, trackIds, expiresAt: now + SHARED_QUEUE_MS });
+	}
+
+	private queueFor(deviceId: string): SharedQueue | undefined {
+		const shared = this.sharedQueues.get(deviceId);
+		return shared && shared.expiresAt > Date.now() ? shared : undefined;
+	}
+
+	private songSources(accountId: string, senderId?: string): MapleSocket[] {
+		const devices = [...(this.accounts.get(accountId)?.values() ?? [])]
+			.filter(({ device }) => !device.app && device.capabilities.receive)
+			.reverse()
+			.sort((a, b) => Number(b.device.id === senderId) - Number(a.device.id === senderId));
+		return devices.flatMap((entry) => {
+			const socketId = newestSocket(entry);
+			const socket = socketId === undefined ? undefined : this.io.sockets.sockets.get(socketId);
+			return socket ? [socket] : [];
+		});
 	}
 
 	private changed(accountId: string, deviceId: string, device: OwnDevice | undefined): void {
@@ -102,6 +178,31 @@ export class PeerManager {
 		for (const id of ids) {
 			if (this.accounts.has(id)) this.io.to(accountRoom(id)).emit('peer:friends', this.onlineFriends(id));
 		}
+	}
+
+	acceptsPeer(peerId: string): boolean {
+		const transferId = peerId.slice(0, UUID_LENGTH);
+		const known = peerId === transferId || peerId === senderPeerId(transferId);
+		return known && this.offers.get(transferId)?.status === 'accepted';
+	}
+
+	peerOpened(peerId: string): void {
+		const pending = this.offers.get(peerId);
+		if (pending?.status !== 'accepted' || pending.connected) return;
+
+		const sender = this.io.sockets.sockets.get(pending.senderSocketId);
+		if (!sender?.connected) {
+			this.endTransfer(peerId, 'disconnected');
+			return;
+		}
+
+		if (sender.data.user.id !== pending.senderAccountId || activeSession(this.db, sender.data.user) === undefined) {
+			this.endTransfer(peerId, 'unauthorized');
+			return;
+		}
+
+		pending.connected = true;
+		sender.emit('peer:connect', { transferId: peerId });
 	}
 
 	private involves(pending: PendingOffer, id: string): boolean {
@@ -213,8 +314,8 @@ export class PeerManager {
 				};
 
 				accountDevices.set(id, entry);
-				// if the device is registered, then update the info
-			} else if (registeredDeviceId === id) {
+				// update the info on both re-registrations and fast reconnects before the old socket drops
+			} else {
 				entry.device = device;
 			}
 
@@ -281,13 +382,72 @@ export class PeerManager {
 			}
 
 			// validate the data
-			const tracks = manifestSchema.safeParse(answer);
-			if (!tracks.success) {
+			const tracks = parseManifest(answer);
+			if (!tracks) {
 				reply({ ok: false, error: 'The other device sent an invalid library list.' });
 				return;
 			}
 
-			reply({ ok: true, tracks: tracks.data });
+			reply({ ok: true, tracks });
+		});
+
+		client.on('peer:request', async (request, reply) => {
+			if (typeof reply !== 'function') {
+				return;
+			}
+
+			if (activeSession(this.db, user) === undefined) {
+				reply({ ok: false, error: 'Your session has expired.' });
+				client.disconnect(true);
+				return;
+			}
+
+			const parsed = trackRequestSchema.safeParse(request);
+			if (!parsed.success) {
+				reply({ ok: false, error: 'Invalid song request.' });
+				return;
+			}
+
+			const device = this.deviceOf(client);
+			if (!device) {
+				reply({ ok: false, error: 'Register this device first.' });
+				return;
+			}
+
+			if (!device.capabilities.receive) {
+				reply({ ok: false, error: 'Register this device with receive turned on.' });
+				return;
+			}
+
+			const { trackIds } = parsed.data;
+			const shared = this.queueFor(device.id);
+			const automatic =
+				allows(user, 'transfer:automatic') && !!shared && trackIds.every((id) => shared.trackIds.has(id));
+
+			for (const source of this.songSources(user.id, shared?.senderId)) {
+				let answer: TrackRequestReply;
+				try {
+					answer = await source
+						.timeout(REQUEST_TIMEOUT_MS)
+						.emitWithAck('peer:request', { targetDeviceId: device.id, trackIds, automatic });
+				} catch {
+					reply({ ok: false, error: "The other device didn't answer." });
+					return;
+				}
+
+				if (answer?.ok === true) {
+					reply({ ok: true });
+					return;
+				}
+
+				if (answer?.missing !== true) {
+					const error = typeof answer?.error === 'string' ? answer.error.slice(0, 200) : 'The device refused.';
+					reply({ ok: false, error });
+					return;
+				}
+			}
+
+			reply({ ok: false, error: 'No device with these songs is online.' });
 		});
 
         client.on('peer:offer', (request, reply) => {
@@ -314,6 +474,12 @@ export class PeerManager {
 			}
 
 			const { file, batch, friendId, targetDeviceId } = parsed.data;
+			const fromApp = user.kind === 'app';
+			if (fromApp && friendId) {
+				reply({ ok: false, error: 'Apps cannot send songs to friends.' });
+				return;
+			}
+
 			if (friendId && !this.friendships.friendIds(user.id).includes(friendId)) {
 				reply({ ok: false, error: 'You can only send tracks to friends.' });
 				return;
@@ -325,7 +491,7 @@ export class PeerManager {
 				return;
 			}
 
-			if (!sender.device.capabilities.receive) {
+			if (!fromApp && !sender.device.capabilities.receive) {
 				reply({ ok: false, error: 'Turn on peer-to-peer transfers first.' });
 				return;
 			}
@@ -334,7 +500,13 @@ export class PeerManager {
 			const targetDevices = this.accounts.get(targetAccountId);
 			const target = friendId ? undefined : targetDevices?.get(targetDeviceId ?? '');
 
-			if (!targetDevices || (!friendId && !target?.device.capabilities.receive)) {
+			const anyDevice = !!friendId || (fromApp && !targetDeviceId);
+			if (fromApp && target?.device.app) {
+				reply({ ok: false, error: 'Apps can only send songs to Maple.' });
+				return;
+			}
+
+			if (!targetDevices || (!anyDevice && !target?.device.capabilities.receive)) {
 				reply({ ok: false, error: friendId ? 'Your friend is offline.' : 'The target device is unavailable.' });
 				return;
 			}
@@ -356,8 +528,10 @@ export class PeerManager {
 
 			const receivers = target
 				? [target]
-				: [...targetDevices.values()].filter((device) => device.device.capabilities.receive);
+				: [...targetDevices.values()].filter(({ device }) => !device.app && device.capabilities.receive);
 			let targetSocketIds = receivers.map(newestSocket).filter((id) => id !== undefined);
+			const automatic = fromApp && allows(user, 'transfer:add');
+			if (automatic) targetSocketIds = targetSocketIds.slice(-1);
 
 			if (batch?.index === 0) {
 				if (this.approvedBatches.has(batchKey(client.id, batch.id))) {
@@ -414,9 +588,11 @@ export class PeerManager {
 				sender: profile
 					? { ...sender.device, name: profile.name?.trim() || profile.username }
 					: { ...sender.device },
-				...(target ? { targetDeviceId: target.device.id } : { friendId: user.id }),
+				...(target ? { targetDeviceId: target.device.id } : {}),
+				...(friendId ? { friendId: user.id } : {}),
 				file,
-				...(batch ? { batch } : {})
+				...(batch ? { batch } : {}),
+				...(automatic ? { automatic } : {})
 			};
 
 			const expiryTimer = setTimeout(() => {
@@ -518,68 +694,12 @@ export class PeerManager {
 
 			this.io.to(pending.senderSocketId).emit('peer:decision', {
 				transferId,
-				accepted
+				accepted,
+				...(accepted ? this.iceServers(pending.senderAccountId) : {})
 			});
 
-			reply({ ok: true, transferId });
+			reply({ ok: true, transferId, ...(accepted ? this.iceServers(user.id) : {}) });
 		})
-
-		client.on('peer:ready', (request, reply) => {
-			if (typeof reply !== 'function') {
-				return;
-			}
-
-			if (activeSession(this.db, user) === undefined) {
-				reply({ ok: false, error: 'Your session has expired.' });
-				client.disconnect(true);
-				return;
-			}
-
-			const parsed = transferReadySchema.safeParse(request);
-			if (!parsed.success) {
-				reply({ ok: false, error: 'Invalid transfer readiness request.' });
-				return;
-			}
-
-			const { transferId, peerId } = parsed.data;
-			const pending = this.offers.get(transferId);
-
-			if (!pending || !this.involves(pending, user.id)) {
-				reply({ ok: false, error: 'Transfer offer not found.' });
-				return;
-			}
-		
-			if (!pending.targetSocketIds.includes(client.id) || pending.status !== 'accepted') {
-				reply({ ok: false, error: 'Only the tab that accepted can mark this transfer ready.' });
-				return;
-			}
-		
-			if (pending.targetPeerId !== undefined) {
-				if (pending.targetPeerId === peerId) {
-					reply({ ok: true, transferId });
-				} else {
-					reply({ ok: false, error: 'This transfer already has a receiving peer.' });
-				}
-				return;
-			}
-
-			const sender = this.io.sockets.sockets.get(pending.senderSocketId);
-			if (!sender?.connected) {
-				this.endTransfer(transferId, 'disconnected');
-				reply({ ok: false, error: 'The sender is offline.' });
-				return;
-			}
-
-			if (sender.data.user.id !== pending.senderAccountId || activeSession(this.db, sender.data.user) === undefined) {
-				this.endTransfer(transferId, 'unauthorized');
-				reply({ ok: false, error: 'The sender is no longer authorized.' });
-				return;
-			}
-
-			pending.targetPeerId = peerId;
-			sender.emit('peer:connect', { transferId, peerId });
-			reply({ ok: true, transferId });
-		});
 
 		client.on('peer:finish', (request, reply) => {
 			if (typeof reply !== 'function') {
@@ -619,8 +739,8 @@ export class PeerManager {
 				return;
 			}
 
-			if (outcome === 'completed' && (!isRecipient || pending.targetPeerId === undefined)) {
-				reply({ ok: false, error: 'Only the ready receiving tab can report completion.' });
+			if (outcome === 'completed' && (!isRecipient || !pending.connected)) {
+				reply({ ok: false, error: 'Only the connected receiving tab can report completion.' });
 				return;
 			}
 

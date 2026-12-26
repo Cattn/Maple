@@ -8,18 +8,36 @@ import type { Scope } from './scopes.js';
 
 export type Identities = Pick<Services, 'auth' | 'db'>;
 
-export async function sessionUser(
+export interface VerifiedSession {
+	user: SessionUser;
+	expiresAt?: number;
+}
+
+export async function verifySession(
 	{ auth, db }: Identities,
 	headers: IncomingHttpHeaders
-): Promise<SessionUser | undefined> {
+): Promise<VerifiedSession | undefined> {
 	const token = headers.authorization?.match(/^Bearer +(\S+)$/i)?.[1];
-	if (token) return appUser(db, token);
+	if (token) {
+		const user = appUser(db, token);
+		return user && { user };
+	}
 	const session = await auth.api.getSession({
 		headers: fromNodeHeaders(headers),
 		query: { disableRefresh: true }
 	});
 	if (!session?.user.emailVerified) return undefined;
-	return { kind: 'web', id: session.user.id, sessionId: session.session.id };
+	return {
+		user: { kind: 'web', id: session.user.id, sessionId: session.session.id },
+		expiresAt: session.session.expiresAt.getTime()
+	};
+}
+
+export async function sessionUser(
+	identities: Identities,
+	headers: IncomingHttpHeaders
+): Promise<SessionUser | undefined> {
+	return (await verifySession(identities, headers))?.user;
 }
 
 export function allows(user: SessionUser, scope: Scope) {

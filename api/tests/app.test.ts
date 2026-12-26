@@ -1,19 +1,19 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { io as connect } from 'socket.io-client';
-import { WebSocket } from 'ws';
 import { createMaple } from '../app.js';
 import { loadConfig } from '../config.js';
 import { createFile } from '../storage/create-file.js';
 import { openDatabase } from '../storage/sqlite.js';
-import { isRecord } from '../types/record.js';
+import { createTempDirectory } from '../storage/temp-directory.js';
+import { field, isRecord } from '../types/record.js';
 import {
 	json,
 	next,
+	openPeer,
 	origin,
 	startMaple,
 	testEnv,
@@ -22,7 +22,11 @@ import {
 	type Harness
 } from './harness.js';
 
-const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'maple-api-test-'));
+let devDb: ReturnType<typeof openDatabase> | undefined;
+const { directory, remove } = createTempDirectory('maple-api-test-', () => {
+	devDb?.close();
+	devDb = undefined;
+});
 let harness: Harness;
 let base: string;
 let client: Client;
@@ -35,8 +39,11 @@ before(async () => {
 });
 
 after(async () => {
-	await harness?.close();
-	fs.rmSync(directory, { recursive: true, force: true });
+	try {
+		await harness?.close();
+	} finally {
+		remove();
+	}
 });
 
 test('serves the health route with production rate limiting', async () => {
@@ -84,18 +91,6 @@ test('serves PeerJS signaling on the API server', async () => {
 	assert.equal(info.status, 200);
 	assert.equal(((await info.json()) as { name?: string }).name, 'PeerJS Server');
 
-	const idResponse = await fetch(`${base}/peerjs/peerjs/id`, { headers: { origin } });
-	assert.equal(idResponse.status, 200);
-	assert.equal(idResponse.headers.get('access-control-allow-origin'), origin);
-	const id = await idResponse.text();
-	assert.match(id, /^[0-9a-f-]{36}$/);
-
-	const wsBase = base.replace(/^http/, 'ws');
-	const peer = new WebSocket(`${wsBase}/peerjs/peerjs?key=peerjs&id=${id}&token=t`, { origin });
-	const [message] = await once(peer, 'message');
-	assert.deepEqual(JSON.parse(String(message)), { type: 'OPEN' });
-	peer.close();
-
 	const socket = connect(base, {
 		reconnection: false,
 		transports: ['websocket'],
@@ -105,57 +100,78 @@ test('serves PeerJS signaling on the API server', async () => {
 	socket.close();
 });
 
-test('rejects PeerJS websockets from untrusted origins', async () => {
-	const wsBase = base.replace(/^http/, 'ws');
-	const peer = new WebSocket(`${wsBase}/peerjs/peerjs?key=peerjs&id=x&token=t`, {
-		origin: 'https://evil.example'
-	});
-	const [error] = await once(peer, 'error');
-	assert.match(String(error), /Unexpected server response: 403/);
+test('only lets the two sides of an accepted transfer open their peers', async () => {
+	const refused = 'Unexpected server response: 403';
+	const type = async (id: string, headers = {}) => (await openPeer(base, id, headers)).type;
+	const [phone, laptop] = [client.socket(), client.socket()];
+	try {
+		await Promise.all([next(phone, 'connect'), next(laptop, 'connect')]);
+		const capabilities = { receive: true, control: false };
+		const register = (socket: typeof phone, name: string) =>
+			socket.emitWithAck('peer:register', { id: randomUUID(), name, capabilities });
+		await register(phone, 'Phone');
+		const { id: targetDeviceId } = await register(laptop, 'Laptop');
+		const heard: unknown[] = [];
+		phone.on('peer:connect', (event) => heard.push(event));
+
+		const file = { name: 'song.mp3', size: 10, type: 'audio/mpeg' };
+		const { transferId } = await phone.emitWithAck('peer:offer', { targetDeviceId, file });
+		const early = { transferId, outcome: 'completed' };
+		for (const id of ['', 'x', randomUUID(), transferId, `${transferId}-sender`]) {
+			assert.equal(await type(id), refused, id);
+		}
+
+		await laptop.emitWithAck('peer:respond', { transferId, accepted: true });
+		for (const id of [`${transferId}-other`, `${transferId}x`, transferId.slice(0, -1)]) {
+			assert.equal(await type(id), refused, id);
+		}
+		assert.equal(await type(transferId, { origin: 'https://evil.example' }), refused);
+		assert.equal(await type(`${transferId}-sender`, { origin }), 'OPEN');
+		assert.equal((await laptop.emitWithAck('peer:finish', early)).ok, false);
+		assert.deepEqual(heard, []);
+
+		const connecting = next(phone, 'peer:connect');
+		assert.equal(await type(transferId, { origin }), 'OPEN');
+		assert.deepEqual(await connecting, { transferId });
+		assert.equal(await type(transferId), 'ID-TAKEN');
+		assert.deepEqual(heard, [{ transferId }]);
+
+		assert.equal((await laptop.emitWithAck('peer:finish', early)).ok, true);
+		assert.equal(await type(transferId), refused);
+		assert.equal(await type(`${transferId}-sender`), refused);
+	} finally {
+		phone.close();
+		laptop.close();
+	}
 });
 
-test('wires playback, Discord sharing, artwork and logout disconnects', async () => {
+test('wires playback, artwork and logout disconnects', async () => {
 	const socket = client.socket();
-	const [ownership, initial] = await Promise.all([
-		next(socket, 'playbackOwnership'),
-		next(socket, 'rpcUpdate')
-	]);
-	assert.deepEqual(ownership, { playbackId: null });
-	assert.deepEqual(initial, { playing: false });
+	assert.deepEqual(await next(socket, 'playbackOwnership'), { playbackId: null });
 
 	const invalid = await socket.emitWithAck('playbackStart', { title: '' });
 	assert.equal(invalid.ok, false);
 
-	const update = next(socket, 'rpcUpdate');
 	const started = await socket.emitWithAck('playbackStart', {
 		playbackId: 'art-1',
 		title: 'Song',
 		artist: 'Artist',
 		album: 'Album',
-		duration: 200,
-		discord: true
+		duration: 200
 	});
 	assert.deepEqual(started, { ok: true });
-	const playing = await update;
-	assert.ok(isRecord(playing));
-	assert.equal(playing.playing, true);
-	assert.equal(playing.state, 'by Artist');
-	assert.equal(playing.largeImageKey, 'maple');
 
 	const form = new FormData();
 	form.append('playbackId', 'art-1');
 	const cover = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]);
 	form.append('albumArt', new Blob([cover], { type: 'image/jpeg' }), 'a.jpg');
-	const uploaded = next(socket, 'rpcUpdate');
+	const uploaded = next(socket, 'listening');
 	const upload = await client.request('/user/manage/me/albumArt', {
 		method: 'PUT',
 		body: form
 	});
 	assert.equal(upload.status, 200);
-	const shared = await uploaded;
-	assert.ok(isRecord(shared) && typeof shared.largeImageKey === 'string');
-	assert.ok(shared.largeImageKey.startsWith('https://api.maple.music/public/artwork/'));
-	const artwork = new URL(shared.largeImageKey).pathname.split('/')[4];
+	const artwork = field(field(field(await uploaded, 'listening'), 'current'), 'artwork');
 	assert.ok(artwork);
 	assert.equal((await fetch(`${base}/public/get/albumArt/${userId}/1`)).status, 404);
 	const art = await fetch(`${base}/public/get/albumArt/${userId}/${artwork}`);
@@ -174,7 +190,7 @@ test('wires playback, Discord sharing, artwork and logout disconnects', async ()
 test('development config allows the local frontend origin', async () => {
 	const file = path.join(directory, 'dev.sqlite');
 	await createFile(file, () => undefined);
-	const devDb = openDatabase(file);
+	devDb = openDatabase(file);
 	const dev = createMaple(
 		loadConfig({ BETTER_AUTH_SECRET: testEnv.BETTER_AUTH_SECRET }, true),
 		devDb
@@ -189,6 +205,8 @@ test('development config allows the local frontend origin', async () => {
 	});
 	assert.equal(response.headers.get('access-control-allow-origin'), 'http://localhost:5173');
 	assert.equal(response.headers.get('x-ratelimit-limit'), null);
+	const closed = once(dev.server, 'close');
 	await dev.io.close();
-	devDb.close();
+	dev.server.closeAllConnections();
+	await closed;
 });

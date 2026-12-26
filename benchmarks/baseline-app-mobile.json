@@ -1,0 +1,642 @@
+{
+  "timestamp": "2026-12-24T03:39:21.272Z",
+  "commit": "606a13c",
+  "node": "v26.4.0",
+  "cpu": 4,
+  "suite": "app",
+  "tests": [
+    "bundle",
+    "startup",
+    "navigate",
+    "search",
+    "scroll",
+    "playback",
+    "queue",
+    "playlist",
+    "wrapped",
+    "import",
+    "delete"
+  ],
+  "profile": "mobile",
+  "width": 390,
+  "height": 844,
+  "mobile": true,
+  "scale": 3,
+  "tracks": 1000,
+  "playlist": 500,
+  "runs": 5,
+  "warmup": 1,
+  "largestFiles": [
+    {
+      "file": "favicon.svg",
+      "KB": 548
+    },
+    {
+      "file": "_app/immutable/nodes/0.Dgv7RTDH.js",
+      "KB": 185
+    },
+    {
+      "file": "placeholder.png",
+      "KB": 155
+    },
+    {
+      "file": "_app/immutable/assets/0.CAy8BXA1.css",
+      "KB": 146
+    },
+    {
+      "file": "temp/MapleD.svg",
+      "KB": 119
+    },
+    {
+      "file": "_app/immutable/chunks/B6IZnhnq.js",
+      "KB": 118
+    },
+    {
+      "file": "_app/immutable/chunks/DwUCSvIG.js",
+      "KB": 111
+    },
+    {
+      "file": "_app/immutable/chunks/DB8PRG7d.js",
+      "KB": 84
+    },
+    {
+      "file": "_app/immutable/nodes/18.DL1P6NvD.js",
+      "KB": 84
+    },
+    {
+      "file": "temp/gnx_album.png",
+      "KB": 59
+    }
+  ],
+  "browser": "Chrome/159.0.8154.113",
+  "coverKB": 164,
+  "summary": {
+    "bundleJsKB": {
+      "p50": 1374.585,
+      "p95": 1374.585,
+      "mean": 1374.585,
+      "count": 1
+    },
+    "bundleJsBrotliKB": {
+      "p50": 456.088,
+      "p95": 456.088,
+      "mean": 456.088,
+      "count": 1
+    },
+    "bundleCssBrotliKB": {
+      "p50": 52.769,
+      "p95": 52.769,
+      "mean": 52.769,
+      "count": 1
+    },
+    "precacheFiles": {
+      "p50": 141,
+      "p95": 141,
+      "mean": 141,
+      "count": 1
+    },
+    "precacheKB": {
+      "p50": 2674.944,
+      "p95": 2674.944,
+      "mean": 2674.944,
+      "count": 1
+    },
+    "coldPaintMs": {
+      "p50": 472,
+      "p95": 528,
+      "mean": 464,
+      "count": 5
+    },
+    "coldLibraryMs": {
+      "p50": 3184.4,
+      "p95": 3850.9,
+      "mean": 3311.38,
+      "count": 5
+    },
+    "coldArtworkMs": {
+      "p50": 3554.6,
+      "p95": 4347.9,
+      "mean": 3673.9399999999996,
+      "count": 5
+    },
+    "coldBlockingMs": {
+      "p50": 2274,
+      "p95": 2855,
+      "mean": 2363.6,
+      "count": 5
+    },
+    "coldRequests": {
+      "p50": 78,
+      "p95": 78,
+      "mean": 77.6,
+      "count": 5
+    },
+    "coldTransferKB": {
+      "p50": 2844.441,
+      "p95": 2844.441,
+      "mean": 2843.845,
+      "count": 5
+    },
+    "profileTransferKB": {
+      "p50": 1024.315,
+      "p95": 1024.315,
+      "mean": 1024.315,
+      "count": 5
+    },
+    "warmPaintMs": {
+      "p50": 196,
+      "p95": 232,
+      "mean": 200,
+      "count": 5
+    },
+    "warmLibraryMs": {
+      "p50": 2165.6,
+      "p95": 2375.2,
+      "mean": 2123.38,
+      "count": 5
+    },
+    "warmBlockingMs": {
+      "p50": 1331,
+      "p95": 1554,
+      "mean": 1364.4,
+      "count": 5
+    },
+    "warmTransferKB": {
+      "p50": 2052.209,
+      "p95": 2052.209,
+      "mean": 2052.209,
+      "count": 5
+    },
+    "libraryHeapMB": {
+      "p50": 49.598,
+      "p95": 49.602,
+      "mean": 49.5978,
+      "count": 5
+    },
+    "libraryNodes": {
+      "p50": 54338,
+      "p95": 54338,
+      "mean": 54338,
+      "count": 5
+    },
+    "openTracksMs": {
+      "p50": 1180.4,
+      "p95": 1211.3,
+      "mean": 1166.42,
+      "count": 5
+    },
+    "openAlbumsMs": {
+      "p50": 715.8,
+      "p95": 1205.8,
+      "mean": 885.3799999999999,
+      "count": 5
+    },
+    "openArtistsMs": {
+      "p50": 177.5,
+      "p95": 289.7,
+      "mean": 213.4,
+      "count": 5
+    },
+    "reopenTracksMs": {
+      "p50": 1114.5,
+      "p95": 1596.5,
+      "mean": 1150.34,
+      "count": 5
+    },
+    "searchTypeMs": {
+      "p50": 329.3,
+      "p95": 367.9,
+      "mean": 317.66,
+      "count": 5
+    },
+    "searchClearMs": {
+      "p50": 544.6,
+      "p95": 760.4,
+      "mean": 572.78,
+      "count": 5
+    },
+    "sortMs": {
+      "p50": 527.5,
+      "p95": 756,
+      "mean": 607,
+      "count": 5
+    },
+    "scrollFrameP95Ms": {
+      "p50": 48.6,
+      "p95": 55.6,
+      "mean": 51.36,
+      "count": 5
+    },
+    "scrollSlowFramesPct": {
+      "p50": 74.444,
+      "p95": 77.778,
+      "mean": 72.88900000000001,
+      "count": 5
+    },
+    "scrollArtworkMs": {
+      "p50": 308.425,
+      "p95": 362.725,
+      "mean": 311.53000000000003,
+      "count": 5
+    },
+    "playMs": {
+      "p50": 780.6,
+      "p95": 1003.9,
+      "mean": 737.88,
+      "count": 5
+    },
+    "playBlockingMs": {
+      "p50": 378,
+      "p95": 423,
+      "mean": 274,
+      "count": 5
+    },
+    "nextMs": {
+      "p50": 379,
+      "p95": 398.2,
+      "mean": 377.86,
+      "count": 5
+    },
+    "bareAudioMs": {
+      "p50": 59.1,
+      "p95": 73.9,
+      "mean": 57.55999999999999,
+      "count": 5
+    },
+    "playingBusyPct": {
+      "p50": 97.8,
+      "p95": 98.623,
+      "mean": 97.9062,
+      "count": 5
+    },
+    "playingScriptPct": {
+      "p50": 0.375,
+      "p95": 0.477,
+      "mean": 0.39879999999999993,
+      "count": 5
+    },
+    "pausedBusyPct": {
+      "p50": 0.294,
+      "p95": 0.618,
+      "mean": 0.3588,
+      "count": 5
+    },
+    "openQueueMs": {
+      "p50": 1945.9,
+      "p95": 2186.8,
+      "mean": 1943.7199999999998,
+      "count": 5
+    },
+    "queueBlockingMs": {
+      "p50": 2315,
+      "p95": 2630,
+      "mean": 2341,
+      "count": 5
+    },
+    "advanceQueueMs": {
+      "p50": 719.2,
+      "p95": 846.6,
+      "mean": 734.16,
+      "count": 5
+    },
+    "openPlaylistMs": {
+      "p50": 1081.3,
+      "p95": 1255.2,
+      "mean": 1130.54,
+      "count": 5
+    },
+    "openPickerMs": {
+      "p50": 383.6,
+      "p95": 531.6,
+      "mean": 419.06000000000006,
+      "count": 5
+    },
+    "openWrappedMs": {
+      "p50": 1763.3,
+      "p95": 1834,
+      "mean": 1781.4599999999998,
+      "count": 5
+    },
+    "wrappedBlockingMs": {
+      "p50": 47,
+      "p95": 53,
+      "mean": 46.4,
+      "count": 5
+    },
+    "importTrackMs": {
+      "p50": 190.475,
+      "p95": 206.904,
+      "mean": 190.4832,
+      "count": 5
+    },
+    "importBlockingMs": {
+      "p50": 590,
+      "p95": 646,
+      "mean": 580,
+      "count": 5
+    },
+    "deleteAlbumMs": {
+      "p50": 578.8,
+      "p95": 620.5,
+      "mean": 586.78,
+      "count": 5
+    }
+  },
+  "samples": {
+    "bundleJsKB": [
+      1374.585
+    ],
+    "bundleJsBrotliKB": [
+      456.088
+    ],
+    "bundleCssBrotliKB": [
+      52.769
+    ],
+    "precacheFiles": [
+      141
+    ],
+    "precacheKB": [
+      2674.944
+    ],
+    "coldPaintMs": [
+      528,
+      420,
+      416,
+      472,
+      484
+    ],
+    "coldLibraryMs": [
+      3341.2,
+      3184.4,
+      3155.6,
+      3024.8,
+      3850.9
+    ],
+    "coldArtworkMs": [
+      3738.4,
+      3310.8,
+      3554.6,
+      3418,
+      4347.9
+    ],
+    "coldBlockingMs": [
+      2274,
+      2165,
+      2370,
+      2154,
+      2855
+    ],
+    "coldRequests": [
+      78,
+      77,
+      77,
+      78,
+      78
+    ],
+    "coldTransferKB": [
+      2844.441,
+      2842.951,
+      2842.951,
+      2844.441,
+      2844.441
+    ],
+    "profileTransferKB": [
+      1024.315,
+      1024.315,
+      1024.315,
+      1024.315,
+      1024.315
+    ],
+    "warmPaintMs": [
+      196,
+      188,
+      180,
+      204,
+      232
+    ],
+    "warmLibraryMs": [
+      2375.2,
+      1783,
+      2165.6,
+      2109.3,
+      2183.8
+    ],
+    "warmBlockingMs": [
+      1554,
+      1281,
+      1368,
+      1288,
+      1331
+    ],
+    "warmTransferKB": [
+      2052.209,
+      2052.209,
+      2052.209,
+      2052.209,
+      2052.209
+    ],
+    "libraryHeapMB": [
+      49.596,
+      49.594,
+      49.602,
+      49.599,
+      49.598
+    ],
+    "libraryNodes": [
+      54338,
+      54338,
+      54338,
+      54338,
+      54338
+    ],
+    "openTracksMs": [
+      1211.3,
+      1180.4,
+      1078.2,
+      1173.8,
+      1188.4
+    ],
+    "openAlbumsMs": [
+      696.8,
+      621.8,
+      1205.8,
+      715.8,
+      1186.7
+    ],
+    "openArtistsMs": [
+      170.6,
+      166,
+      289.7,
+      263.2,
+      177.5
+    ],
+    "reopenTracksMs": [
+      1186.2,
+      910.3,
+      1596.5,
+      1114.5,
+      944.2
+    ],
+    "searchTypeMs": [
+      291.4,
+      367.9,
+      329.3,
+      333.1,
+      266.6
+    ],
+    "searchClearMs": [
+      760.4,
+      584.7,
+      490.9,
+      544.6,
+      483.3
+    ],
+    "sortMs": [
+      756,
+      734.9,
+      527.5,
+      494.9,
+      521.7
+    ],
+    "scrollFrameP95Ms": [
+      48.6,
+      55.4,
+      48.6,
+      55.6,
+      48.6
+    ],
+    "scrollSlowFramesPct": [
+      68.889,
+      76.667,
+      74.444,
+      77.778,
+      66.667
+    ],
+    "scrollArtworkMs": [
+      312.025,
+      362.725,
+      272.675,
+      308.425,
+      301.8
+    ],
+    "playMs": [
+      387,
+      560.9,
+      957,
+      1003.9,
+      780.6
+    ],
+    "playBlockingMs": [
+      401,
+      76,
+      378,
+      423,
+      92
+    ],
+    "nextMs": [
+      397.2,
+      350.4,
+      364.5,
+      398.2,
+      379
+    ],
+    "bareAudioMs": [
+      59.1,
+      50.9,
+      73.9,
+      44.1,
+      59.8
+    ],
+    "playingBusyPct": [
+      97.8,
+      97.781,
+      97.508,
+      97.819,
+      98.623
+    ],
+    "playingScriptPct": [
+      0.375,
+      0.375,
+      0.477,
+      0.398,
+      0.369
+    ],
+    "pausedBusyPct": [
+      0.413,
+      0.195,
+      0.274,
+      0.618,
+      0.294
+    ],
+    "openQueueMs": [
+      1760.2,
+      1737.3,
+      1945.9,
+      2088.4,
+      2186.8
+    ],
+    "queueBlockingMs": [
+      2095,
+      2278,
+      2387,
+      2315,
+      2630
+    ],
+    "advanceQueueMs": [
+      672.8,
+      846.6,
+      719.2,
+      644.8,
+      787.4
+    ],
+    "openPlaylistMs": [
+      1182,
+      1081.3,
+      1255.2,
+      1059.9,
+      1074.3
+    ],
+    "openPickerMs": [
+      451.8,
+      531.6,
+      359.4,
+      368.9,
+      383.6
+    ],
+    "openWrappedMs": [
+      1763.3,
+      1761.1,
+      1742.1,
+      1834,
+      1806.8
+    ],
+    "wrappedBlockingMs": [
+      43,
+      40,
+      49,
+      53,
+      47
+    ],
+    "importTrackMs": [
+      182.2,
+      180.704,
+      190.475,
+      192.133,
+      206.904
+    ],
+    "importBlockingMs": [
+      601,
+      503,
+      590,
+      560,
+      646
+    ],
+    "deleteAlbumMs": [
+      613.8,
+      578.8,
+      620.5,
+      568.2,
+      552.6
+    ]
+  }
+}

@@ -66,6 +66,7 @@ export const commandTypes = [
 	'playIndex',
 	'playCollection',
 	'continue',
+	'enqueue',
 	'expectFrom',
 	'sendTracks'
 ] as const;
@@ -92,6 +93,11 @@ export const connectCommandSchema = z.discriminatedUnion('type', [
 		replace: z.boolean().optional(),
 		exact: z.boolean().optional(),
 		snapshot: continueSnapshot
+	}),
+	z.object({
+		type: z.literal('enqueue'),
+		tracks: z.array(track.omit({ artwork: true })).min(1).max(300),
+		next: z.boolean().optional()
 	}),
 	z.object({ type: z.literal('expectFrom'), deviceId, context: continueSnapshot.optional() }),
 	z.object({

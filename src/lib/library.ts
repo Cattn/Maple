@@ -1,7 +1,5 @@
 import { embeddedLyrics } from '$lib/lyrics';
-import { parseBuffer } from 'music-metadata';
-import { readOpusMetadata } from '$lib/opus';
-import { readBufferedMetadata } from '$lib/bufferedMetadata';
+import type { IAudioMetadata } from 'music-metadata';
 import { IFS, type LinkedFolder } from '$lib/ifs';
 import { OPFS } from '$lib/opfs';
 import { toast } from '$lib/toast';
@@ -101,7 +99,7 @@ function needsOggDuration(file: File) {
 async function parseMetadataWithTimeout(
 	file: File,
 	timeoutMs: number = 30000
-): Promise<Awaited<ReturnType<typeof parseBuffer>> | null> {
+): Promise<IAudioMetadata | null> {
 	let timeout: ReturnType<typeof setTimeout> | undefined;
 	try {
 		const timeoutPromise = new Promise<null>((_, reject) => {
@@ -110,9 +108,11 @@ async function parseMetadataWithTimeout(
 		const parsePromise = (async () => {
 			const ogg = needsOggDuration(file);
 			if (ogg) {
+				const { readOpusMetadata } = await import('$lib/opus');
 				const metadata = await readOpusMetadata(file);
 				if (metadata) return metadata;
 			}
+			const { readBufferedMetadata } = await import('$lib/bufferedMetadata');
 			return readBufferedMetadata(file, ogg);
 		})();
 		return await Promise.race([parsePromise, timeoutPromise]);
@@ -129,6 +129,7 @@ async function parseMetadataFast(file: File) {
 	try {
 		const headBytes = Math.min(file.size, PARSE_HEAD_BYTES);
 		const buf = new Uint8Array(await file.slice(0, headBytes).arrayBuffer());
+		const { parseBuffer } = await import('music-metadata');
 		const parsed = await parseBuffer(
 			buf,
 			{ mimeType: file.type || undefined, path: file.name, size: file.size },
@@ -437,6 +438,35 @@ type LibraryFile =
 	| { handle: FileSystemFileHandle; source: SongSource };
 type FolderAction = { kind: 'refresh' | 'relink'; id: string };
 
+type ImportFile = {
+	file: File;
+	source: SongSource;
+	metadata: ReturnType<typeof parseMetadataFast>;
+};
+
+async function* readAhead(
+	files: LibraryFile[] | AsyncIterable<LibraryFile>,
+	skip: (source: SongSource) => boolean
+): AsyncGenerator<ImportFile> {
+	let ahead: ImportFile | undefined;
+	for await (const entry of files) {
+		const { source } = entry;
+		if (skip(source)) continue;
+		let file: File;
+		try {
+			file = 'file' in entry ? entry.file : await entry.handle.getFile();
+		} catch (error) {
+			if (ahead) yield ahead;
+			throw error;
+		}
+		if (!isAudioFile(file)) continue;
+		const next = { file, source, metadata: parseMetadataFast(file) };
+		if (ahead) yield ahead;
+		ahead = next;
+	}
+	if (ahead) yield ahead;
+}
+
 export function openTrackFile(song: Song): Promise<File | undefined> {
 	if (song.source?.kind === 'linked-folder') return IFS.openFile(song.source);
 	return OPFS.getSong(song);
@@ -500,10 +530,9 @@ async function importSelection(
 		recent: []
 	});
 	try {
-		await OPFS.initializeLibrary();
-
 		let files: LibraryFile[] | AsyncIterable<LibraryFile>;
 		let total: number | undefined;
+		let linkedFolderId: string | undefined;
 		const knownPaths = new Set<string>();
 		if ('kind' in selection) {
 			let folderId: string;
@@ -522,6 +551,7 @@ async function importSelection(
 			} else {
 				folderId = await IFS.linkFolder(selection);
 			}
+			linkedFolderId = folderId;
 			files = IFS.scanFolder(folderId, selection);
 		} else {
 			files = selection.filter(isAudioFile).map((file) => ({
@@ -536,17 +566,18 @@ async function importSelection(
 		const mobile = isMobileImportPlatform();
 		let successCount = 0;
 		let skippedCount = 0;
+		let replacedCount = 0;
+		const linkedDuplicates = UserSettings.preferences.linkedFolderDuplicates;
 		const addedIds: string[] = [];
 		await OPFS.beginImport();
 		try {
-			for await (const entry of files) {
-				const { source } = entry;
-				if (source.kind === 'linked-folder' && knownPaths.has(JSON.stringify(source.path))) {
-					skippedCount++;
-					continue;
-				}
-				const file = 'file' in entry ? entry.file : await entry.handle.getFile();
-				if (!isAudioFile(file)) continue;
+			const isKnown = (source: SongSource) => {
+				const known =
+					source.kind === 'linked-folder' && knownPaths.has(JSON.stringify(source.path));
+				if (known) skippedCount++;
+				return known;
+			};
+			for await (const { file, source, metadata: parsing } of readAhead(files, isKnown)) {
 				processedCount++;
 				updateImport({ processed: processedCount, fileName: file.name });
 				const perSong = mobile || (total ?? processedCount) <= SMALL_IMPORT_LIMIT;
@@ -566,7 +597,7 @@ async function importSelection(
 				}
 
 				try {
-					const metadata = await parseMetadataFast(file);
+					const metadata = await parsing;
 					const duration = metadata?.format.duration ?? 0;
 					const picture = metadata?.common.picture?.[0];
 					const albumName = metadata?.common.album || 'Unknown Album';
@@ -618,6 +649,14 @@ async function importSelection(
 						skippedCount++;
 						continue;
 					}
+					if (
+						source.kind === 'linked-folder' &&
+						linkedDuplicates === 'skip' &&
+						(await OPFS.hasTrack(track.title, track.artist))
+					) {
+						skippedCount++;
+						continue;
+					}
 
 					try {
 						if (source.kind === 'opfs') await OPFS.addFile(track.id, file);
@@ -631,6 +670,13 @@ async function importSelection(
 					} catch (error) {
 						await OPFS.discardImportedTrack(track).catch(() => {});
 						throw error;
+					}
+					if (source.kind === 'linked-folder' && linkedDuplicates === 'replace') {
+						for (const duplicate of await OPFS.findManagedTracks(track.title, track.artist)) {
+							await OPFS.replaceTrack(duplicate, track.id);
+							recentlyPlayedManager.remove(duplicate.id);
+							replacedCount++;
+						}
 					}
 					if (source.kind === 'linked-folder') knownPaths.add(JSON.stringify(source.path));
 					addedIds.push(track.id);
@@ -658,6 +704,21 @@ async function importSelection(
 					}
 				}
 			}
+			if (action && linkedFolderId && linkedDuplicates === 'replace') {
+				const existingLinked = (await OPFS.get().tracks()).filter(
+					(t) => t.source?.kind === 'linked-folder' && t.source.folderId === linkedFolderId
+				);
+				for (const linkedTrack of existingLinked) {
+					for (const duplicate of await OPFS.findManagedTracks(
+						linkedTrack.title,
+						linkedTrack.artist
+					)) {
+						await OPFS.replaceTrack(duplicate, linkedTrack.id);
+						recentlyPlayedManager.remove(duplicate.id);
+						replacedCount++;
+					}
+				}
+			}
 		} finally {
 			if (processedCount > 0) toast.dismiss(IMPORT_TOAST_ID);
 			await OPFS.endImport();
@@ -669,15 +730,25 @@ async function importSelection(
 		}
 		const skippedNote =
 			skippedCount > 0 ? `, ${skippedCount} duplicate${skippedCount === 1 ? '' : 's'} skipped` : '';
+		const replacedNote =
+			replacedCount > 0
+				? `, ${replacedCount} internal ${replacedCount === 1 ? 'copy' : 'copies'} replaced`
+				: '';
 		if (successCount > 0) {
 			if (action?.kind === 'relink') {
 				toast.success(
-					`Folder relinked. Added ${successCount} new ${successCount === 1 ? 'track' : 'tracks'}.`
+					`Folder relinked. Added ${successCount} new ${successCount === 1 ? 'track' : 'tracks'}${replacedNote}.`
 				);
 			} else if (get(importNotices)) {
-				toast.success(`Library added successfully! (${successCount} tracks${skippedNote})`);
+				toast.success(
+					`Library added successfully! (${successCount} tracks${skippedNote}${replacedNote})`
+				);
 			}
 			await OPFS.requestPersistentStorage();
+		} else if (replacedCount > 0) {
+			toast.success(
+				`Removed ${replacedCount} duplicate ${replacedCount === 1 ? 'track' : 'tracks'} from internal storage.`
+			);
 		} else if (action?.kind === 'relink' && processedCount === 0) {
 			toast.success('Folder relinked.');
 		} else if (action && processedCount === 0) {

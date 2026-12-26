@@ -8,6 +8,7 @@ import type { Services } from '../types/services.js';
 import { displayNameSchema, firstIssue } from '../validation/account.js';
 import { imageFormat } from '../validation/image.js';
 import { listeningVisibilitySchema, playbackIdPattern } from '../validation/playback.js';
+import { MAX_DISCORD_ACCOUNTS } from './discord.js';
 
 const maxImageMegabytes = 3;
 const imageTypes = ['image/jpeg', 'image/png', 'image/gif'];
@@ -39,6 +40,7 @@ export function createManageUserRouter({
 	auth,
 	db,
 	profiles,
+	discord,
 	playback,
 	friendships
 }: Services) {
@@ -95,9 +97,44 @@ export function createManageUserRouter({
 		return res.status(200).json({ message: 'Profile picture updated successfully' });
 	});
 
+	router.get('/me/discord', (req, res) =>
+		res.status(200).json({ accounts: discord.accounts(accountId(req)) })
+	);
+
+	router.post('/me/discord', (req, res, next) => {
+		const id = accountId(req);
+		if (discord.accounts(id).length >= MAX_DISCORD_ACCOUNTS) {
+			const error = `You can connect up to ${MAX_DISCORD_ACCOUNTS} Discord accounts.`;
+			return res.status(409).json({ error });
+		}
+		discord.connect(id).then((signIn) => {
+			if (signIn) return res.status(200).json(signIn);
+			return res.status(502).json({ error: 'Discord couldn’t be reached. Try again.' });
+		}, next);
+	});
+
+	router.post('/me/discord/:discordId/refresh', (req, res, next) => {
+		discord.refresh(accountId(req), req.params.discordId).then((result) => {
+			if (result === 'refreshed') return res.status(200).json({ message: 'Discord refreshed.' });
+			if (result === 'missing') {
+				return res.status(404).json({ error: 'This Discord account isn’t connected.' });
+			}
+			if (result === 'wait') {
+				return res.status(429).json({ error: 'Wait a minute before refreshing again.' });
+			}
+			return res.status(502).json({ error: 'Discord couldn’t be refreshed. Try again soon.' });
+		}, next);
+	});
+
+	router.delete('/me/discord/:discordId', (req, res) => {
+		discord.disconnect(accountId(req), req.params.discordId);
+		return res.status(200).json({ message: 'Discord disconnected.' });
+	});
+
 	router.delete('/me', (req, res) => {
 		const id = accountId(req);
 		const friends = friendships.friendIds(id);
+		discord.disconnect(id);
 		profiles.delete(id);
 		playback.end(id);
 		for (const friend of friends) io.to(accountRoom(friend)).emit('friendRemoved', { id });

@@ -22,6 +22,7 @@ const builtInApps: { clientId: string; name: string; scopes: Scope[] }[] = [
 
 export function seedApps(db: Database) {
 	const now = new Date().toISOString();
+	db.run('DELETE FROM auth_oauth_client WHERE "clientId" = \'maple-rpc\'');
 	for (const app of builtInApps) {
 		db.run(
 			'INSERT INTO auth_oauth_client (id, "clientId", name, scopes, "grantTypes", "redirectUris", ' +

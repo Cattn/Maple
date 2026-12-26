@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { get } from 'svelte/store';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { Button, Dialog, LinearProgress } from 'm3-svelte';
 	import { goto } from '$app/navigation';
@@ -13,6 +14,7 @@
 	import { friends, isLoggedIn, onlineFriends, p2pEnabled, socketEnabled } from '$lib/store';
 	import { SERVER } from '$lib/api/server';
 	import type { Friend } from '$lib/types';
+	import AppIcon from './AppIcon.svelte';
 	import DeviceMessage from './DeviceMessage.svelte';
 	import SelectMenu from './SelectMenu.svelte';
 	import BatchTracks, { type BatchTrackRow } from './BatchTracks.svelte';
@@ -30,6 +32,7 @@
 		declineBatch,
 		devices,
 		formatSize,
+		groupOf,
 		incomingBatches,
 		incomingTransfers,
 		isBatchOver,
@@ -42,6 +45,7 @@
 		selfId,
 		sendSync,
 		tracksToSend,
+		transferDevices,
 		type BatchDuplicateChoice,
 		type IncomingBatch,
 		type SendTarget
@@ -70,8 +74,10 @@
 		error?: string;
 	}
 
-	let batchIn: IncomingBatch | undefined = $derived($incomingBatches[0]);
-	let singleIn = $derived($incomingTransfers.find((t) => !t.batchId));
+	let batchIn: IncomingBatch | undefined = $derived(
+		$incomingBatches.filter((b) => !b.automatic)[0]
+	);
+	let singleIn = $derived($incomingTransfers.find((t) => !t.batchId && !t.automatic));
 
 	let current: Shown | undefined = $derived.by(() => {
 		if (batchIn || !singleIn) return undefined;
@@ -217,7 +223,7 @@
 	);
 
 	/** This account's other online devices, which the picker offers to send to. */
-	let targets = $derived($devices.filter((d) => d.id !== $selfId));
+	let targets = $derived($transferDevices.filter((d) => d.id !== $selfId));
 	let self = $derived($devices.find((d) => d.id === $selfId));
 	let pickedId = $state<string | null>(null);
 	const friendName = (friend: Friend) => friend.name?.trim() || friend.username;
@@ -232,7 +238,7 @@
 	const pfpErrors = new SvelteSet<string>();
 	// The first device is picked until the user picks another, or if theirs goes offline.
 	let target = $derived(
-		friendTarget ? undefined : (targets.find((d) => d.id === pickedId) ?? targets[0])
+		friendTarget ? undefined : (targets.find((d) => groupOf(d) === pickedId) ?? targets[0])
 	);
 	let targetName = $derived(friendTarget ? friendName(friendTarget) : target?.name);
 
@@ -303,7 +309,9 @@
 		const picked = $tracksToSend?.songs ?? [];
 		const pickedAlbumNow = $tracksToSend?.album;
 		const pickedPlaylistNow = $tracksToSend?.playlist;
-		pickedId = $tracksToSend?.targetId ?? null;
+		const wanted = $tracksToSend?.targetId ?? null;
+		const wantedDevice = get(devices).find((d) => d.id === wanted);
+		pickedId = wantedDevice ? groupOf(wantedDevice) : wanted;
 		songFiles = undefined;
 		artwork = undefined;
 		sendError = undefined;
@@ -385,7 +393,7 @@
 
 	function openSettings() {
 		tracksToSend.set(null);
-		goto(resolve('/settings'), { state: { settingsSection: 'app' } });
+		goto(resolve('/settings'), { state: { settingsSection: 'network' } });
 	}
 
 	function startRename() {
@@ -764,12 +772,12 @@
 
 					{#if targets.length}
 						<div class="flex flex-wrap gap-1.5">
-							{#each targets as device (device.id)}
+							{#each targets as device (groupOf(device))}
 								{@const active = target?.id === device.id}
 								<button
 									type="button"
 									aria-pressed={active}
-									onclick={() => (pickedId = device.id)}
+									onclick={() => (pickedId = groupOf(device))}
 									class={[
 										'inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-2xl border px-3 py-1.5 text-xs font-semibold transition-colors',
 										active
@@ -777,21 +785,30 @@
 											: 'bg-surface-container text-on-surface-variant hover:text-on-surface border-transparent'
 									]}
 								>
-									<svg
-										class="shrink-0"
-										width="13"
-										height="13"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<!-- Material-style icons: a phone (camera and side button) or a laptop. -->
-										<path
-											fill="currentColor"
-											d={device.deviceType === 'mobile'
-												? 'M6 23q-.425 0-.712-.288T5 22V2q0-.425.288-.712T6 1h12q.425 0 .713.288T19 2v20q0 .425-.288.713T18 23zm1-2h10V3H7zm5-15q.425 0 .713-.288T13 5t-.288-.712T12 4t-.712.288T11 5t.288.713T12 6m7 5V6h1v5z'
-												: 'M2 21q-.425 0-.712-.288T1 20t.288-.712T2 19h20q.425 0 .713.288T23 20t-.288.713T22 21zm3-3q-.825 0-1.412-.587T3 16V5q0-.825.588-1.412T5 3h14q.825 0 1.413.588T21 5v11q0 .825-.587 1.413T19 18zm0-2h14V5H5z'}
-										/>
-									</svg>
+									{#if device.app}
+										<span
+											class="grid size-4 shrink-0 place-items-center rounded-sm [--app-glyph:0.875rem]"
+											aria-hidden="true"
+										>
+											<AppIcon app={device.app} />
+										</span>
+									{:else}
+										<svg
+											class="shrink-0"
+											width="13"
+											height="13"
+											viewBox="0 0 24 24"
+											aria-hidden="true"
+										>
+											<!-- Material-style icons: a phone (camera and side button) or a laptop. -->
+											<path
+												fill="currentColor"
+												d={device.deviceType === 'mobile'
+													? 'M6 23q-.425 0-.712-.288T5 22V2q0-.425.288-.712T6 1h12q.425 0 .713.288T19 2v20q0 .425-.288.713T18 23zm1-2h10V3H7zm5-15q.425 0 .713-.288T13 5t-.288-.712T12 4t-.712.288T11 5t.288.713T12 6m7 5V6h1v5z'
+													: 'M2 21q-.425 0-.712-.288T1 20t.288-.712T2 19h20q.425 0 .713.288T23 20t-.288.713T22 21zm3-3q-.825 0-1.412-.587T3 16V5q0-.825.588-1.412T5 3h14q.825 0 1.413.588T21 5v11q0 .825-.587 1.413T19 18zm0-2h14V5H5z'}
+											/>
+										</svg>
+									{/if}
 									<span class="min-w-0 text-left [overflow-wrap:anywhere]">{device.name}</span>
 								</button>
 							{/each}

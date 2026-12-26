@@ -1,4 +1,3 @@
-import { parseBlob } from 'music-metadata';
 import { embeddedLyrics } from '$lib/lyrics';
 import { browser } from '$app/environment';
 import { get } from 'svelte/store';
@@ -34,11 +33,17 @@ let mediaSessionInitialized = false;
 let currentAudioUrl: string | null = null;
 let metadataListeners: AbortController | undefined;
 let playbackRequest = 0;
-let preparedAudio: {
+type LoadedAudio = { blob: Blob; url: string };
+type PreparedAudio = {
 	key: string;
-	blob?: Blob;
-	loading: Promise<Blob | undefined>;
-} | null = null;
+	audio?: LoadedAudio;
+	loading: Promise<LoadedAudio | undefined>;
+};
+let preparedAudio: PreparedAudio | null = null;
+let prepareTimer: ReturnType<typeof setTimeout> | undefined;
+
+const PREPARE_DELAY_MS = 150;
+const START_WAIT_MS = 100;
 
 const AUDIO_MIME: Record<string, string> = {
 	mp3: 'audio/mpeg',
@@ -201,21 +206,24 @@ function updateQueue(items: Song[], index: number, source?: QueueSourceState) {
 	context.set(items);
 }
 
-async function getImageFile(imagePath: string): Promise<File> {
+async function getImageFile(imagePath: string, fileName = imagePath): Promise<File> {
 	const response = await OPFS.get().image(imagePath);
 	if (!response.ok) throw new Error('Unable to read album artwork');
-	const arrayBuffer = await response.arrayBuffer();
-	return new File([arrayBuffer], imagePath, { type: 'image/jpeg' });
+	const blob = await response.blob();
+	return new File([blob], fileName, { type: 'image/jpeg' });
 }
 
 async function albumArtFile(song: Song): Promise<File | undefined> {
 	if (!song.image) return undefined;
 
 	try {
-		const image = typeof song.image === 'string' ? await getImageFile(song.image) : song.image;
-		if (!image.size) return undefined;
-		const imageBuffer = await image.arrayBuffer();
-		return new File([imageBuffer], 'album.jpg', { type: 'image/jpeg' });
+		if (typeof song.image !== 'string') {
+			return song.image.size
+				? new File([song.image], 'album.jpg', { type: 'image/jpeg' })
+				: undefined;
+		}
+		const image = await getImageFile(song.image, 'album.jpg');
+		return image.size ? image : undefined;
 	} catch (error) {
 		console.error('Error uploading album art:', error);
 		return undefined;
@@ -290,32 +298,64 @@ function audioKey(song: Song) {
 	return `${song.id}.${song.ext}`;
 }
 
-async function loadAudioBlob(song: Song) {
+async function loadAudio(song: Song): Promise<LoadedAudio | undefined> {
 	const file = await openTrackFile(song);
-	return file?.slice(0, file.size, audioMimeType(song.ext));
+	if (!file) return;
+	const blob = file.slice(0, file.size, audioMimeType(song.ext));
+	return { blob, url: URL.createObjectURL(blob) };
+}
+
+function releasePreparedAudio() {
+	const prepared = preparedAudio;
+	preparedAudio = null;
+	void prepared?.loading.then((audio) => audio && URL.revokeObjectURL(audio.url));
+}
+
+function takePreparedAudio(song: Song) {
+	if (preparedAudio?.key !== audioKey(song)) return;
+	const prepared = preparedAudio;
+	preparedAudio = null;
+	return prepared;
+}
+
+function prepareAudio(song: Song) {
+	const key = audioKey(song);
+	if (preparedAudio?.key === key) return;
+	releasePreparedAudio();
+	const prepared: PreparedAudio = {
+		key,
+		loading: loadAudio(song).catch((error) => {
+			console.error('Unable to prepare track:', error);
+			return undefined;
+		})
+	};
+	preparedAudio = prepared;
+	void prepared.loading.then((audio) => {
+		prepared.audio = audio;
+	});
 }
 
 function prepareNextAudio() {
+	clearTimeout(prepareTimer);
 	const state = get(queueState);
-	if (!state.items.length) return;
+	if (!state.items.length) {
+		releasePreparedAudio();
+		return;
+	}
 	if (state.currentIndex === state.items.length - 1 && get(loopMode) === 'off') {
-		preparedAudio = null;
+		releasePreparedAudio();
 		return;
 	}
 	const song = state.items[(state.currentIndex + 1) % state.items.length];
 	const nextArtwork = storedArtworkPath(song);
 	if (nextArtwork) void OPFS.getImageUrl(nextArtwork).catch(() => {});
-	const prepared = {
-		key: audioKey(song),
-		blob: undefined as Blob | undefined,
-		loading: loadAudioBlob(song).catch((error) => {
-			console.error('Unable to prepare next track:', error);
-			return undefined;
-		})
-	};
-	preparedAudio = prepared;
-	void prepared.loading.then((blob) => {
-		prepared.blob = blob;
+	prepareAudio(song);
+}
+
+if (browser) {
+	queueState.subscribe(() => {
+		clearTimeout(prepareTimer);
+		prepareTimer = setTimeout(prepareNextAudio, PREPARE_DELAY_MS);
 	});
 }
 
@@ -325,12 +365,17 @@ async function checkLyrics(song: Song, blob: Blob) {
 		if (!stored) return;
 		let updated = stored;
 		if (stored.lyrics === undefined) {
+			const { parseBlob } = await import('music-metadata');
 			const metadata = await parseBlob(blob, { skipCovers: true });
 			updated = await OPFS.setLyrics(song.id, embeddedLyrics(metadata.common.lyrics) ?? [], true);
 		}
-		activeSong.update((current) =>
-			current.id === song.id ? { ...current, lyrics: updated.lyrics } : current
-		);
+		const current = get(activeSong);
+		if (
+			current.id === song.id &&
+			JSON.stringify(current.lyrics) !== JSON.stringify(updated.lyrics)
+		) {
+			activeSong.set({ ...current, lyrics: updated.lyrics });
+		}
 	} catch (error) {
 		console.error('Unable to check track lyrics:', error);
 	}
@@ -361,10 +406,10 @@ async function playAtIndex(index: number) {
 	const normalized = ((index % length) + length) % length;
 	let song = state.items[normalized];
 	const request = ++playbackRequest;
-	const prepared = preparedAudio?.key === audioKey(song) ? preparedAudio : null;
-	let blob: Blob | undefined;
+	const prepared = takePreparedAudio(song);
+	let loaded: LoadedAudio | undefined;
 	try {
-		blob = prepared?.blob ?? (await prepared?.loading) ?? (await loadAudioBlob(song));
+		loaded = prepared?.audio ?? (await prepared?.loading) ?? (await loadAudio(song));
 	} catch (error) {
 		if (request !== playbackRequest) return;
 		console.error('Unable to open track:', error);
@@ -375,17 +420,15 @@ async function playAtIndex(index: number) {
 		);
 		return;
 	}
-	if (!blob || request !== playbackRequest) return;
+	if (!loaded) return;
+	const { blob, url: audioUrl } = loaded;
+	if (request !== playbackRequest) {
+		URL.revokeObjectURL(audioUrl);
+		return;
+	}
 	const latestQueue = get(queueState);
 	const queue = latestQueue.items[normalized]?.id === song.id ? latestQueue : state;
 	song = queue.items[normalized];
-	updateQueue(queue.items, normalized, queue.source);
-	activeSong.set(song);
-	statsManager.recordPlay(song, queue.source);
-	recentlyPlayedManager.add(song);
-	const audioUrl = URL.createObjectURL(blob);
-	curTime.set(0);
-	setCurTime.set(0);
 	let started: Promise<boolean> | undefined;
 	audioPlayer.update((value) => {
 		const audio = value.audio ?? (browser ? new Audio() : null);
@@ -420,22 +463,35 @@ async function playAtIndex(index: number) {
 		}
 		return value;
 	});
-	void checkLyrics(song, blob);
+	curTime.set(0);
+	setCurTime.set(0);
+	updateQueue(queue.items, normalized, queue.source);
+	await Promise.race([started, new Promise((resolve) => setTimeout(resolve, START_WAIT_MS))]);
+	if (request === playbackRequest) {
+		const queued = get(queueState).items[normalized];
+		if (queued?.id === song.id) song = queued;
+		activeSong.set(song);
+	}
 	const artworkPath = storedArtworkPath(song);
 	const cachedArtwork = artworkPath && OPFS.cachedImageUrl(artworkPath);
-	updateMediaSessionMetadata(song, artworkPath ? cachedArtwork : null);
-	if (artworkPath && !cachedArtwork) {
-		void OPFS.getImageUrl(artworkPath)
-			.then((url) => {
-				if (request === playbackRequest) updateMediaSessionMetadata(song, url);
-			})
-			.catch(() => {
-				if (request === playbackRequest) updateMediaSessionMetadata(song, null);
-			});
+	if (request === playbackRequest) {
+		updateMediaSessionMetadata(song, artworkPath ? cachedArtwork : null);
 	}
-	prepareNextAudio();
 	if ((await started) && request === playbackRequest) claim(song);
-	void sendWebhook(song);
+	setTimeout(() => {
+		statsManager.recordPlay(song, queue.source);
+		recentlyPlayedManager.add(song);
+		void sendWebhook(song);
+		if (request !== playbackRequest) return;
+		prepareNextAudio();
+		void checkLyrics(song, blob);
+		if (artworkPath && !cachedArtwork) void loadMediaArtwork(song, artworkPath, request);
+	}, 0);
+}
+
+async function loadMediaArtwork(song: Song, path: string, request: number) {
+	const url = await OPFS.getImageUrl(path).catch(() => null);
+	if (request === playbackRequest) updateMediaSessionMetadata(song, url);
 }
 
 async function localStartPlayback(
@@ -452,6 +508,7 @@ async function localStartPlayback(
 		0
 	);
 	const startSong = unshuffled[startIndex];
+	if (startSong.source?.kind !== 'linked-folder') prepareAudio(startSong);
 	let queue = unshuffled.slice();
 	if (get(shuffleEnabled) && queue.length > 1) {
 		const otherSongs = queue.filter((_, i) => i !== startIndex);
@@ -487,8 +544,9 @@ async function localNext() {
 		});
 		return;
 	}
+	const playing = playAtIndex(state.currentIndex + 1);
 	statsManager.recordSkip();
-	await playAtIndex(state.currentIndex + 1);
+	await playing;
 }
 
 function songEnded() {
@@ -502,8 +560,9 @@ function songEnded() {
 async function localPrevious() {
 	const state = get(queueState);
 	if (!state.items.length) return;
+	const playing = playAtIndex(state.currentIndex - 1);
 	statsManager.recordSkip();
-	await playAtIndex(state.currentIndex - 1);
+	await playing;
 }
 
 function localTogglePlay() {

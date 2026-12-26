@@ -1,6 +1,8 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isRecord } from '../types/record.js';
+import { FriendshipManager } from '../user/friendships.js';
+import { ProfileManager } from '../user/profiles.js';
 import { json, next, startMaple, verifiedAccount, type Client, type Harness } from './harness.js';
 
 interface Account {
@@ -186,6 +188,63 @@ test('profiles are read and updated through the session account only', async () 
 	assert.deepEqual(Buffer.from(await pfp.arrayBuffer()), gif);
 });
 
+test('profile pictures are identified by hash, revalidated and cached', async () => {
+	const { base } = harness;
+	const upload = async (account: typeof alice, image: Buffer) => {
+		const form = new FormData();
+		form.append('pfp', new Blob([image], { type: 'image/gif' }), 'pfp');
+		const response = await account.client.request('/user/manage/me/pfp', {
+			method: 'PUT',
+			body: form
+		});
+		assert.equal(response.status, 200);
+	};
+	const me = async (query = '') => json(await alice.client.request(`/get/me${query}`));
+	const picture = (query = '', headers: Record<string, string> = {}) =>
+		fetch(`${base}/public/get/pfp/${alice.id}${query}`, { headers });
+	const gif = (fill: number) => Buffer.concat([Buffer.from('GIF89a'), Buffer.alloc(5000, fill)]);
+	const immutable = 'public, max-age=31536000, immutable';
+	const revalidate = 'public, max-age=0, must-revalidate';
+
+	assert.equal((await json(await bob.client.request('/get/me?pfp=hash'))).pfp, null);
+	assert.equal((await fetch(`${base}/public/get/pfp/${bob.id}`)).status, 404);
+	assert.equal((await fetch(`${base}/public/get/pfp/missing`)).status, 404);
+
+	await upload(alice, gif(1));
+	const { pfp: first, ...hashed } = await me('?pfp=hash');
+	assert.match(String(first), /^[0-9a-f]{16}$/);
+	const { pfp: encoded, ...full } = await me();
+	assert.equal(encoded, gif(1).toString('base64'));
+	assert.deepEqual(hashed, full);
+	assert.equal((await me('?pfp=other')).pfp, encoded);
+
+	const current = await picture(`?v=${String(first)}`);
+	assert.equal(current.headers.get('cache-control'), immutable);
+	assert.equal(current.headers.get('etag'), `"${String(first)}"`);
+	assert.deepEqual(Buffer.from(await current.arrayBuffer()), gif(1));
+	for (const query of ['', '?v=stale']) {
+		const response = await picture(query);
+		assert.equal(response.status, 200);
+		assert.equal(response.headers.get('cache-control'), revalidate);
+		await response.arrayBuffer();
+	}
+
+	const matching = { 'if-none-match': `"${String(first)}"`, 'cache-control': 'max-age=0' };
+	const unchanged = await picture('', matching);
+	assert.equal(unchanged.status, 304);
+	assert.equal(unchanged.headers.get('etag'), `"${String(first)}"`);
+	assert.equal((await unchanged.arrayBuffer()).byteLength, 0);
+
+	await upload(alice, gif(2));
+	const second = (await me('?pfp=hash')).pfp;
+	assert.notEqual(second, first);
+	const changed = await picture(`?v=${String(first)}`, matching);
+	assert.equal(changed.status, 200);
+	assert.equal(changed.headers.get('etag'), `"${String(second)}"`);
+	assert.equal(changed.headers.get('cache-control'), revalidate);
+	assert.deepEqual(Buffer.from(await changed.arrayBuffer()), gif(2));
+});
+
 test('deleting an account removes its relationships', async () => {
 	assert.equal((await send(carol, `/user/friends/me/requests/${alice.id}`)).status, 200);
 	assert.equal((await carol.client.request('/user/manage/me', { method: 'DELETE' })).status, 200);
@@ -195,4 +254,32 @@ test('deleting an account removes its relationships', async () => {
 	}
 	assert.deepEqual(await list(bob, '/user/friends/me'), []);
 	assert.deepEqual(await list(alice, '/user/friends/me/requests'), { incoming: [], outgoing: [] });
+});
+
+test('profile queries never read rows that hold image data', () => {
+	const { db } = harness;
+	const queries: string[] = [];
+	const recording = {
+		...db,
+		all: (sql: string, parameters?: Parameters<typeof db.all>[1]) => {
+			queries.push(sql);
+			return db.all(sql, parameters);
+		}
+	};
+	const friendships = new FriendshipManager(recording, harness.maple.io);
+	const profiles = new ProfileManager(recording);
+	friendships.friends(alice.id);
+	friendships.requests(alice.id);
+	profiles.byId(alice.id);
+	profiles.ownWithListening(alice.id, 'hash');
+	assert.equal(queries.length, 6);
+	for (const sql of queries) {
+		const parameters = Array.from(sql.matchAll(/\?/g), () => alice.id);
+		const plan = db.all(`EXPLAIN QUERY PLAN ${sql}`, parameters).map((row) => String(row.detail));
+		const reads = plan.filter((detail) => /(SEARCH|SCAN) (users|live_status)\b/.test(detail));
+		assert.ok(reads.length > 0, plan.join('\n'));
+		for (const detail of reads) {
+			assert.match(detail, /SEARCH .* USING COVERING INDEX (users_profile|live_status_listening)/);
+		}
+	}
 });

@@ -4,7 +4,13 @@ import { passkeyClient } from '@better-auth/passkey/client';
 import { get } from 'svelte/store';
 import { SERVER } from '$lib/api/server';
 import { UserManager } from '$lib/api/UserManager';
-import { accountRevision, clearAccount, isLoggedIn, SavedUser } from '$lib/store';
+import {
+	accountRevision,
+	clearAccount,
+	isLoggedIn,
+	SavedUser,
+	sessionReady
+} from '$lib/store';
 import type { User } from '$lib/types';
 
 export const authClient = createAuthClient({
@@ -63,6 +69,7 @@ export function loadSession(fresh = false) {
 		})
 		.finally(() => {
 			if (loading?.promise === promise) loading = undefined;
+			sessionReady.set(true);
 		});
 	loading = { revision, promise };
 	return promise;

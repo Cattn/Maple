@@ -190,13 +190,40 @@
 		const name = track?.title ?? playlist?.name ?? album?.name ?? artist?.name ?? 'this item';
 		const kind = { track: 'track', playlist: 'playlist', album: 'album', artist: 'artist' }[type];
 		if (!kind) return;
-		const message =
-			type === 'album' || type === 'artist'
-				? `"${name}" and all of its tracks will be permanently deleted from this device.`
-				: type === 'playlist'
-					? `"${name}" will be permanently deleted. Its tracks will stay in your library.`
-					: `"${name}" will be permanently deleted from this device.`;
-		if (!(await confirmDialog({ headline: `Delete ${kind}?`, message }))) return;
+		let headline = `Delete ${kind}?`;
+		let message: string;
+		let confirmLabel: string | undefined;
+		if (type === 'playlist') {
+			message = `"${name}" will be permanently deleted. Its tracks will stay in your library.`;
+		} else if (type === 'track') {
+			if (track?.source?.kind === 'linked-folder') {
+				headline = 'Remove track?';
+				message = `"${name}" will be removed from your library. The file in your linked folder won't be deleted.`;
+				confirmLabel = 'Remove';
+			} else {
+				message = `"${name}" will be permanently deleted from this device.`;
+			}
+		} else {
+			const items =
+				type === 'album' && album
+					? await collectionSongs('album', album.id)
+					: type === 'artist' && artist
+						? (await OPFS.get().tracks()).filter(
+								(song) => artist.tracks?.includes(song.id) || song.artist === artist.name
+							)
+						: [];
+			const linkedCount = items.filter((song) => song.source?.kind === 'linked-folder').length;
+			if (items.length > 0 && linkedCount === items.length) {
+				headline = `Remove ${kind}?`;
+				message = `"${name}" and its tracks will be removed from your library. Files in linked folders won't be deleted.`;
+				confirmLabel = 'Remove';
+			} else if (linkedCount > 0) {
+				message = `"${name}" will be removed from your library. Tracks stored on this device will be permanently deleted, while files in linked folders won't be deleted.`;
+			} else {
+				message = `"${name}" and all of its tracks will be permanently deleted from this device.`;
+			}
+		}
+		if (!(await confirmDialog({ headline, message, confirmLabel }))) return;
 
 		let deletedTracks: string[] = [];
 		if (type === 'track' && track) {

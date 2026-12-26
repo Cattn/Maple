@@ -1,7 +1,8 @@
 import { get } from 'svelte/store';
 import { originalQueue, queueState } from '$lib/store';
 import type { Song } from '$lib/types';
-import { startPlayback } from '$lib/player';
+import { localPlayer } from '$lib/player';
+import { queueRemotely } from '$lib/remote';
 
 export function moveQueueItem(fromIndex: number, toIndex: number) {
 	const state = get(queueState);
@@ -58,16 +59,28 @@ export function removeQueueItem(index: number) {
 }
 
 export async function addToQueue(songs: Song[], label: string) {
-	if (!songs.length) return;
+	if (!songs.length) return false;
+	const remote = queueRemotely(songs);
+	if (remote) return remote;
+	await enqueue(songs, label);
+	return true;
+}
+
+export async function enqueue(songs: Song[], label?: string, next = false) {
 	const state = get(queueState);
 	if (!state.items.length || state.currentIndex < 0) {
-		await startPlayback(songs, songs[0], { type: 'custom', label });
+		await localPlayer.startPlayback(songs, songs[0], { type: 'custom', label });
 		return;
 	}
+	const current = state.items[state.currentIndex];
+	const insert = (items: Song[], index: number) =>
+		next ? [...items.slice(0, index + 1), ...songs, ...items.slice(index + 1)] : [...items, ...songs];
 	queueState.set({
-		items: [...state.items, ...songs],
+		items: insert(state.items, state.currentIndex),
 		currentIndex: state.currentIndex,
 		source: { ...state.source, edited: true }
 	});
-	originalQueue.update((items) => (items.length ? [...items, ...songs] : items));
+	originalQueue.update((items) =>
+		items.length ? insert(items, items.findIndex(({ id }) => id === current.id)) : items
+	);
 }

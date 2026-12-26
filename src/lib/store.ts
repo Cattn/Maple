@@ -2,7 +2,7 @@ import { browser } from '$app/environment';
 //import { Peer } from 'peerjs';
 import { derived, get, writable } from 'svelte/store';
 import type { Friend, FriendRequests, MapleSocket, Song, User } from '$lib/types';
-import { normalizeStats, stats, statsManager } from './stats';
+import { normalizeStats, stats, statsManager, type StatsSnapshot } from './stats';
 export { stats, statsManager };
 import { OPFS } from '$lib/opfs';
 import UserSettings from './preferences/usersettings';
@@ -13,6 +13,7 @@ export const pendingRequests = writable<FriendRequests>({ incoming: [], outgoing
 export const friends = writable<Friend[]>([]);
 export const onlineFriends = writable<ReadonlySet<string>>(new Set());
 export const isLoggedIn = writable(false);
+export const sessionReady = writable(false);
 /** The "socket" preference. socketManager connects or disconnects whenever it changes. */
 export const socketEnabled = writable(UserSettings.preferences.socket);
 /** The "p2p" preference. While it's off this device doesn't register, so it can't send or receive. */
@@ -105,10 +106,8 @@ export const audioPlayer = writable({
 export const recentlyPlayedManager = {
 	add: (value: Song) => {
 		recentlyPlayed.update((current) => {
-			if (current.some((song) => song?.id === value.id)) {
-				return current;
-			}
-			const updated = [value, ...current].slice(0, 10);
+			if (current[0]?.id === value.id) return current;
+			const updated = [value, ...current.filter((song) => song?.id !== value.id)].slice(0, 10);
 			if (browser) {
 				localStorage.setItem('recentlyPlayed', JSON.stringify(updated));
 			}
@@ -124,6 +123,7 @@ export const recentlyPlayedManager = {
 	remove: (id: string) => {
 		recentlyPlayed.update((current) => {
 			const updated = current.filter((song) => song?.id !== id);
+			if (updated.length === current.length) return current;
 			if (browser) {
 				localStorage.setItem('recentlyPlayed', JSON.stringify(updated));
 			}
@@ -156,8 +156,21 @@ export function syncAudioState(audio: HTMLAudioElement) {
 }
 
 const playbackEvents = ['play', 'pause', 'ended', 'error'];
-const playbackStateHandler = () => {
+const PAUSE_FLUSH_DELAY_MS = 500;
+let pauseFlushTimer: ReturnType<typeof setTimeout> | undefined;
+
+function flushStatsWhenIdle() {
+	clearTimeout(pauseFlushTimer);
+	pauseFlushTimer = setTimeout(() => {
+		if (listenersBoundTo?.paused) flushStats();
+	}, PAUSE_FLUSH_DELAY_MS);
+}
+
+const playbackStateHandler = (event: Event) => {
 	if (listenersBoundTo) syncAudioState(listenersBoundTo);
+	if (event.type === 'pause' || event.type === 'ended') {
+		flushStatsWhenIdle();
+	}
 };
 
 export const currentDuration = derived(audioPlayer, ($audioPlayer) => {
@@ -243,9 +256,14 @@ audioPlayer.subscribe((value) => {
 
 if (browser) {
 	document.addEventListener('visibilitychange', () => {
+		if (document.visibilityState === 'hidden') {
+			flushStats();
+			return;
+		}
 		const audio = get(audioPlayer).audio;
 		if (document.visibilityState === 'visible' && audio) syncAudioState(audio);
 	});
+	window.addEventListener('pagehide', flushStats);
 }
 function createTitle() {
 	const { subscribe, set } = writable('');
@@ -292,7 +310,30 @@ if (browser) {
 	recentlyPlayedManager.load();
 }
 
+const STATS_SAVE_INTERVAL_MS = 12_000;
 let statsReady = false;
+export const statsLoaded = writable(false);
+let statsSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingStats: StatsSnapshot | null = null;
+
+export function flushStats() {
+	if (statsSaveTimer !== null) {
+		clearTimeout(statsSaveTimer);
+		statsSaveTimer = null;
+	}
+	if (!browser || !statsReady || !pendingStats) return;
+	const snapshot = pendingStats;
+	pendingStats = null;
+	void OPFS.saveStats(snapshot);
+}
+
+function scheduleStatsSave(value: StatsSnapshot) {
+	pendingStats = value;
+	if (statsSaveTimer === null) {
+		statsSaveTimer = setTimeout(flushStats, STATS_SAVE_INTERVAL_MS);
+	}
+}
+
 const loadStats = async () => {
 	if (!browser) return;
 	const stored = await OPFS.getStats();
@@ -300,12 +341,13 @@ const loadStats = async () => {
 		stats.set(normalizeStats(stored));
 	}
 	statsReady = true;
+	statsLoaded.set(true);
 };
 loadStats();
 
 stats.subscribe((value) => {
 	if (browser && statsReady) {
-		OPFS.saveStats(value);
+		scheduleStatsSave(value);
 	}
 });
 

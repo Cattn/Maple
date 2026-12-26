@@ -1,4 +1,144 @@
+<script module lang="ts">
+	type ObserverEntry = {
+		observer: IntersectionObserver;
+		callbacks: WeakMap<Element, () => void>;
+		count: number;
+	};
+
+	const viewportKey = {};
+	const observerRegistry: Record<string, WeakMap<object, ObserverEntry>> = Object.create(null);
+
+	function getObserverKey(options: IntersectionObserverInit): string {
+		const margin = options.rootMargin ?? '0px';
+		const threshold = Array.isArray(options.threshold)
+			? options.threshold.join(',')
+			: String(options.threshold ?? 0);
+		return `${margin}|${threshold}`;
+	}
+
+	function observeVisibility(
+		node: Element,
+		onVisible: () => void,
+		options: IntersectionObserverInit = { rootMargin: '300px' }
+	): () => void {
+		const optionsKey = getObserverKey(options);
+		const rootKey: object = options.root ?? viewportKey;
+		let byRoot = observerRegistry[optionsKey];
+		if (!byRoot) {
+			byRoot = new WeakMap();
+			observerRegistry[optionsKey] = byRoot;
+		}
+
+		let entry = byRoot.get(rootKey);
+		if (!entry) {
+			const callbacks = new WeakMap<Element, () => void>();
+			const currentRootMap = byRoot;
+			const created: ObserverEntry = {
+				observer: new IntersectionObserver((entries) => {
+					for (const item of entries) {
+						if (!item.isIntersecting) continue;
+						const callback = callbacks.get(item.target);
+						if (!callback) continue;
+						callbacks.delete(item.target);
+						created.observer.unobserve(item.target);
+						created.count = Math.max(0, created.count - 1);
+						if (created.count === 0) {
+							created.observer.disconnect();
+							if (currentRootMap.get(rootKey) === created) {
+								currentRootMap.delete(rootKey);
+							}
+						}
+						callback();
+					}
+				}, options),
+				callbacks,
+				count: 0
+			};
+			currentRootMap.set(rootKey, created);
+			entry = created;
+		}
+
+		const activeEntry = entry;
+		const currentRootMap = byRoot;
+		let active = true;
+		activeEntry.callbacks.set(node, () => {
+			active = false;
+			onVisible();
+		});
+		activeEntry.count += 1;
+		activeEntry.observer.observe(node);
+
+		return () => {
+			if (!active) return;
+			active = false;
+			activeEntry.callbacks.delete(node);
+			activeEntry.observer.unobserve(node);
+			activeEntry.count = Math.max(0, activeEntry.count - 1);
+			if (activeEntry.count === 0) {
+				activeEntry.observer.disconnect();
+				if (currentRootMap.get(rootKey) === activeEntry) {
+					currentRootMap.delete(rootKey);
+				}
+			}
+		};
+	}
+
+	type PendingObservation = {
+		node: HTMLElement;
+		onVisible: () => void;
+		cancelled?: boolean;
+		stop?: () => void;
+	};
+
+	let pendingObservations: PendingObservation[] = [];
+
+	function findScrollRoot(node: Element, known: Map<Element, Element | null>): Element | null {
+		const visited: Element[] = [];
+		let root: Element | null = null;
+		let current = node.parentElement;
+		while (current && current !== document.body) {
+			const cached = known.get(current);
+			if (cached !== undefined) {
+				root = cached;
+				break;
+			}
+			visited.push(current);
+			if (/auto|scroll|overlay/.test(getComputedStyle(current).overflowY)) {
+				root = current;
+				break;
+			}
+			current = current.parentElement;
+		}
+		for (const element of visited) known.set(element, root);
+		return root;
+	}
+
+	function flushObservations() {
+		const batch = pendingObservations;
+		pendingObservations = [];
+		const known = new Map<Element, Element | null>();
+		for (const item of batch) {
+			if (item.cancelled) continue;
+			item.stop = observeVisibility(item.node, item.onVisible, {
+				root: findScrollRoot(item.node, known),
+				rootMargin: '300px'
+			});
+		}
+	}
+
+	function observeInScroller(node: HTMLElement, onVisible: () => void): () => void {
+		const item: PendingObservation = { node, onVisible };
+		if (!pendingObservations.length) queueMicrotask(flushObservations);
+		pendingObservations.push(item);
+		return () => {
+			item.cancelled = true;
+			item.stop?.();
+		};
+	}
+</script>
+
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { COVER_SHAPES, COVER_SHAPE_VIEWBOX } from '$lib/shapes';
 	import {
 		artworkVersion,
@@ -102,7 +242,11 @@
 		const currentKey = key;
 		const list = candidates;
 		if (!list.length || (lazy && !visible)) return;
-		if (cachedFirstArtwork(list) !== undefined) return;
+		const cached = cachedFirstArtwork(list);
+		if (cached !== undefined) {
+			if (untrack(() => url) === undefined) resolved = { key: currentKey, url: cached };
+			return;
+		}
 		let cancelled = false;
 		resolveFirstArtwork(list).then((value) => {
 			if (!cancelled) resolved = { key: currentKey, url: value };
@@ -117,20 +261,11 @@
 			visible = true;
 			return;
 		}
-		const observer = new IntersectionObserver(
-			(entries) => {
-				if (entries.some((entry) => entry.isIntersecting)) {
-					visible = true;
-					observer.disconnect();
-				}
-			},
-			{ rootMargin: '300px' }
-		);
-		observer.observe(node);
+		const unobserve = observeInScroller(node, () => {
+			visible = true;
+		});
 		return {
-			destroy() {
-				observer.disconnect();
-			}
+			destroy: unobserve
 		};
 	}
 

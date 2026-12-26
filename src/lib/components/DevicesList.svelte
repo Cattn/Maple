@@ -7,7 +7,7 @@
 	import type { OwnDevice } from '$shared/types/peer';
 	import { tracks } from '$lib/global.svelte';
 	import {
-		devices,
+		groupOf,
 		incomingBatches,
 		isBatchOver,
 		MAX_BATCH_TRACKS,
@@ -17,16 +17,19 @@
 		refreshDevices,
 		renameSelf,
 		openSendPopup,
-		selfId
+		selfId,
+		transferDevices
 	} from '$lib/devices';
+	import AppIcon from './AppIcon.svelte';
 	import SelectTracks from './SelectTracks.svelte';
 
 	let selecting = $state(false);
 	let renaming = $state(false);
 	let draftName = $state('');
 
-	let self = $derived($devices.find((d) => d.id === $selfId));
-	let others = $derived($devices.filter((d) => d.id !== $selfId));
+	let self = $derived($transferDevices.find((d) => d.id === $selfId));
+	let others = $derived($transferDevices.filter((d) => d.id !== $selfId));
+	let comparable = $derived(others.filter((d) => !d.app));
 	let trackCount = $derived(tracks().length);
 
 	type Plan = Awaited<ReturnType<typeof planSync>>;
@@ -41,7 +44,7 @@
 
 	// don't compare if a batch is active
 	let batchActive = $derived(
-		($outgoingBatch && !isBatchOver($outgoingBatch)) ||
+		($outgoingBatch && !$outgoingBatch.automatic && !isBatchOver($outgoingBatch)) ||
 			$incomingBatches.some((b) => !isBatchOver(b))
 	);
 
@@ -57,7 +60,7 @@
 			}
 		}
 		if (batchActive) return;
-		for (const device of others) {
+		for (const device of comparable) {
 			const counts = countsOf(device);
 			if (comparedAt.get(device.id)?.counts !== counts) compare(device.id, counts);
 		}
@@ -75,7 +78,7 @@
 	function refresh() {
 		refreshDevices();
 		if (batchActive) return;
-		for (const device of others) {
+		for (const device of comparable) {
 			plans.delete(device.id);
 			compare(device.id, countsOf(device));
 		}
@@ -128,15 +131,19 @@
 		]}
 		aria-hidden="true"
 	>
-		<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24">
-			<!-- Phone or laptop icon, depending on the device type -->
-			<path
-				fill="currentColor"
-				d={device.deviceType === 'mobile'
-					? 'M6 23q-.425 0-.712-.288T5 22V2q0-.425.288-.712T6 1h12q.425 0 .713.288T19 2v20q0 .425-.288.713T18 23zm1-2h10V3H7zm5-15q.425 0 .713-.288T13 5t-.288-.712T12 4t-.712.288T11 5t.288.713T12 6m7 5V6h1v5z'
-					: 'M2 21q-.425 0-.712-.288T1 20t.288-.712T2 19h20q.425 0 .713.288T23 20t-.288.713T22 21zm3-3q-.825 0-1.412-.587T3 16V5q0-.825.588-1.412T5 3h14q.825 0 1.413.588T21 5v11q0 .825-.587 1.413T19 18zm0-2h14V5H5z'}
-			/>
-		</svg>
+		{#if device.app}
+			<AppIcon app={device.app} />
+		{:else}
+			<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24">
+				<!-- Phone or laptop icon, depending on the device type -->
+				<path
+					fill="currentColor"
+					d={device.deviceType === 'mobile'
+						? 'M6 23q-.425 0-.712-.288T5 22V2q0-.425.288-.712T6 1h12q.425 0 .713.288T19 2v20q0 .425-.288.713T18 23zm1-2h10V3H7zm5-15q.425 0 .713-.288T13 5t-.288-.712T12 4t-.712.288T11 5t.288.713T12 6m7 5V6h1v5z'
+						: 'M2 21q-.425 0-.712-.288T1 20t.288-.712T2 19h20q.425 0 .713.288T23 20t-.288.713T22 21zm3-3q-.825 0-1.412-.587T3 16V5q0-.825.588-1.412T5 3h14q.825 0 1.413.588T21 5v11q0 .825-.587 1.413T19 18zm0-2h14V5H5z'}
+				/>
+			</svg>
+		{/if}
 	</div>
 {/snippet}
 
@@ -159,13 +166,13 @@
 		<div class="mt-5">
 			<Button
 				variant="filled"
-				onclick={() => goto(resolve('/settings'), { state: { settingsSection: 'app' } })}
+				onclick={() => goto(resolve('/settings'), { state: { settingsSection: 'network' } })}
 			>
 				Open settings
 			</Button>
 		</div>
 	</div>
-{:else if $devices.length === 0}
+{:else if $transferDevices.length === 0}
 	<div class="flex flex-col items-center justify-center py-16 text-center">
 		<p class="text-on-surface text-lg font-bold">Not connected</p>
 		<p class="text-on-surface-variant mt-1 max-w-xs text-sm">
@@ -215,15 +222,18 @@
 								</div>
 							{:else}
 								<div class="min-w-0 flex-1">
-									<div class="flex flex-wrap items-center gap-2">
+									<div class="flex items-center gap-2">
 										<p class="text-on-surface truncate text-base font-bold">{self.name}</p>
 										<span
-											class="bg-primary/15 text-primary rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+											class="bg-primary/15 text-primary hidden shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold sm:inline"
 										>
 											This device
 										</span>
 									</div>
 									<p class="text-on-surface-variant mt-0.5 text-xs">
+										<span class="sm:hidden">
+											<span class="text-primary font-semibold">This device</span> ·
+										</span>
 										{trackCount.toLocaleString()}
 										{trackCount === 1 ? 'track' : 'tracks'}
 									</p>
@@ -241,7 +251,7 @@
 			{/if}
 
 			<!-- all other devices -->
-			{#each others as device (device.id)}
+			{#each others as device (groupOf(device))}
 				{@const plan = plans.get(device.id)}
 				<div class="bg-surface-container flex flex-col gap-4 rounded-3xl p-4 sm:p-5">
 					<div class="flex flex-wrap items-center justify-between gap-3">
@@ -256,7 +266,7 @@
 										{device.trackCount === 1 ? 'track' : 'tracks'}
 									{/if}
 								</p>
-								<p class="text-on-surface-variant mt-0.5 text-xs">
+								<p class="text-on-surface-variant mt-0.5 text-xs" hidden={!!device.app}>
 									<!-- show sync info, such as how many tracks are missing or duplicated -->
 									{#if !plan}
 										Comparing libraries…

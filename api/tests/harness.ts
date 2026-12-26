@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import type { AddressInfo } from 'node:net';
+import type { AddressInfo, Socket as Connection } from 'node:net';
 import { io as connect, type Socket } from 'socket.io-client';
+import { WebSocket } from 'ws';
 import { createMaple } from '../app.js';
 import type { Email } from '../auth/email.js';
 import { loadConfig, type Config } from '../config.js';
 import { createFile } from '../storage/create-file.js';
 import { openDatabase } from '../storage/sqlite.js';
+import { createTempDirectory } from '../storage/temp-directory.js';
 import { isRecord } from '../types/record.js';
 
 export const origin = 'https://play.maple.music';
@@ -20,6 +21,11 @@ export const testEnv = {
 	BETTER_AUTH_SECRET: 'test-secret-that-is-long-enough-for-better-auth',
 	RESEND_API_KEY: 're_test_never_used',
 	EMAIL_FROM: 'Maple <noreply@example.test>'
+};
+
+export const turnEnv = {
+	TURN_URLS: 'turn:turn.example.test:3478?transport=udp, turns:turn.example.test:5349',
+	TURN_SECRET: 'test-turn-secret-that-is-long-enough'
 };
 
 export class Mailbox {
@@ -97,35 +103,64 @@ export function next(socket: Socket, event: string) {
 	return new Promise<unknown>((resolve) => socket.once(event, resolve));
 }
 
+export async function openPeer(base: string, id: string, headers: Record<string, string> = {}) {
+	const url = `${base.replace(/^http/, 'ws')}/peerjs/peerjs?key=peerjs&id=${id}&token=${randomUUID()}`;
+	const peer = new WebSocket(url, { headers });
+	const type = await new Promise<string>((resolve) => {
+		peer.once('message', (data) => resolve((JSON.parse(String(data)) as { type: string }).type));
+		peer.once('error', (error) => resolve(error.message));
+	});
+	return { peer, type };
+}
+
 export async function startMaple(
 	adjust: (config: Config) => Config = (config) => config,
 	populate: (db: ReturnType<typeof openDatabase>) => void = () => {}
 ) {
-	const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'maple-auth-test-'));
-	const file = path.join(directory, 'maple.sqlite');
-	await createFile(file, () => undefined);
-	const db = openDatabase(file);
-	populate(db);
-	const mailbox = new Mailbox();
-	const config = adjust(loadConfig({ ...testEnv, SQLITE_PATH: file }, false));
-	const maple = createMaple(config, db, mailbox.send);
-	maple.server.listen(0, '127.0.0.1');
-	await once(maple.server, 'listening');
-	const address: AddressInfo | string | null = maple.server.address();
-	assert.ok(address && typeof address === 'object');
-	const base = `http://127.0.0.1:${address.port}`;
-	return {
-		base,
-		db,
-		mailbox,
-		maple,
-		client: () => new Client(base),
-		close: async () => {
-			await maple.io.close();
-			db.close();
-			fs.rmSync(directory, { recursive: true, force: true });
-		}
-	};
+	let opened: ReturnType<typeof openDatabase> | undefined;
+	const { directory, remove } = createTempDirectory('maple-auth-test-', () => {
+		opened?.close();
+		opened = undefined;
+	});
+	try {
+		const file = path.join(directory, 'maple.sqlite');
+		await createFile(file, () => undefined);
+		const db = (opened = openDatabase(file));
+		populate(db);
+		const mailbox = new Mailbox();
+		const config = adjust(loadConfig({ ...testEnv, SQLITE_PATH: file }, false));
+		const maple = createMaple(config, db, mailbox.send);
+		const connections = new Set<Connection>();
+		maple.server.on('connection', (connection) => {
+			connections.add(connection);
+			connection.once('close', () => connections.delete(connection));
+		});
+		maple.server.listen(0, '127.0.0.1');
+		await once(maple.server, 'listening');
+		const address: AddressInfo | string | null = maple.server.address();
+		assert.ok(address && typeof address === 'object');
+		const base = `http://127.0.0.1:${address.port}`;
+		return {
+			base,
+			db,
+			mailbox,
+			maple,
+			client: () => new Client(base),
+			close: async () => {
+				try {
+					const closed = once(maple.server, 'close');
+					await maple.io.close();
+					for (const connection of connections) connection.destroy();
+					await closed;
+				} finally {
+					remove();
+				}
+			}
+		};
+	} catch (error) {
+		remove();
+		throw error;
+	}
 }
 
 export type Harness = Awaited<ReturnType<typeof startMaple>>;

@@ -1,6 +1,4 @@
-import fs from 'node:fs';
 import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
@@ -12,6 +10,7 @@ import { password } from '../auth/password.js';
 import { loadConfig } from '../config.js';
 import { createFile } from '../storage/create-file.js';
 import { openDatabase, type Database } from '../storage/sqlite.js';
+import { createTempDirectory } from '../storage/temp-directory.js';
 
 const prefix = 'maple-preview-';
 const defaultHost = '127.0.0.1';
@@ -49,18 +48,6 @@ async function assertPortFree(port: number, host: string) {
 	}
 }
 
-function removeOwnedDirectory(directory: string) {
-	const stats = fs.lstatSync(directory, { throwIfNoEntry: false });
-	if (!stats) return;
-	const owned =
-		stats.isDirectory() &&
-		!stats.isSymbolicLink() &&
-		path.basename(directory).startsWith(prefix) &&
-		path.dirname(fs.realpathSync(directory)) === fs.realpathSync(os.tmpdir());
-	if (!owned) throw new Error(`Refusing to remove unexpected path: ${directory}`);
-	fs.rmSync(directory, { recursive: true, force: true });
-}
-
 async function main() {
 	const args = process.argv.slice(2);
 	const { values } = parseArgs({
@@ -80,13 +67,20 @@ async function main() {
 			? `[${host}]`
 			: host;
 	await assertPortFree(port, host);
-	const directory = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 	let db: Database | undefined;
-	const cleanup = () => {
+	const { directory, remove } = createTempDirectory(prefix, () => {
 		db?.close();
 		db = undefined;
-		removeOwnedDirectory(directory);
+	});
+	const stop = (code: number) => {
+		remove();
+		console.log('[PREVIEW] Stopped and deleted the preview database.');
+		// PeerJS keeps internal timers running after its HTTP server closes.
+		process.exit(code);
 	};
+	for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'] as const) {
+		process.once(signal, () => stop(0));
+	}
 	try {
 		const databasePath = path.join(directory, 'maple.sqlite');
 		await createFile(databasePath, (database) => {
@@ -118,23 +112,8 @@ async function main() {
 				[randomUUID(), id, 'credential', id, guestHash, now, now]
 			);
 		});
-		const { server, io } = createMaple(config, db, printEmail);
+		const { server } = createMaple(config, db, printEmail);
 
-		let stopping = false;
-		const stop = (code: number) => {
-			if (stopping) return;
-			stopping = true;
-			io.close(() => {
-				cleanup();
-				console.log('[PREVIEW] Stopped and deleted the preview database.');
-				// PeerJS keeps internal timers running after its HTTP server closes.
-				process.exit(code);
-			});
-			server.closeAllConnections();
-		};
-		for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
-			process.once(signal, () => stop(0));
-		}
 		server.once('error', (error) => {
 			console.error(`[PREVIEW] Server error: ${describe(error)}`);
 			stop(1);
@@ -149,7 +128,7 @@ async function main() {
 			console.log('[PREVIEW] Emails are printed here, not sent. Press Ctrl+C to stop.');
 		});
 	} catch (error) {
-		cleanup();
+		remove();
 		throw error;
 	}
 }

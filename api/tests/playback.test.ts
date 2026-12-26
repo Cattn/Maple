@@ -43,7 +43,7 @@ after(async () => {
 async function connected(client: Client) {
 	const socket = client.socket();
 	sockets.push(socket);
-	await next(socket, 'rpcUpdate');
+	await next(socket, 'listening');
 	return socket;
 }
 
@@ -57,12 +57,12 @@ async function session(username: string) {
 	return client;
 }
 
-function track(playbackId: string, title: string, discord = false) {
-	return { playbackId, title, artist: 'Artist', album: 'Album', duration: 180, discord };
+function track(playbackId: string, title: string) {
+	return { playbackId, title, artist: 'Artist', album: 'Album', duration: 180 };
 }
 
 function update(playbackId: string, position: number, playing = true) {
-	return { playbackId, position, playing, playbackRate: 1, discord: false };
+	return { playbackId, position, playing, playbackRate: 1 };
 }
 
 function silent(socket: Socket, event: string, ms = 150) {
@@ -95,12 +95,6 @@ function stored() {
 	const row = harness.db.all('SELECT * FROM live_status WHERE user_id = ?', [alice.id])[0];
 	assert.ok(row);
 	return row;
-}
-
-function local(url: unknown) {
-	assert.equal(typeof url, 'string');
-	const { pathname } = new URL(String(url));
-	return `${harness.base}${pathname}`;
 }
 
 async function publicListening(id: string, client?: Client) {
@@ -168,7 +162,7 @@ test('invalid playback payloads are rejected without changing state', async () =
 	const socket = await connected(alice.client);
 	for (const payload of [
 		null,
-		{ playbackId: 'bad id', title: 'x', artist: '', album: '', discord: false },
+		{ playbackId: 'bad id', title: 'x', artist: '', album: '' },
 		{ ...track('ok', 'x'), duration: -5 },
 		{ ...track('ok', 'x'), position: '1' },
 		{ ...track('ok', 'x'), playbackRate: 0 },
@@ -222,15 +216,16 @@ test('private listening is only visible to the owner over HTTP and sockets', asy
 	assert.deepEqual(await owner.emitWithAck('playbackStop', { playbackId: 'three' }), { ok: true });
 });
 
-test('signed artwork links are scoped, tamper-proof, expiring and revoked by new artwork', async () => {
+test('signed artwork links are scoped, tamper-proof and expiring', async (context) => {
 	const owner = await connected(alice.client);
-	assert.equal((await setVisibility(alice, 'private')).status, 200);
-	assert.deepEqual(await owner.emitWithAck('playbackStart', track('four', 'Fourth', true)), {
-		ok: true
-	});
-	const shared = next(owner, 'rpcUpdate');
+	assert.deepEqual(await owner.emitWithAck('playbackStart', track('four', 'Fourth')), { ok: true });
 	assert.equal((await uploadArt(alice, 'four', png)).status, 200);
-	const link = local(field(await shared, 'largeImageKey'));
+	const artwork = String(stored().artwork_id);
+	const links = createArtworkLinks(testEnv.BETTER_AUTH_SECRET, harness.base);
+	const now = Date.now();
+	const link = links.url(alice.id, artwork, now);
+	assert.equal((await fetch(link)).status, 404);
+	context.mock.method(harness.maple.discord, 'accounts', () => [{ id: '1', name: 'listener' }]);
 
 	const response = await fetch(link);
 	assert.equal(response.status, 200);
@@ -238,7 +233,7 @@ test('signed artwork links are scoped, tamper-proof, expiring and revoked by new
 	assert.equal(response.headers.get('cache-control'), 'private, no-store');
 	assert.deepEqual(Buffer.from(await response.arrayBuffer()), png);
 
-	const [, id, artworkId, expires, signature] = new URL(link).pathname.split('/').slice(2);
+	const [id, artworkId, expires, signature] = new URL(link).pathname.split('/').slice(3);
 	const variants = [
 		[bob.id, artworkId, expires, signature],
 		[id, 'three', expires, signature],
@@ -250,48 +245,18 @@ test('signed artwork links are scoped, tamper-proof, expiring and revoked by new
 		const tampered = `${harness.base}/public/artwork/${parts.join('/')}`;
 		assert.equal((await fetch(tampered)).status, 404, parts.join('/'));
 	}
+	const twoHours = 2 * 60 * 60 * 1000;
+	assert.equal((await fetch(links.url(alice.id, artwork, now - twoHours))).status, 404);
+	assert.equal((await fetch(links.url(alice.id, artwork, now + twoHours))).status, 404);
+	const other = createArtworkLinks('another-secret-that-is-long-enough-for-tests', harness.base);
+	assert.equal((await fetch(other.url(alice.id, artwork))).status, 404);
 
-	const links = createArtworkLinks(testEnv.BETTER_AUTH_SECRET, 'https://api.example.test');
-	const now = Date.now();
-	const old = new URL(links.url(alice.id, 'four', now - 2 * 60 * 60 * 1000));
-	assert.equal((await fetch(local(old.href))).status, 404);
-	const [, , , oldExpires, oldSignature] = old.pathname.split('/').slice(2);
-	const fields = { id: alice.id, artworkId: 'four' };
-	const verify = (expiry: number, sig: string | undefined, at: number) =>
-		links.verify({ ...fields, expires: expiry, signature: sig ?? '' }, at);
-	assert.equal(verify(Number(oldExpires), oldSignature, now - 2 * 60 * 60 * 1000), true);
-	assert.equal(verify(Number(oldExpires), oldSignature, now), false);
-	const fresh = new URL(links.url(alice.id, 'four', now)).pathname.split('/').slice(2);
-	assert.equal(verify(Number(fresh[3]), fresh[4], now - 2 * 60 * 60 * 1000), false);
-	const other = createArtworkLinks('another-secret-that-is-long-enough-for-tests', 'https://x');
-	assert.equal((await fetch(local(other.url(alice.id, 'four')))).status, 404);
-
-	assert.equal((await fetch(`${harness.base}/public/get/albumArt/${alice.id}/four`)).status, 404);
-	const replaced = next(owner, 'rpcUpdate');
 	assert.equal((await uploadArt(alice, 'four', gif)).status, 200);
-	const replacement = local(field(await replaced, 'largeImageKey'));
-	assert.notEqual(replacement, link);
 	assert.equal((await fetch(link)).status, 404);
+	const replacement = links.url(alice.id, String(stored().artwork_id));
 	assert.equal((await fetch(replacement)).status, 200);
-	assert.deepEqual(await owner.emitWithAck('playbackUpdate', update('four', 1)), { ok: true });
-	assert.equal((await fetch(replacement)).status, 404);
-	const reenabled = next(owner, 'rpcUpdate');
-	assert.deepEqual(
-		await owner.emitWithAck('playbackUpdate', { ...update('four', 2), discord: true }),
-		{ ok: true }
-	);
-	const newLink = local(field(await reenabled, 'largeImageKey'));
-	assert.notEqual(newLink, replacement);
-	assert.equal((await fetch(replacement)).status, 404);
-	assert.equal((await fetch(newLink)).status, 200);
 	assert.deepEqual(await owner.emitWithAck('playbackStop', { playbackId: 'four' }), { ok: true });
-	assert.equal((await fetch(newLink)).status, 404);
-	assert.deepEqual(await owner.emitWithAck('playbackStart', track('five', 'Fifth', true)), {
-		ok: true
-	});
-	assert.equal((await fetch(link)).status, 404);
-	assert.equal((await setVisibility(alice, 'public')).status, 200);
-	assert.deepEqual(await owner.emitWithAck('playbackStop', { playbackId: 'five' }), { ok: true });
+	assert.equal((await fetch(replacement)).status, 404);
 });
 
 test('expired, revoked and deleted sessions stop stale sockets', async () => {
@@ -336,95 +301,133 @@ test('expired, revoked and deleted sessions stop stale sockets', async () => {
 	assert.deepEqual(await removed, { id: leaver.id });
 });
 
-test('a playback lease expires without reviving the previous device', async (context) => {
+async function drop(socket: Socket) {
+	const gone = next(socket, 'disconnect');
+	socket.io.engine.close();
+	await gone;
+	await new Promise((resolve) => setTimeout(resolve, 100));
+}
+
+async function current(id = alice.id) {
+	return field(await publicListening(id), 'current');
+}
+
+test('a lease running out keeps the song until its end, or three minutes if the length is unknown', async (context) => {
 	const owner = await connected(alice.client);
 	const friend = await connected(bob.client);
 	context.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
 	try {
-		const started = next(friend, 'listening');
-		assert.deepEqual(await owner.emitWithAck('playbackStart', track('leased', 'Leased')), {
+		for (const [duration, end] of [
+			[120, 120000],
+			[null, 180000]
+		] as const) {
+			const leased = { ...track('leased', 'Leased'), duration };
+			assert.deepEqual(await owner.emitWithAck('playbackStart', leased), { ok: true });
+			context.mock.timers.tick(90001);
+			assert.equal(field(await current(), 'title'), 'Leased');
+			context.mock.timers.tick(end - 90001 - 1000);
+			assert.equal(field(await current(), 'title'), 'Leased');
+			const ended = next(friend, 'listening');
+			context.mock.timers.tick(1001);
+			assert.equal(field(field(await ended, 'listening'), 'lastPlayed') !== null, true);
+			assert.equal(await current(), null);
+			assert.equal((await owner.emitWithAck('playbackUpdate', update('leased', 1))).ok, false);
+		}
+
+		assert.deepEqual(await owner.emitWithAck('playbackStart', track('idle', 'Idle')), { ok: true });
+		assert.deepEqual(await owner.emitWithAck('playbackUpdate', update('idle', 5, false)), {
 			ok: true
 		});
-		await started;
-		const ended = next(friend, 'listening');
 		context.mock.timers.tick(90001);
-		const cleared = field(await ended, 'listening');
-		assert.equal(field(cleared, 'current'), null);
-		assert.equal(field(field(cleared, 'lastPlayed'), 'title'), 'Leased');
-		assert.equal(field(await publicListening(alice.id), 'current'), null);
-		assert.equal((await owner.emitWithAck('playbackUpdate', update('leased', 1))).ok, false);
+		assert.equal(await current(), null);
 	} finally {
 		context.mock.timers.reset();
 	}
 });
 
-test('artwork links refresh during long playback without writing heartbeat data', async (context) => {
-	const owner = await connected(alice.client);
-	context.mock.timers.enable({ apis: ['Date'] });
-	try {
-		assert.deepEqual(
-			await owner.emitWithAck('playbackStart', { ...track('long', 'Long', true), duration: null }),
-			{ ok: true }
-		);
-		const uploaded = next(owner, 'rpcUpdate');
-		assert.equal((await uploadArt(alice, 'long', png)).status, 200);
-		const original = field(await uploaded, 'largeImageKey');
-		const played = stored().playing;
-		context.mock.timers.setTime(Date.now() + 30 * 60 * 1000);
-		const refreshed = next(owner, 'rpcUpdate');
-		assert.deepEqual(
-			await owner.emitWithAck('playbackUpdate', { ...update('long', 1800), discord: true }),
-			{ ok: true }
-		);
-		const replacement = field(await refreshed, 'largeImageKey');
-		assert.notEqual(replacement, original);
-		assert.equal((await fetch(local(replacement))).status, 200);
-		assert.equal(stored().playing, played);
-		assert.deepEqual(await owner.emitWithAck('playbackStop', { playbackId: 'long' }), { ok: true });
-	} finally {
-		context.mock.timers.reset();
-	}
-});
-
-test('long tracks keep RPC fresh without artwork or repeated listening writes', async (context) => {
+test('a dropped owner resumes the same play, quietly and with its artwork', async () => {
 	const owner = await connected(alice.client);
 	const friend = await connected(bob.client);
-	context.mock.timers.enable({ apis: ['Date'] });
-	try {
-		const started = next(friend, 'listening');
-		assert.deepEqual(
-			await owner.emitWithAck('playbackStart', {
-				...track('rpc-long', 'Long', true),
-				duration: null
-			}),
-			{ ok: true }
-		);
-		await started;
-		const played = stored().playing;
-		const quiet = silent(friend, 'listening');
-		for (let beat = 1; beat <= 13; beat++) {
-			context.mock.timers.setTime(Date.now() + 50000);
-			const fresh = next(owner, 'rpcUpdate');
-			assert.deepEqual(
-				await owner.emitWithAck('playbackUpdate', {
-					...update('rpc-long', beat * 50),
-					discord: true
-				}),
-				{ ok: true }
-			);
-			const rpc = await fresh;
-			assert.equal(field(rpc, 'playing'), true);
-			assert.equal(field(rpc, 'largeImageKey'), 'maple');
-			assert.equal(field(rpc, 'position'), beat * 50);
-		}
-		await quiet;
-		assert.equal(stored().playing, played);
-		assert.deepEqual(await owner.emitWithAck('playbackStop', { playbackId: 'rpc-long' }), {
-			ok: true
-		});
-	} finally {
-		context.mock.timers.reset();
-	}
+	await owner.emitWithAck('playbackStart', track('drop', 'Drop'));
+	assert.equal((await uploadArt(alice, 'drop', png)).status, 200);
+	const before = stored();
+	const quiet = silent(friend, 'listening', 400);
+	await drop(owner);
+	assert.equal(field(await current(), 'title'), 'Drop');
+
+	const socket = alice.client.socket();
+	sockets.push(socket);
+	assert.deepEqual(await next(socket, 'playbackOwnership'), { playbackId: 'drop' });
+	const resume = { ...track('drop', 'Drop'), position: 0.3, resume: true };
+	assert.deepEqual(await socket.emitWithAck('playbackStart', resume), { ok: true });
+	await quiet;
+	assert.deepEqual(stored(), before);
+
+	assert.deepEqual(await socket.emitWithAck('playbackStop', { playbackId: 'drop' }), { ok: true });
+	assert.equal(await current(), null);
+	assert.deepEqual(await socket.emitWithAck('playbackStart', resume), { ok: true });
+	assert.equal(field(await current(), 'artwork'), before.artwork_id);
+	assert.deepEqual(stored(), before);
+	await socket.emitWithAck('playbackStop', { playbackId: 'drop' });
+});
+
+test('resuming never takes over from a device that claimed in the meantime', async () => {
+	const owner = await connected(alice.client);
+	await owner.emitWithAck('playbackStart', track('phone', 'Phone'));
+	await drop(owner);
+	const other = await connected(await session('alice'));
+	assert.equal(
+		(await other.emitWithAck('playbackStart', { ...track('phone', 'Phone'), resume: true })).ok,
+		false
+	);
+	assert.deepEqual(await other.emitWithAck('playbackStart', track('laptop', 'Laptop')), {
+		ok: true
+	});
+	const back = await connected(alice.client);
+	const resume = { ...track('phone', 'Phone'), resume: true };
+	assert.equal((await back.emitWithAck('playbackStart', resume)).ok, false);
+	assert.equal(field(await current(), 'title'), 'Laptop');
+	await other.emitWithAck('playbackStop', { playbackId: 'laptop' });
+	assert.equal((await back.emitWithAck('playbackStart', resume)).ok, false);
+	assert.equal(await current(), null);
+});
+
+test('a stop right before a close, a clean disconnect and a paused drop hide right away', async () => {
+	const closing = await connected(alice.client);
+	await closing.emitWithAck('playbackStart', track('closing', 'Closing'));
+	closing.emit('playbackStop', { playbackId: 'closing' });
+	await drop(closing);
+	assert.equal(await current(), null);
+
+	const leaving = await connected(alice.client);
+	await leaving.emitWithAck('playbackStart', track('leave', 'Leave'));
+	leaving.disconnect();
+	await new Promise((resolve) => setTimeout(resolve, 100));
+	assert.equal(await current(), null);
+
+	const paused = await connected(alice.client);
+	await paused.emitWithAck('playbackStart', track('paused', 'Paused'));
+	await paused.emitWithAck('playbackUpdate', update('paused', 5, false));
+	await drop(paused);
+	assert.equal(await current(), null);
+});
+
+test('a returning tab can stop a song it dropped, and signing out ends a dropped one', async () => {
+	const owner = await connected(alice.client);
+	await owner.emitWithAck('playbackStart', track('ended', 'Ended'));
+	await drop(owner);
+	const back = await connected(alice.client);
+	assert.deepEqual(await back.emitWithAck('playbackStop', { playbackId: 'ended' }), { ok: true });
+	assert.equal(await current(), null);
+
+	const client = await session('alice');
+	const phone = await connected(client);
+	await phone.emitWithAck('playbackStart', track('signout', 'Signout'));
+	await drop(phone);
+	assert.equal(field(await current(), 'title'), 'Signout');
+	assert.equal((await client.post('/api/auth/sign-out')).status, 200);
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	assert.equal(await current(), null);
 });
 
 test('an idle socket disconnects when its session expires', async () => {

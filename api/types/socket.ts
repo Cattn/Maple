@@ -1,6 +1,7 @@
 import type { Server, Socket } from 'socket.io';
 import type { SessionUser } from './auth.js';
-import type { Listening, PlaybackReply, RpcUpdate } from './playback.js';
+import type { DiscordStatus } from './discord.js';
+import type { Listening, PlaybackReply } from './playback.js';
 import type { PeerClientEvents, PeerServerEvents } from './peer.js';
 import type { ConnectClientEvents, ConnectServerEvents } from './connect.js';
 
@@ -17,7 +18,7 @@ export interface ServerEvents extends PeerServerEvents, ConnectServerEvents {
 	friendRemoved: (data: { id: string }) => void;
 	listening: (data: { id: string; listening: Listening | null }) => void;
 	playbackOwnership: (data: { playbackId: string | null }) => void;
-	rpcUpdate: (data: RpcUpdate) => void;
+	discord: (data: DiscordStatus) => void;
 	requestAccepted: (data: { id: string; message: string }) => void;
 	acceptedRequest: (data: { id: string; message: string }) => void;
 }
