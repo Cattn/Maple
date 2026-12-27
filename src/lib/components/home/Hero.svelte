@@ -197,10 +197,13 @@
 	const suggestions = $derived.by(() => {
 		if (!showQueue || !spare || !song) return null;
 		const skip = new Set([
-			...(view === 'playing' ? $queueState.items : upcoming.map(({ track }) => track)).map(
-				({ id }) => id
-			),
-			view === 'playing' ? $viewSong.id : (saved?.song ?? last)?.id
+			...(view === 'playing' ? $queueState.items : []).map(({ id }) => id),
+			...upcoming.map(({ track }) => track.id),
+			view === 'playing'
+				? $viewSong.id
+				: view === 'start'
+					? starter[0]?.id
+					: (saved?.song ?? last)?.id
 		]);
 		const left = dailyQueue(library.tracks).filter(({ id }) => !skip.has(id));
 		const same = left.filter(({ artist }) => artist && artist === song.artist);
@@ -213,6 +216,7 @@
 			}))
 		};
 	});
+	const blank = $derived(listHeight > 0 && !rows && !suggestions?.items.length);
 	const rowGap = $derived.by(() => {
 		const more = suggestions?.items.length ?? 0;
 		const taken = (rows + more) * ROW + (rows && more ? SECTION_GAP + HEADING : 0);
@@ -425,7 +429,11 @@
 </section>
 
 {#if column}
-	<div class="hm-panel queue" style:--row-gap="{rowGap}px" bind:clientHeight={null, keepHeight}>
+	<div
+		class={['hm-panel queue', blank && 'blank']}
+		style:--row-gap="{rowGap}px"
+		bind:clientHeight={null, keepHeight}
+	>
 		{#if upcoming.length}
 			<UpNext heading="Up next" items={upcoming} bare />
 		{/if}
@@ -581,6 +589,10 @@
 		gap: 0.75rem;
 		overflow: hidden;
 		padding: 1.0625rem 0.75rem 0.5rem;
+	}
+
+	.queue.blank {
+		background: none;
 	}
 
 	.hero.column {
