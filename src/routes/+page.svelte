@@ -6,6 +6,7 @@
 	import { getSidePanel } from '#lib/sidePanel.ts';
 	import { fillScroller, markPosition } from '#lib/scroller.ts';
 	import { resolve } from '$app/paths';
+	import AddMore from '#lib/components/home/AddMore.svelte';
 	import Banner from '#lib/components/home/Banner.svelte';
 	import CardRow from '#lib/components/home/CardRow.svelte';
 	import Decades from '#lib/components/home/Decades.svelte';
@@ -20,6 +21,7 @@
 	import { albums, artists, isLibraryLoaded, playlists, tracks } from '#lib/global.svelte.ts';
 	import { friendActivity, searchLibrary, shuffleSongs, type Library } from '#lib/home.ts';
 	import { buildHome } from '#lib/homeSections.ts';
+	import { importProgress } from '#lib/library.ts';
 	import { ICONS as GLYPHS } from '#lib/components/onboarding/types.ts';
 	import { PLAYER_ICONS as ICONS, press } from '#lib/playerUi.ts';
 	import { connectDevices } from '#lib/connect.ts';
@@ -237,6 +239,17 @@
 					/>
 					{#if wide}{@render people()}{/if}
 				</div>
+			{/if}
+
+			{#if picks.sparse && !$importProgress?.running}<AddMore />{/if}
+
+			{#if picks.all.length}
+				<SongRows
+					heading="Songs"
+					songs={picks.all}
+					source={{ type: 'tracks', label: 'Library' }}
+					{now}
+				/>
 			{/if}
 
 			{#if picks.mixes.length}

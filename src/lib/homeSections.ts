@@ -16,6 +16,9 @@ import { savedSession, sourceVisits } from '#lib/session.ts';
 import { queueState, recentlyPlayed, stats } from '#lib/store.ts';
 import type { Song } from '#lib/types/index.ts';
 
+const SMALL_LIBRARY = 20;
+const ENOUGH_SECTIONS = 2;
+
 export function buildHome(library: Library) {
 	const { tracks, albums, artists } = library;
 	const history = get(stats);
@@ -51,17 +54,30 @@ export function buildHome(library: Library) {
 		...favourites.map(({ item }) => item.name),
 		...mixes.map(({ title }) => title)
 	]);
-	const decades = libraryDecades(tracks);
+	const recent = songs.length >= 3 ? songs.slice(0, 9) : [];
+	const artist = week ? null : spotlight(library, history, known);
+	const sections = [
+		mixes.length,
+		cards.length || recent.length,
+		started.length,
+		favourites.length,
+		albumsLeft.length,
+		week || artist
+	].filter(Boolean).length;
+	const sparse = tracks.length > 0 && tracks.length < SMALL_LIBRARY && sections < ENOUGH_SECTIONS;
+	const decades = sparse ? [] : libraryDecades(tracks);
 	return {
+		sparse,
+		all: sparse && !sections && tracks.length > 1 ? tracks : [],
 		mixes,
 		cards,
-		songs: songs.length >= 3 ? songs.slice(0, 9) : [],
+		songs: recent,
 		returning,
 		started,
 		favourites,
 		albumsLeft,
 		week,
-		artist: week ? null : spotlight(library, history, known),
+		artist,
 		decades: decades.length > 1 ? decades : []
 	};
 }
