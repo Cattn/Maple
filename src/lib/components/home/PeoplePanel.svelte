@@ -17,7 +17,17 @@
 	import { toast } from '#lib/toast.ts';
 	import type { Profile, Song } from '#lib/types/index.ts';
 
-	let { library, now }: { library: Library; now: number } = $props();
+	let {
+		library,
+		now,
+		showDevices = true,
+		onDevice
+	}: {
+		library: Library;
+		now: number;
+		showDevices?: boolean;
+		onDevice?: () => void;
+	} = $props();
 
 	const MAX_DEVICES = 3;
 	const MAX_FRIENDS = 4;
@@ -27,7 +37,7 @@
 	let matches = $state.raw<Record<string, Song>>({});
 
 	const devices = $derived(
-		[...$connectDevices]
+		(showDevices ? [...$connectDevices] : [])
 			.sort(
 				(a, b) =>
 					Number(b.device.id === $connectTarget) - Number(a.device.id === $connectTarget) ||
@@ -82,6 +92,12 @@
 			stale = true;
 		};
 	});
+
+	function pickDevice(id: string, selected: boolean) {
+		if (!onDevice) return switchDevice(selected ? null : id);
+		onDevice();
+		if (!selected) return switchDevice(id);
+	}
 
 	const nameOf = (profile: Profile) => profile.name?.trim() || profile.username;
 
@@ -141,7 +157,7 @@
 		</div>
 	</section>
 {:else}
-	<section class="hm-panel people" aria-label="Devices and friends">
+	<section class="hm-panel people" aria-label={showDevices ? 'Devices and friends' : 'Friends'}>
 		{#if devices.length}
 			<div class="block">
 				<div class="hm-head">
@@ -155,8 +171,12 @@
 								type="button"
 								class={['hm-row row focus-none', selected && 'selected']}
 								aria-pressed={selected}
-								aria-label="{selected ? 'Stop controlling' : 'Control'} {device.name}"
-								onclick={() => switchDevice(selected ? null : device.id)}
+								aria-label="{selected
+									? onDevice
+										? 'Show controls for'
+										: 'Stop controlling'
+									: 'Control'} {device.name}"
+								onclick={() => pickDevice(device.id, selected)}
 							>
 								<span class="device">
 									{#if device.app}<AppIcon app={device.app} />{:else}{@render icon(

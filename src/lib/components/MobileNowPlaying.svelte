@@ -38,7 +38,7 @@
 	let expanded = $state(false);
 
 	$effect(() => {
-		document.documentElement.classList.toggle('mobile-player-open', expanded);
+		document.documentElement.classList.toggle('mobile-player-open', expanded || connectOpen);
 		return () => document.documentElement.classList.remove('mobile-player-open');
 	});
 	let canDismiss = $state(false);
@@ -168,6 +168,14 @@
 		stackDragY = 0;
 		stackDragging = false;
 		connectOpen = !connectOpen;
+	}
+
+	export function showDevices() {
+		lyricsOpen = false;
+		queueOpen = false;
+		stackDragY = 0;
+		stackDragging = false;
+		connectOpen = true;
 	}
 
 	function closeStack() {
@@ -486,7 +494,7 @@
 	</div>
 {/if}
 
-{#if expanded && stackOpen}
+{#if (expanded || connectOpen) && stackOpen}
 	<button
 		type="button"
 		class="scrim stack-scrim focus-none"

@@ -3,7 +3,7 @@
 	import '#lib/components/home/home.css';
 	import { onMount, untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
-	import { getSidePanelOpen } from '#lib/sidePanel.ts';
+	import { getSidePanel } from '#lib/sidePanel.ts';
 	import { fillScroller, markPosition } from '#lib/scroller.ts';
 	import { resolve } from '$app/paths';
 	import Banner from '#lib/components/home/Banner.svelte';
@@ -47,7 +47,8 @@
 	let main = $state<HTMLElement>();
 	let holdPosition: (() => void) | null = null;
 
-	const sidePanelOpen = getSidePanelOpen();
+	const sidePanel = getSidePanel();
+	let devicesOffered = false;
 	const roomy = new MediaQuery('min-width: 1160px');
 
 	const library = $derived<Library>({
@@ -63,11 +64,13 @@
 		const current = library;
 		return untrack(() => buildHome(current));
 	});
+	const empty = $derived(!!picks && !hasLibrary && $isLoggedIn);
+	const devicesDocked = $derived(empty && sidePanel.docked);
 	const column = $derived(mounted && roomy.current && (!picks || hasLibrary));
-	const hidden = $derived(sidePanelOpen());
-	const wide = $derived(column || width >= 960);
+	const hidden = $derived(sidePanel.open);
+	const wide = $derived(column || (width >= 960 && !(empty && hidden)));
 	const hasPeople = $derived(
-		$connectDevices.length > 0 ||
+		(!devicesDocked && $connectDevices.length > 0) ||
 			friendActivity($friends).length > 0 ||
 			$pendingRequests.incoming.length > 0
 	);
@@ -110,6 +113,16 @@
 		}
 	});
 
+	$effect(() => {
+		if (!devicesDocked || devicesOffered || !$connectDevices.length) return;
+		devicesOffered = true;
+		untrack(sidePanel.offerDevices);
+	});
+
+	$effect(() => {
+		if (empty) return sidePanel.releaseDevices;
+	});
+
 	function rememberPosition() {
 		if (!column || !main) return;
 		holdPosition = markPosition(main);
@@ -145,7 +158,12 @@
 
 {#snippet people()}
 	{#if peopleView === 'panel'}
-		<PeoplePanel {library} {now} />
+		<PeoplePanel
+			{library}
+			{now}
+			showDevices={!devicesDocked}
+			onDevice={empty ? sidePanel.showDevices : undefined}
+		/>
 	{:else if peopleView === 'waiting'}
 		<div class="ghost" aria-hidden="true"></div>
 	{/if}
@@ -211,8 +229,12 @@
 			{/if}
 		{:else}
 			{#if !column}
-				<div class={['lead', peopleView !== 'none' && 'split']}>
-					<Hero {library} queue={width >= 840 && !(wide && peopleView !== 'none')} />
+				<div class={['lead', wide && peopleView !== 'none' && 'split']}>
+					<Hero
+						{library}
+						queue={width >= 840 && !(wide && peopleView !== 'none')}
+						onDevice={empty ? sidePanel.showDevices : undefined}
+					/>
 					{#if wide}{@render people()}{/if}
 				</div>
 			{/if}
@@ -444,6 +466,10 @@
 
 	.bare {
 		min-height: calc(100dvh - 7rem);
+	}
+
+	:global(.inset-scrollbar) .bare {
+		min-height: calc(100dvh - 8rem);
 	}
 
 	.lead:has(> :global(.after)) {

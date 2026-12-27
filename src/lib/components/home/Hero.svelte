@@ -40,8 +40,14 @@
 	let {
 		library,
 		queue: showQueue = true,
-		column = false
-	}: { library: Library; queue?: boolean; column?: boolean } = $props();
+		column = false,
+		onDevice
+	}: {
+		library: Library;
+		queue?: boolean;
+		column?: boolean;
+		onDevice?: () => void;
+	} = $props();
 
 	const ROWS = 4;
 	const MORE = 50;
@@ -233,6 +239,11 @@
 		$connectDevices.find(({ device }) => !device.app && (device.trackCount ?? 0) > 0)?.device
 	);
 
+	function control(id: string) {
+		onDevice?.();
+		void switchDevice(id);
+	}
+
 	async function run(action: () => Promise<unknown>) {
 		if (busy) return;
 		busy = true;
@@ -327,7 +338,7 @@
 						type="button"
 						use:press
 						class="ob-btn hm-btn primary focus-none"
-						onclick={() => switchDevice(elsewhere.device.id)}
+						onclick={() => control(elsewhere.device.id)}
 					>
 						{@render icon(
 							elsewhere.device.app ? ICONS.devices : deviceIcon(elsewhere.device.deviceType)
@@ -402,7 +413,7 @@
 						type="button"
 						use:press
 						class="ob-btn hm-btn focus-none"
-						onclick={() => switchDevice(otherDevice.id)}
+						onclick={() => control(otherDevice.id)}
 					>
 						Play from {otherDevice.name}
 					</button>
@@ -690,6 +701,28 @@
 		position: relative;
 		width: 5rem;
 		height: 5rem;
+	}
+
+	@container home (width < 38rem) {
+		.empty {
+			grid-template-columns: minmax(0, 1fr);
+			padding: 1.25rem;
+		}
+
+		.empty .title {
+			font-size: 1.75rem;
+		}
+
+		.empty .badge {
+			width: 5rem;
+			margin: 0;
+			order: -1;
+		}
+
+		.empty .badge > svg:last-child {
+			width: 2.25rem;
+			height: 2.25rem;
+		}
 	}
 
 	@media (width < 48rem) {
