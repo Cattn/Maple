@@ -232,7 +232,10 @@
 		z-index: 30;
 		display: grid;
 		height: 6rem;
-		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+		grid-template-columns:
+			minmax(var(--meta-width, 4.5rem), 1fr)
+			minmax(17rem, clamp(20rem, 42vw, 40rem))
+			minmax(max-content, 1fr);
 		align-items: center;
 		gap: 1.5rem;
 		padding: 0.75rem 1.25rem 0.75rem 0.75rem;
@@ -346,7 +349,7 @@
 
 	.center {
 		display: flex;
-		width: clamp(20rem, 42vw, 40rem);
+		min-width: 0;
 		flex-direction: column;
 		align-items: stretch;
 		gap: 0.25rem;
@@ -563,6 +566,10 @@
 	}
 
 	@media (min-width: 64rem) {
+		.player {
+			--meta-width: clamp(11rem, 40vw - 14rem, 16rem);
+		}
+
 		.text {
 			display: flex;
 		}

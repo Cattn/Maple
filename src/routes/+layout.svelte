@@ -31,7 +31,8 @@
 	import { hasLyrics } from '#lib/lyrics.ts';
 	import { startRadio } from '#lib/radio.ts';
 	import { startSession } from '#lib/session.ts';
-	import { setSidePanelOpen } from '#lib/sidePanel.ts';
+	import { connectTarget } from '#lib/connect.ts';
+	import { setSidePanel } from '#lib/sidePanel.ts';
 
 	let { children, data } = $props();
 	const initialSession = browser ? loadSession() : null;
@@ -50,9 +51,32 @@
 	const showLyrics = $derived(lyricsOpen && hasLyrics($activeSong));
 	const onboarding = $derived(page.url.pathname === '/onboard');
 	const showSidePanel = $derived(!onboarding && (queueOpen || showLyrics || connectOpen));
-	setSidePanelOpen(() => showSidePanel);
 	const immersiveMobile = $derived(onboarding || page.url.pathname === '/wrapped');
 	const desktopLayout = new MediaQuery('min-width: 768px');
+	let mobilePlayer = $state<MobileNowPlaying>();
+	let devicesOffered = false;
+	setSidePanel({
+		get open() {
+			return showSidePanel;
+		},
+		get docked() {
+			return desktopLayout.current;
+		},
+		showDevices() {
+			if (!desktopLayout.current) return mobilePlayer?.showDevices();
+			queueOpen = false;
+			connectOpen = true;
+		},
+		offerDevices() {
+			if (showSidePanel) return;
+			connectOpen = true;
+			devicesOffered = true;
+		},
+		releaseDevices() {
+			if (devicesOffered && !$connectTarget) connectOpen = false;
+			devicesOffered = false;
+		}
+	});
 	const mobileToastOffset = $derived({
 		bottom: immersiveMobile && !onboarding ? '1rem' : '10.25rem'
 	});
@@ -62,9 +86,13 @@
 	let initialNavigation = true;
 	const transientPaths = ['/onboard', '/login', '/register', '/verified', '/reset-password', '/link'];
 
-	$effect(() => {
+	$effect.pre(() => {
 		page.url.pathname;
 		queueOpen = false;
+	});
+
+	$effect(() => {
+		if (!connectOpen) devicesOffered = false;
 	});
 
 	function rememberAppRoute(url: typeof page.url, storage: Storage, initial: boolean): string | null {
@@ -257,7 +285,7 @@
 </div>
 
 <div class={[immersiveMobile ? 'hidden' : 'block', 'md:hidden']}>
-	<MobileNowPlaying />
+	<MobileNowPlaying bind:this={mobilePlayer} />
 	<MobileBottomNav />
 </div>
 <Snackbar />

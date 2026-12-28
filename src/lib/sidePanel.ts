@@ -1,3 +1,11 @@
 import { createContext } from 'svelte';
 
-export const [getSidePanelOpen, setSidePanelOpen] = createContext<() => boolean>();
+export type SidePanel = {
+	readonly open: boolean;
+	readonly docked: boolean;
+	showDevices: () => void;
+	offerDevices: () => void;
+	releaseDevices: () => void;
+};
+
+export const [getSidePanel, setSidePanel] = createContext<SidePanel>();

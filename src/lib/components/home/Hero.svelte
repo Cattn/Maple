@@ -40,8 +40,14 @@
 	let {
 		library,
 		queue: showQueue = true,
-		column = false
-	}: { library: Library; queue?: boolean; column?: boolean } = $props();
+		column = false,
+		onDevice
+	}: {
+		library: Library;
+		queue?: boolean;
+		column?: boolean;
+		onDevice?: () => void;
+	} = $props();
 
 	const ROWS = 4;
 	const MORE = 50;
@@ -191,10 +197,13 @@
 	const suggestions = $derived.by(() => {
 		if (!showQueue || !spare || !song) return null;
 		const skip = new Set([
-			...(view === 'playing' ? $queueState.items : upcoming.map(({ track }) => track)).map(
-				({ id }) => id
-			),
-			view === 'playing' ? $viewSong.id : (saved?.song ?? last)?.id
+			...(view === 'playing' ? $queueState.items : []).map(({ id }) => id),
+			...upcoming.map(({ track }) => track.id),
+			view === 'playing'
+				? $viewSong.id
+				: view === 'start'
+					? starter[0]?.id
+					: (saved?.song ?? last)?.id
 		]);
 		const left = dailyQueue(library.tracks).filter(({ id }) => !skip.has(id));
 		const same = left.filter(({ artist }) => artist && artist === song.artist);
@@ -207,6 +216,7 @@
 			}))
 		};
 	});
+	const blank = $derived(listHeight > 0 && !rows && !suggestions?.items.length);
 	const rowGap = $derived.by(() => {
 		const more = suggestions?.items.length ?? 0;
 		const taken = (rows + more) * ROW + (rows && more ? SECTION_GAP + HEADING : 0);
@@ -232,6 +242,11 @@
 	const otherDevice = $derived(
 		$connectDevices.find(({ device }) => !device.app && (device.trackCount ?? 0) > 0)?.device
 	);
+
+	function control(id: string) {
+		onDevice?.();
+		void switchDevice(id);
+	}
 
 	async function run(action: () => Promise<unknown>) {
 		if (busy) return;
@@ -327,7 +342,7 @@
 						type="button"
 						use:press
 						class="ob-btn hm-btn primary focus-none"
-						onclick={() => switchDevice(elsewhere.device.id)}
+						onclick={() => control(elsewhere.device.id)}
 					>
 						{@render icon(
 							elsewhere.device.app ? ICONS.devices : deviceIcon(elsewhere.device.deviceType)
@@ -402,7 +417,7 @@
 						type="button"
 						use:press
 						class="ob-btn hm-btn focus-none"
-						onclick={() => switchDevice(otherDevice.id)}
+						onclick={() => control(otherDevice.id)}
 					>
 						Play from {otherDevice.name}
 					</button>
@@ -414,7 +429,11 @@
 </section>
 
 {#if column}
-	<div class="hm-panel queue" style:--row-gap="{rowGap}px" bind:clientHeight={null, keepHeight}>
+	<div
+		class={['hm-panel queue', blank && 'blank']}
+		style:--row-gap="{rowGap}px"
+		bind:clientHeight={null, keepHeight}
+	>
 		{#if upcoming.length}
 			<UpNext heading="Up next" items={upcoming} bare />
 		{/if}
@@ -572,6 +591,10 @@
 		padding: 1.0625rem 0.75rem 0.5rem;
 	}
 
+	.queue.blank {
+		background: none;
+	}
+
 	.hero.column {
 		min-height: 0;
 		flex: none;
@@ -690,6 +713,28 @@
 		position: relative;
 		width: 5rem;
 		height: 5rem;
+	}
+
+	@container home (width < 38rem) {
+		.empty {
+			grid-template-columns: minmax(0, 1fr);
+			padding: 1.25rem;
+		}
+
+		.empty .title {
+			font-size: 1.75rem;
+		}
+
+		.empty .badge {
+			width: 5rem;
+			margin: 0;
+			order: -1;
+		}
+
+		.empty .badge > svg:last-child {
+			width: 2.25rem;
+			height: 2.25rem;
+		}
 	}
 
 	@media (width < 48rem) {
