@@ -21,6 +21,7 @@ import { accountDevices, expectOfferFrom, selfId, sendSongsTo } from './devices'
 import {
 	activeSong,
 	audioPlayer,
+	curTime,
 	connectEnabled,
 	loopMode,
 	queueState,
@@ -758,7 +759,7 @@ function ownState(): ConnectState {
 	return {
 		track: song?.id ? trackOf(song, art) : null,
 		playing,
-		position: Math.min(audio?.currentTime ?? 0, duration || Infinity),
+		position: Math.min(audio?.src ? audio.currentTime : get(curTime), duration || Infinity),
 		duration: Number.isFinite(duration) ? duration : 0,
 		shuffle: get(shuffleEnabled),
 		loop: get(loopMode),
@@ -1116,6 +1117,33 @@ export async function continueFromSnapshot(
 	return { matched: true, missing };
 }
 
+export async function restoreFromSnapshot(
+	snapshot: ContinueSnapshot,
+	canRestore: () => boolean = () => true
+): Promise<boolean> {
+	const find = await matcher();
+	const current = find(snapshot.current);
+	if (!current || !canRestore()) return false;
+	const seen = new Set([current.id]);
+	const collect = (tracks: ConnectTrack[]) => tracks.flatMap((track) => {
+		const song = find(track);
+		if (!song || seen.has(song.id)) return [];
+		seen.add(song.id);
+		return [song];
+	});
+	const items = [...collect(snapshot.before ?? []), current, ...collect(snapshot.queue)];
+	const index = items.findIndex((song) => song.id === current.id);
+	shuffleEnabled.set(snapshot.shuffle);
+	loopMode.set(snapshot.loop);
+	localPlayer.restorePlayback(items, index, current, snapshot.position, {
+		type: (snapshot.source.type as 'custom') ?? 'custom',
+		id: snapshot.source.id,
+		label: snapshot.source.label,
+		...(snapshot.source.edited ? { edited: true } : {})
+	});
+	return true;
+}
+
 function snapshotTrack(track: ConnectTrack): ConnectTrack {
 	return { id: track.id, title: track.title, artist: track.artist, album: track.album, duration: track.duration };
 }
@@ -1130,7 +1158,7 @@ export function localSnapshot(): ContinueSnapshot | null {
 		before: queue.items.slice(Math.max(0, index - 300), index).map((item) => trackOf(item)),
 		current: trackOf(song),
 		queue: queue.items.slice(index + 1, index + 301).map((item) => trackOf(item)),
-		position: Math.max(0, audio.currentTime || 0),
+		position: Math.max(0, audio.src ? audio.currentTime || 0 : get(curTime)),
 		playing: !audio.paused && !audio.ended,
 		shuffle: get(shuffleEnabled),
 		loop: get(loopMode),

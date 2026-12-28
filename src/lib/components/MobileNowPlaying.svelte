@@ -54,7 +54,7 @@
 	let swipeOffset = $state(0);
 
 	const progress = $derived($curTime ?? 0);
-	const duration = $derived($currentDuration ?? 0);
+	const duration = $derived($currentDuration || $activeSong?.duration || 0);
 	const paused = $derived(!$viewPlaying);
 	const fraction = $derived(
 		duration > 0 && Number.isFinite(duration) ? Math.min(1, Math.max(0, progress / duration)) : 0
