@@ -759,7 +759,7 @@ function ownState(): ConnectState {
 	return {
 		track: song?.id ? trackOf(song, art) : null,
 		playing,
-		position: Math.min(audio?.currentTime ?? 0, duration || Infinity),
+	position: Math.min(audio?.src ? audio.currentTime : get(curTime), duration || Infinity),
 		duration: Number.isFinite(duration) ? duration : 0,
 		shuffle: get(shuffleEnabled),
 		loop: get(loopMode),
@@ -1117,10 +1117,13 @@ export async function continueFromSnapshot(
 	return { matched: true, missing };
 }
 
-export async function restoreFromSnapshot(snapshot: ContinueSnapshot): Promise<boolean> {
+export async function restoreFromSnapshot(
+	snapshot: ContinueSnapshot,
+	canRestore: () => boolean = () => true
+): Promise<boolean> {
 	const find = await matcher();
 	const current = find(snapshot.current);
-	if (!current) return false;
+	if (!current || !canRestore()) return false;
 	const seen = new Set([current.id]);
 	const collect = (tracks: ConnectTrack[]) => tracks.flatMap((track) => {
 		const song = find(track);

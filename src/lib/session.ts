@@ -46,6 +46,7 @@ function readVisits(): SourceVisit[] {
 }
 
 export const savedSession = writable<SavedSession | null>(readSession());
+export const restoringSession = writable(false);
 export const sourceVisits = writable<SourceVisit[]>(readVisits());
 
 function saveSession() {
@@ -59,8 +60,8 @@ function saveSession() {
 function savePosition() {
 	const id = get(activeSong)?.id;
 	const audio = get(audioPlayer).audio;
-	if (!id || !audio?.src || get(queueState).items[get(queueState).currentIndex]?.id !== id) return;
-	write(POSITION_KEY, { id, position: audio.currentTime || 0, at: Date.now() });
+	if (!id || get(queueState).items[get(queueState).currentIndex]?.id !== id) return;
+	write(POSITION_KEY, { id, position: audio?.src ? audio.currentTime || 0 : get(curTime), at: Date.now() });
 }
 
 function recordVisit(kind: CollectionKind, id: string) {
@@ -100,6 +101,7 @@ export function startSession() {
 				recordVisit(type, id);
 		}),
 		audioPlayer.subscribe(({ playing }) => {
+			if (playing) restoringSession.set(false);
 			if (wasPlaying && !playing) savePosition();
 			wasPlaying = playing;
 		}),
@@ -130,9 +132,16 @@ export async function restoreSavedSession(session: SavedSession | null) {
 	if (!session) return false;
 	const { snapshot } = session;
 	if (get(connectTarget) || get(activeSong)?.id || get(queueState).items.length) return false;
+	restoringSession.set(true);
 	try {
-		return await restoreFromSnapshot(snapshot);
+		const matched = await restoreFromSnapshot(
+			snapshot,
+			() => !get(connectTarget) && !get(activeSong)?.id && !get(queueState).items.length
+		);
+		if (!matched) restoringSession.set(false);
+		return matched;
 	} catch {
+		restoringSession.set(false);
 		return false;
 	}
 }

@@ -24,7 +24,7 @@
 	import { canControl, isRemote, viewPlaying, viewSong } from '#lib/nowPlaying.ts';
 	import { playQueueIndex, startPlayback, togglePlay } from '#lib/player.ts';
 	import { PLAYER_ICONS as ICONS, deviceIcon, formatTime, press } from '#lib/playerUi.ts';
-	import { resumeSession, savedSession } from '#lib/session.ts';
+	import { resumeSession, restoringSession, savedSession } from '#lib/session.ts';
 	import {
 		loopMode,
 		queueState,
@@ -81,7 +81,7 @@
 		$recentlyPlayed.map((song) => song && byId.get(song.id)).find((song) => !!song)
 	);
 	const view = $derived(
-		$viewSong.id
+		$viewSong.id && !$restoringSession
 			? 'playing'
 			: $importProgress?.running && !saved && !last
 				? 'importing'

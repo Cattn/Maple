@@ -612,10 +612,16 @@ export function seekBy(direction: 1 | -1) {
 		return;
 	}
 	const state = get(audioPlayer);
-	if (!(state.audio instanceof HTMLAudioElement) || !Number.isFinite(state.audio.duration)) return;
-	const step = state.audio.duration < 30 ? 5 : 15;
-	const time = state.audio.currentTime + direction * step;
-	seekTo(Math.min(Math.max(time, 0), state.audio.duration));
+	if (!(state.audio instanceof HTMLAudioElement)) return;
+	const duration = Number.isFinite(state.audio.duration) ? state.audio.duration : get(activeSong).duration;
+	if (!Number.isFinite(duration) || duration <= 0) return;
+	const step = duration < 30 ? 5 : 15;
+	const time = state.audio.src ? state.audio.currentTime : get(curTime);
+	seekTo(Math.min(Math.max(time + direction * step, 0), duration));
+}
+
+export function hasPlaybackRequest() {
+	return playbackRequest > 0;
 }
 
 export async function playRecent(index = 0) {

@@ -147,9 +147,10 @@ let listenersBoundTo: HTMLAudioElement | null = null;
 export function syncAudioState(audio: HTMLAudioElement) {
 	if (get(audioPlayer).audio !== audio) return;
 	const playing = !audio.paused && !audio.ended && !audio.error;
-	audioPlayer.update((state) => ({ ...state, playing, currentTime: audio.currentTime }));
-	curTime.set(audio.currentTime);
-	setCurTime.set(audio.currentTime);
+	const time = audio.src ? audio.currentTime : get(curTime);
+	audioPlayer.update((state) => ({ ...state, playing, currentTime: time }));
+	curTime.set(time);
+	setCurTime.set(time);
 	if ('mediaSession' in navigator) {
 		navigator.mediaSession.playbackState = audio.src ? (playing ? 'playing' : 'paused') : 'none';
 	}
