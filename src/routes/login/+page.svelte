@@ -56,13 +56,22 @@
 	};
 	const view = $derived(VIEWS[mode]);
 
+	function returnPath() {
+		if (page.url.searchParams.has('next')) return nextPath(page.url);
+		try {
+			const saved = localStorage.getItem('app.lastRoute');
+			if (saved?.startsWith('/') && !saved.startsWith('/login')) return saved;
+		} catch {}
+		return '/';
+	}
+
 	function backToSignIn() {
 		mode = 'signin';
 		message = '';
 	}
 
 	function signIn() {
-		const next = nextPath(page.url);
+		const next = returnPath();
 		const callbackURL = next === '/' ? verifiedURL() : `${window.location.origin}${next}`;
 		return usesEmail
 			? authClient.signIn.email({ email: username.trim(), password, callbackURL })
@@ -145,7 +154,7 @@
 
 	$effect(() => {
 		if ($isLoggedIn) {
-			const next = nextPath(page.url);
+			const next = returnPath();
 			void goto(resolve(...([next] as Parameters<typeof resolve>)), { replace: true });
 		}
 	});

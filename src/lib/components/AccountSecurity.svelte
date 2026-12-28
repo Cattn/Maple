@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Checkbox } from 'm3-svelte';
+	import { Button, Checkbox, Dialog } from 'm3-svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
@@ -23,6 +23,8 @@
 	let editingPassword = $state(false);
 
 	let passkeys = $state<Passkey[]>([]);
+	let addPasskeyOpen = $state(false);
+	let passkeyName = $state('');
 	let busy = $state(false);
 
 	let emailIssue = $derived(
@@ -91,7 +93,12 @@
 	}
 
 	async function addPasskey() {
-		if (await run(async () => (await authClient.passkey.addPasskey()).error, 'Passkey added.')) {
+		const name = passkeyName.trim() || 'Passkey';
+		if (
+			await run(async () => (await authClient.passkey.addPasskey({ name })).error, 'Passkey added.')
+		) {
+			addPasskeyOpen = false;
+			passkeyName = '';
 			await loadPasskeys();
 		}
 	}
@@ -292,7 +299,9 @@
 							Sign in with your fingerprint, face, or device PIN.
 						</p>
 					</div>
-					<Button variant="outlined" onclick={addPasskey} disabled={busy}>Add passkey</Button>
+					<Button variant="outlined" onclick={() => (addPasskeyOpen = true)} disabled={busy}
+						>Add passkey</Button
+					>
 				</div>
 
 				{#if passkeys.length > 0}
@@ -363,4 +372,36 @@
 			</div>
 		</div>
 	</div>
+
+	<Dialog
+		bind:open={addPasskeyOpen}
+		headline="Name your passkey"
+		onEsc={() => (addPasskeyOpen = false)}
+		onClick={() => (addPasskeyOpen = false)}
+	>
+		<form
+			id="add-passkey-form"
+			onsubmit={(event) => {
+				event.preventDefault();
+				void addPasskey();
+			}}
+			class="flex flex-col gap-3"
+		>
+			<label for="passkey-name" class="text-on-surface-variant text-xs font-semibold">Name</label>
+			<input
+				id="passkey-name"
+				bind:value={passkeyName}
+				placeholder="Passkey"
+				autocomplete="off"
+				class={inputClass}
+			/>
+		</form>
+		{#snippet buttons()}
+			<Button variant="text" onclick={() => (addPasskeyOpen = false)} disabled={busy}>Cancel</Button
+			>
+			<Button variant="filled" type="submit" form="add-passkey-form" disabled={busy}
+				>Continue</Button
+			>
+		{/snippet}
+	</Dialog>
 </div>

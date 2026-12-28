@@ -84,7 +84,14 @@
 		desktopLayout.current ? { bottom: '8rem', right: '2rem' } : mobileToastOffset
 	);
 	let initialNavigation = true;
-	const transientPaths = ['/onboard', '/login', '/register', '/verified', '/reset-password', '/link'];
+	const transientPaths = [
+		'/onboard',
+		'/login',
+		'/register',
+		'/verified',
+		'/reset-password',
+		'/link'
+	];
 
 	$effect.pre(() => {
 		page.url.pathname;
@@ -95,13 +102,22 @@
 		if (!connectOpen) devicesOffered = false;
 	});
 
-	function rememberAppRoute(url: typeof page.url, storage: Storage, initial: boolean): string | null {
+	function rememberAppRoute(
+		url: typeof page.url,
+		storage: Storage,
+		initial: boolean
+	): string | null {
 		const routeKey = 'app.lastRoute';
 		const current = new URL(url.href);
 		const appLaunch = current.searchParams.get('launch') === 'pwa';
 		if (appLaunch) current.searchParams.delete('launch');
 		const currentPath = current.pathname + current.search + current.hash;
-		if (initial && ['/', '/settings'].includes(current.pathname) && !current.search && !current.hash) {
+		if (
+			initial &&
+			['/', '/settings'].includes(current.pathname) &&
+			!current.search &&
+			!current.hash
+		) {
 			const saved = storage.getItem(routeKey);
 			if (saved?.startsWith('/')) {
 				try {
@@ -135,10 +151,15 @@
 	afterNavigate(() => {
 		const initial = initialNavigation;
 		initialNavigation = false;
-		if (!window.matchMedia('(display-mode: standalone), (display-mode: minimal-ui), (display-mode: fullscreen)').matches) return;
 		try {
-			if (!localStorage.getItem('hasOnboarded')) return;
 			const resumePath = rememberAppRoute(page.url, localStorage, initial);
+			if (
+				!window.matchMedia(
+					'(display-mode: standalone), (display-mode: minimal-ui), (display-mode: fullscreen)'
+				).matches
+			)
+				return;
+			if (!localStorage.getItem('hasOnboarded')) return;
 			if (resumePath) {
 				void goto(resolve(...([resumePath] as Parameters<typeof resolve>)), { replace: true });
 			}
@@ -174,22 +195,25 @@
 
 	onMount(async () => {
 		if (!dev && 'serviceWorker' in navigator) {
-			void navigator.serviceWorker.register(`${resolve('/')}sw.js`, {
-				scope: resolve('/'),
-				updateViaCache: 'none'
-			}).then((registration) => {
-				const checkUpdate = () => {
-					if (registration.waiting && navigator.serviceWorker.controller) {
-						appUpdateReady.set(registration);
-					} else {
-						appUpdateReady.set(null);
-					}
-				};
-				checkUpdate();
-				registration.addEventListener('updatefound', () => {
-					registration.installing?.addEventListener('statechange', checkUpdate);
-				});
-			}).catch((error) => console.error('Unable to register the app service worker:', error));
+			void navigator.serviceWorker
+				.register(`${resolve('/')}sw.js`, {
+					scope: resolve('/'),
+					updateViaCache: 'none'
+				})
+				.then((registration) => {
+					const checkUpdate = () => {
+						if (registration.waiting && navigator.serviceWorker.controller) {
+							appUpdateReady.set(registration);
+						} else {
+							appUpdateReady.set(null);
+						}
+					};
+					checkUpdate();
+					registration.addEventListener('updatefound', () => {
+						registration.installing?.addEventListener('statechange', checkUpdate);
+					});
+				})
+				.catch((error) => console.error('Unable to register the app service worker:', error));
 		}
 		initTheme();
 		initGridColumns();
@@ -229,7 +253,10 @@
 
 <TransferDialog />
 
-<Snackbars bottom={toastOffset.bottom} right={'right' in toastOffset ? toastOffset.right : undefined} />
+<Snackbars
+	bottom={toastOffset.bottom}
+	right={'right' in toastOffset ? toastOffset.right : undefined}
+/>
 
 <svelte:window onkeydown={handleKeydown} />
 
