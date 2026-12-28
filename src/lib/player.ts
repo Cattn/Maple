@@ -41,6 +41,7 @@ type PreparedAudio = {
 };
 let preparedAudio: PreparedAudio | null = null;
 let prepareTimer: ReturnType<typeof setTimeout> | undefined;
+let suppressPrepare = false;
 
 const PREPARE_DELAY_MS = 150;
 const START_WAIT_MS = 100;
@@ -354,6 +355,7 @@ function prepareNextAudio() {
 
 if (browser) {
 	queueState.subscribe(() => {
+		if (suppressPrepare) return;
 		clearTimeout(prepareTimer);
 		prepareTimer = setTimeout(prepareNextAudio, PREPARE_DELAY_MS);
 	});
@@ -399,7 +401,7 @@ async function backfillTrackDuration(id: string, duration: number) {
 	}
 }
 
-async function playAtIndex(index: number) {
+async function playAtIndex(index: number, startPosition = 0) {
 	const state = get(queueState);
 	if (!state.items.length) return;
 	const length = state.items.length;
@@ -458,13 +460,14 @@ async function playAtIndex(index: number) {
 				{ once: true, signal }
 			);
 			audio.src = audioUrl;
+			if (startPosition > 0) audio.currentTime = startPosition;
 			started = playAudio(audio);
 			return { ...value, audio, playing: !audio.paused, currentTime: 0, onEnded: songEnded };
 		}
 		return value;
 	});
-	curTime.set(0);
-	setCurTime.set(0);
+	curTime.set(startPosition);
+	setCurTime.set(startPosition);
 	updateQueue(queue.items, normalized, queue.source);
 	await Promise.race([started, new Promise((resolve) => setTimeout(resolve, START_WAIT_MS))]);
 	if (request === playbackRequest) {
@@ -568,6 +571,12 @@ async function localPrevious() {
 function localTogglePlay() {
 	const state = get(audioPlayer);
 	if (!(state.audio instanceof HTMLAudioElement)) return;
+	if (!state.audio.src) {
+		const queue = get(queueState);
+		const song = get(activeSong);
+		if (song?.id && queue.currentIndex >= 0) void playAtIndex(queue.currentIndex, get(curTime));
+		return;
+	}
 	if (!state.audio.paused) {
 		statsManager.recordPause();
 		state.audio.pause();
@@ -659,6 +668,22 @@ export function replaceQueue(items: Song[], index: number, source: QueueSourceSt
 
 export const localPlayer = {
 	startPlayback: localStartPlayback,
+	restorePlayback(items: Song[], index: number, song: Song, position: number, source: QueueSourceState) {
+		originalQueue.set(items.slice());
+		suppressPrepare = true;
+		updateQueue(items, index, source);
+		suppressPrepare = false;
+		activeSong.set(song);
+		curTime.set(Math.max(0, position));
+		setCurTime.set(Math.max(0, position));
+		const audio = get(audioPlayer).audio;
+		if (audio instanceof HTMLAudioElement) {
+			audio.pause();
+			audio.removeAttribute('src');
+			audio.load();
+			audioPlayer.update((value) => ({ ...value, playing: false, currentTime: Math.max(0, position) }));
+		}
+	},
 	playQueueIndex: localPlayQueueIndex,
 	next: localNext,
 	previous: localPrevious,

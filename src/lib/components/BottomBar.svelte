@@ -28,7 +28,7 @@
 	}: { lyricsOpen: boolean; queueOpen: boolean; connectOpen: boolean } = $props();
 
 	const progress = $derived($curTime ?? 0);
-	const duration = $derived($currentDuration ?? 0);
+	const duration = $derived($currentDuration || $activeSong?.duration || 0);
 	const paused = $derived(!$viewPlaying);
 
 	let fullscreenOpen = $state(false);

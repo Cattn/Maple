@@ -2,7 +2,7 @@ import { get, writable } from 'svelte/store';
 import { browser } from '$app/env';
 import type { ContinueSnapshot } from '#shared/types/connect.ts';
 import type { CollectionKind } from '#lib/collections.ts';
-import { connectTarget, continueFromSnapshot, localSnapshot } from '#lib/connect.ts';
+import { connectTarget, continueFromSnapshot, localSnapshot, restoreFromSnapshot } from '#lib/connect.ts';
 import { activeSong, audioPlayer, curTime, queueState } from '#lib/store.ts';
 
 export type SavedSession = { snapshot: ContinueSnapshot; savedAt: number };
@@ -124,4 +124,15 @@ export async function resumeSession({ snapshot }: SavedSession) {
 	connectTarget.set(null);
 	const { matched } = await continueFromSnapshot({ ...snapshot, playing: true });
 	return matched;
+}
+
+export async function restoreSavedSession(session: SavedSession | null) {
+	if (!session) return false;
+	const { snapshot } = session;
+	if (get(connectTarget) || get(activeSong)?.id || get(queueState).items.length) return false;
+	try {
+		return await restoreFromSnapshot(snapshot);
+	} catch {
+		return false;
+	}
 }

@@ -30,7 +30,7 @@
 	import ConnectPanel from '#lib/components/ConnectPanel.svelte';
 	import { hasLyrics } from '#lib/lyrics.ts';
 	import { startRadio } from '#lib/radio.ts';
-	import { startSession } from '#lib/session.ts';
+	import { savedSession, startSession, restoreSavedSession } from '#lib/session.ts';
 	import { connectTarget } from '#lib/connect.ts';
 	import { setSidePanel } from '#lib/sidePanel.ts';
 
@@ -147,7 +147,11 @@
 
 	onMount(() => startRadio());
 
-	onMount(() => startSession());
+	onMount(() => {
+		const stop = startSession();
+		void restoreSavedSession($savedSession);
+		return stop;
+	});
 
 	onMount(() => {
 		const refreshSession = () => {
