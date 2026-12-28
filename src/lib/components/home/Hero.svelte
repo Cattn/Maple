@@ -1,16 +1,16 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import type { Song } from '$lib/types';
-	import Artwork from '$lib/components/Artwork.svelte';
-	import Shape from '$lib/components/wrapped/Shape.svelte';
-	import { ICONS as GLYPHS } from '$lib/components/onboarding/types';
+	import type { Song } from '#lib/types/index.ts';
+	import Artwork from '#lib/components/Artwork.svelte';
+	import Shape from '#lib/components/wrapped/Shape.svelte';
+	import { ICONS as GLYPHS } from '#lib/components/onboarding/types.ts';
 	import {
 		connectDevices,
 		positionOf,
 		remote,
 		sendCommand,
 		type ConnectDevice
-	} from '$lib/connect';
+	} from '#lib/connect.ts';
 	import {
 		albumOf,
 		countSongs,
@@ -18,13 +18,13 @@
 		playInAlbum,
 		playInOrder,
 		type Library
-	} from '$lib/home';
-	import { createLibrary, importProgress } from '$lib/library';
-	import { isMixId, mixSlug } from '$lib/mixes';
-	import { canControl, isRemote, viewPlaying, viewSong } from '$lib/nowPlaying';
-	import { playQueueIndex, startPlayback, togglePlay } from '$lib/player';
-	import { PLAYER_ICONS as ICONS, deviceIcon, formatTime, press } from '$lib/playerUi';
-	import { resumeSession, savedSession } from '$lib/session';
+	} from '#lib/home.ts';
+	import { createLibrary, importProgress } from '#lib/library.ts';
+	import { isMixId, mixSlug } from '#lib/mixes.ts';
+	import { canControl, isRemote, viewPlaying, viewSong } from '#lib/nowPlaying.ts';
+	import { playQueueIndex, startPlayback, togglePlay } from '#lib/player.ts';
+	import { PLAYER_ICONS as ICONS, deviceIcon, formatTime, press } from '#lib/playerUi.ts';
+	import { resumeSession, savedSession } from '#lib/session.ts';
 	import {
 		loopMode,
 		queueState,
@@ -32,9 +32,9 @@
 		stats,
 		switchMode,
 		type QueueSource
-	} from '$lib/store';
-	import { switchDevice } from '$lib/switching';
-	import { toast } from '$lib/toast';
+	} from '#lib/store.ts';
+	import { switchDevice } from '#lib/switching.ts';
+	import { toast } from '#lib/toast.ts';
 	import UpNext, { type Upcoming } from './UpNext.svelte';
 
 	let {

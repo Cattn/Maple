@@ -1,9 +1,9 @@
 <script lang="ts">
-	import type { DiscordAccount, DiscordSignIn, DiscordStatus } from '$shared/types/discord';
-	import { UserManager } from '$lib/api/UserManager';
-	import { confirmDialog } from '$lib/confirm.svelte';
-	import { socket } from '$lib/store';
-	import { toast } from '$lib/toast';
+	import type { DiscordAccount, DiscordSignIn, DiscordStatus } from '#shared/types/discord.ts';
+	import { UserManager } from '#lib/api/UserManager.ts';
+	import { confirmDialog } from '#lib/confirm.svelte.ts';
+	import { socket } from '#lib/store.ts';
+	import { toast } from '#lib/toast.ts';
 
 	let accounts = $state<DiscordAccount[]>();
 	let signIn = $state<DiscordSignIn>();

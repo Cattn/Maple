@@ -1,6 +1,6 @@
-import { browser } from '$app/environment';
+import { browser } from '$app/env';
 import { writable, get } from 'svelte/store';
-import { Settings } from '$lib/preferences/fetch';
+import { Settings } from '#lib/preferences/fetch.ts';
 import {
 	argbFromHex,
 	blueFromArgb,

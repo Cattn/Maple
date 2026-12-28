@@ -1,11 +1,11 @@
 <script lang="ts">
-	import Artwork from '$lib/components/Artwork.svelte';
+	import Artwork from '#lib/components/Artwork.svelte';
 	import { resolve } from '$app/paths';
-	import { mixSlug, playMix, type Mix } from '$lib/mixes';
-	import { isRemote, viewPlaying } from '$lib/nowPlaying';
-	import { togglePlay } from '$lib/player';
-	import { PLAYER_ICONS as ICONS, press } from '$lib/playerUi';
-	import { queueState } from '$lib/store';
+	import { mixSlug, playMix, type Mix } from '#lib/mixes.ts';
+	import { isRemote, viewPlaying } from '#lib/nowPlaying.ts';
+	import { togglePlay } from '#lib/player.ts';
+	import { PLAYER_ICONS as ICONS, press } from '#lib/playerUi.ts';
+	import { queueState } from '#lib/store.ts';
 
 	let { mix }: { mix: Mix } = $props();
 

@@ -4,9 +4,9 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
-	import { title } from '$lib/store';
-	import { authClient, errorMessage } from '$lib/api/auth';
-	import { emailSchema, firstIssue, passwordSchema } from '$shared/validation/account';
+	import { title } from '#lib/store.ts';
+	import { authClient, errorMessage } from '#lib/api/auth.ts';
+	import { emailSchema, firstIssue, passwordSchema } from '#shared/validation/account.ts';
 
 	let email = $state('');
 	let password = $state('');

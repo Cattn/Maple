@@ -1,12 +1,12 @@
 <script lang="ts">
-	import Artwork from '$lib/components/Artwork.svelte';
-	import Track from '$lib/components/Track.svelte';
-	import { shortAgo } from '$lib/home';
-	import { isRemote, viewPlaying, viewSong } from '$lib/nowPlaying';
-	import { formatTime } from '$lib/playerUi';
+	import Artwork from '#lib/components/Artwork.svelte';
+	import Track from '#lib/components/Track.svelte';
+	import { shortAgo } from '#lib/home.ts';
+	import { isRemote, viewPlaying, viewSong } from '#lib/nowPlaying.ts';
+	import { formatTime } from '#lib/playerUi.ts';
 	import type { Snippet } from 'svelte';
-	import { queueState, type QueueSource } from '$lib/store';
-	import type { Song } from '$lib/types';
+	import { queueState, type QueueSource } from '#lib/store.ts';
+	import type { Song } from '#lib/types/index.ts';
 
 	let {
 		heading,

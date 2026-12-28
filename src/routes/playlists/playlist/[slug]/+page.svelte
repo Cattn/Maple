@@ -1,14 +1,14 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import type { Playlist } from '$lib/types';
-	import type { CollectionItem } from '$lib/collections';
-	import { sendPlaylist } from '$lib/devices';
-	import { OPFS } from '$lib/opfs';
-	import { refreshLibrary, tracks } from '$lib/global.svelte';
-	import { title } from '$lib/store';
-	import { confirmDialog } from '$lib/confirm.svelte';
-	import CollectionView from '$lib/components/CollectionView.svelte';
+	import type { Playlist } from '#lib/types/index.ts';
+	import type { CollectionItem } from '#lib/collections.ts';
+	import { sendPlaylist } from '#lib/devices.ts';
+	import { OPFS } from '#lib/opfs.ts';
+	import { refreshLibrary, tracks } from '#lib/global.svelte.ts';
+	import { title } from '#lib/store.ts';
+	import { confirmDialog } from '#lib/confirm.svelte.ts';
+	import CollectionView from '#lib/components/CollectionView.svelte';
 
 	let { data }: { data: { playlistId: string } } = $props();
 

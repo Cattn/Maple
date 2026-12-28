@@ -1,16 +1,16 @@
 <script lang="ts">
-	import { activeSong, audioPlayer, queueState } from '$lib/store';
-	import { moveQueueItem, removeQueueItem } from '$lib/queue';
-	import { playQueueIndex } from '$lib/player';
-	import { describeQueueSource, formatTime, formatTotal, press } from '$lib/playerUi';
-	import { Reorder } from '$lib/reorder.svelte';
-	import { VirtualList } from '$lib/virtualList.svelte';
+	import { activeSong, audioPlayer, queueState } from '#lib/store.ts';
+	import { moveQueueItem, removeQueueItem } from '#lib/queue.ts';
+	import { playQueueIndex } from '#lib/player.ts';
+	import { describeQueueSource, formatTime, formatTotal, press } from '#lib/playerUi.ts';
+	import { Reorder } from '#lib/reorder.svelte.ts';
+	import { VirtualList } from '#lib/virtualList.svelte.ts';
 	import Artwork from './Artwork.svelte';
 	import TrackMenu from './TrackMenu.svelte';
 	import RemoteArtwork from './RemoteArtwork.svelte';
-	import { remote, sendCommand, supports } from '$lib/connect';
-	import type { ConnectTrack } from '$shared/types/connect';
-	import type { Song } from '$lib/types';
+	import { remote, sendCommand, supports } from '#lib/connect.ts';
+	import type { ConnectTrack } from '#shared/types/connect.ts';
+	import type { Song } from '#lib/types/index.ts';
 
 	let {
 		onClose,

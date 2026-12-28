@@ -1,9 +1,9 @@
 import { get, writable } from 'svelte/store';
-import { browser } from '$app/environment';
-import type { ContinueSnapshot } from '$shared/types/connect';
-import type { CollectionKind } from '$lib/collections';
-import { connectTarget, continueFromSnapshot, localSnapshot } from '$lib/connect';
-import { activeSong, audioPlayer, curTime, queueState } from '$lib/store';
+import { browser } from '$app/env';
+import type { ContinueSnapshot } from '#shared/types/connect.ts';
+import type { CollectionKind } from '#lib/collections.ts';
+import { connectTarget, continueFromSnapshot, localSnapshot } from '#lib/connect.ts';
+import { activeSong, audioPlayer, curTime, queueState } from '#lib/store.ts';
 
 export type SavedSession = { snapshot: ContinueSnapshot; savedAt: number };
 export type SourceVisit = { kind: CollectionKind; id: string; at: number };

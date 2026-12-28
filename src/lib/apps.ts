@@ -1,5 +1,5 @@
-import type { AppIdentity, Scope } from '$shared/types/app';
-import { authClient } from '$lib/api/auth';
+import type { AppIdentity, Scope } from '#shared/types/app.ts';
+import { authClient } from '#lib/api/auth.ts';
 
 type ApiError = { code?: string; message?: string };
 

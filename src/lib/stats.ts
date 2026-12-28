@@ -1,6 +1,6 @@
 import { get, writable } from 'svelte/store';
-import type { Song } from '$lib/types';
-import type { QueueSnapshot, QueueSource } from '$lib/store';
+import type { Song } from '#lib/types/index.ts';
+import type { QueueSnapshot, QueueSource } from '#lib/store.ts';
 
 export type StatsSnapshot = {
 	playCount: number;

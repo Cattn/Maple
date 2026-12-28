@@ -1,4 +1,4 @@
-import type { LyricLine, Song } from '$lib/types';
+import type { LyricLine, Song } from '#lib/types/index.ts';
 import type { ILyricsTag } from 'music-metadata';
 
 export function parseLyrics(text: string): LyricLine[] {

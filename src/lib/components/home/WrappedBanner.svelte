@@ -1,8 +1,8 @@
 <script lang="ts">
 	import Banner from './Banner.svelte';
-	import { ICONS as GLYPHS } from '$lib/components/onboarding/types';
-	import { countSongs } from '$lib/home';
-	import { stats } from '$lib/store';
+	import { ICONS as GLYPHS } from '#lib/components/onboarding/types.ts';
+	import { countSongs } from '#lib/home.ts';
+	import { stats } from '#lib/store.ts';
 
 	const year = new Date().getFullYear();
 	const listened = $derived(Math.floor($stats.secondsListened / 60));

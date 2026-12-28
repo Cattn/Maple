@@ -1,9 +1,9 @@
-import { browser } from '$app/environment';
+import { browser } from '$app/env';
 import { get } from 'svelte/store';
-import type { PlaybackReply, PlaybackUpdate } from '$shared/types/playback';
-import { UserManager } from '$lib/api/UserManager';
-import { audioPlayer, isLoggedIn, socket } from '$lib/store';
-import type { MapleSocket, Song } from '$lib/types';
+import type { PlaybackReply, PlaybackUpdate } from '#shared/types/playback.ts';
+import { UserManager } from '#lib/api/UserManager.ts';
+import { audioPlayer, isLoggedIn, socket } from '#lib/store.ts';
+import type { MapleSocket, Song } from '#lib/types/index.ts';
 
 const HEARTBEAT_MS = 25000;
 const MAX_SECONDS = 86400;

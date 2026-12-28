@@ -139,14 +139,14 @@
 
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { COVER_SHAPES, COVER_SHAPE_VIEWBOX } from '$lib/shapes';
+	import { COVER_SHAPES, COVER_SHAPE_VIEWBOX } from '#lib/shapes.ts';
 	import {
 		artworkVersion,
 		cachedFirstArtwork,
 		generatedArtworkSeed,
 		isGeneratedArtwork,
 		resolveFirstArtwork
-	} from '$lib/artwork';
+	} from '#lib/artwork.ts';
 
 	type Kind = 'song' | 'album' | 'artist' | 'playlist';
 

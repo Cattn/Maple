@@ -1,8 +1,8 @@
-import type { Album, Artist, Playlist, Song } from '$lib/types';
-import type { StatsSnapshot } from '$lib/stats';
-import { SERVER } from '$lib/api/server';
+import type { Album, Artist, Playlist, Song } from '#lib/types/index.ts';
+import type { StatsSnapshot } from '#lib/stats.ts';
+import { SERVER } from '#lib/api/urls.ts';
 import { dir, file, write } from 'opfs-tools';
-import { toast } from '$lib/toast';
+import { toast } from '#lib/toast.ts';
 
 export const IMAGE_CHANGED_EVENT = 'maple:image-changed';
 export const LIBRARY_CHANGED_EVENT = 'maple:library-changed';

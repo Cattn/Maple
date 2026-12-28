@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { formatTime } from '$lib/playerUi';
+	import { formatTime } from '#lib/playerUi.ts';
 
 	let {
 		value,

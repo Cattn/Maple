@@ -1,8 +1,8 @@
-import { embeddedLyrics } from '$lib/lyrics';
+import { embeddedLyrics } from '#lib/lyrics.ts';
 import type { IAudioMetadata } from 'music-metadata';
-import { IFS, type LinkedFolder } from '$lib/ifs';
-import { OPFS } from '$lib/opfs';
-import { toast } from '$lib/toast';
+import { IFS, type LinkedFolder } from '#lib/ifs.ts';
+import { OPFS } from '#lib/opfs.ts';
+import { toast } from '#lib/toast.ts';
 import { v4 as uuidv4, validate as isUuid } from 'uuid';
 import { get, writable } from 'svelte/store';
 import type {
@@ -14,12 +14,12 @@ import type {
 	TransferredAlbumMetadata,
 	TransferredPlaylistMetadata,
 	TransferredTrackMetadata
-} from '$lib/types';
-import UserSettings, { INTERNAL_LOCATION } from '$lib/preferences/usersettings';
-import { refreshLibrary } from '$lib/global.svelte';
-import { recentlyPlayedManager } from '$lib/store';
-import { statsManager } from '$lib/stats';
-import { generatedArtwork } from '$lib/artwork';
+} from '#lib/types/index.ts';
+import UserSettings, { INTERNAL_LOCATION } from '#lib/preferences/usersettings.ts';
+import { refreshLibrary } from '#lib/global.svelte.ts';
+import { recentlyPlayedManager } from '#lib/store.ts';
+import { statsManager } from '#lib/stats.ts';
+import { generatedArtwork } from '#lib/artwork.ts';
 
 declare global {
 	//prob fixes annoying ts warnings
@@ -108,11 +108,11 @@ async function parseMetadataWithTimeout(
 		const parsePromise = (async () => {
 			const ogg = needsOggDuration(file);
 			if (ogg) {
-				const { readOpusMetadata } = await import('$lib/opus');
+				const { readOpusMetadata } = await import('#lib/opus.ts');
 				const metadata = await readOpusMetadata(file);
 				if (metadata) return metadata;
 			}
-			const { readBufferedMetadata } = await import('$lib/bufferedMetadata');
+			const { readBufferedMetadata } = await import('#lib/bufferedMetadata.ts');
 			return readBufferedMetadata(file, ogg);
 		})();
 		return await Promise.race([parsePromise, timeoutPromise]);

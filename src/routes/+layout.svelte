@@ -1,37 +1,37 @@
 <script lang="ts">
 	import '../app.css';
 	import '../main.css';
-	import SideBar from '$lib/components/SideBar.svelte';
-	import BottomBar from '$lib/components/BottomBar.svelte';
-	import MobileNowPlaying from '$lib/components/MobileNowPlaying.svelte';
-	import MobileBottomNav from '$lib/components/MobileBottomNav.svelte';
-	import { title, loadPreferencesStore, appUpdateReady, activeSong } from '$lib/store';
-	import { seekBy, togglePlay } from '$lib/player';
-	import { loadSession } from '$lib/api/auth';
-	import { SERVER } from '$lib/api/server';
+	import SideBar from '#lib/components/SideBar.svelte';
+	import BottomBar from '#lib/components/BottomBar.svelte';
+	import MobileNowPlaying from '#lib/components/MobileNowPlaying.svelte';
+	import MobileBottomNav from '#lib/components/MobileBottomNav.svelte';
+	import { title, loadPreferencesStore, appUpdateReady, activeSong } from '#lib/store.ts';
+	import { seekBy, togglePlay } from '#lib/player.ts';
+	import { loadSession } from '#lib/api/auth.ts';
+	import { SERVER } from '#lib/api/urls.ts';
 	import { onMount } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { Snackbar } from 'm3-svelte';
-	import { initTheme } from '$lib/theme/theme';
-	import { initGridColumns } from '$lib/theme/grid';
+	import { initTheme } from '#lib/theme/theme.ts';
+	import { initGridColumns } from '#lib/theme/grid.ts';
 	import { afterNavigate, goto } from '$app/navigation';
-	import { base, resolve } from '$app/paths';
-	import { page } from '$app/stores';
-	import '$lib/socketManager';
-	import { browser, dev } from '$app/environment';
-	import Snackbars from '$lib/components/Snackbars.svelte';
-	import { createLibrary } from '$lib/library';
-	import LibraryImportSheet from '$lib/components/LibraryImportSheet.svelte';
-	import PasskeyPrompt from '$lib/components/PasskeyPrompt.svelte';
-	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
-	import TransferDialog from '$lib/components/TransferDialog.svelte';
-	import LyricsPanel from '$lib/components/LyricsPanel.svelte';
-	import QueuePanel from '$lib/components/QueuePanel.svelte';
-	import ConnectPanel from '$lib/components/ConnectPanel.svelte';
-	import { hasLyrics } from '$lib/lyrics';
-	import { startRadio } from '$lib/radio';
-	import { startSession } from '$lib/session';
-	import { setSidePanelOpen } from '$lib/sidePanel';
+	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
+	import '#lib/socketManager.ts';
+	import { browser, dev } from '$app/env';
+	import Snackbars from '#lib/components/Snackbars.svelte';
+	import { createLibrary } from '#lib/library.ts';
+	import LibraryImportSheet from '#lib/components/LibraryImportSheet.svelte';
+	import PasskeyPrompt from '#lib/components/PasskeyPrompt.svelte';
+	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+	import TransferDialog from '#lib/components/TransferDialog.svelte';
+	import LyricsPanel from '#lib/components/LyricsPanel.svelte';
+	import QueuePanel from '#lib/components/QueuePanel.svelte';
+	import ConnectPanel from '#lib/components/ConnectPanel.svelte';
+	import { hasLyrics } from '#lib/lyrics.ts';
+	import { startRadio } from '#lib/radio.ts';
+	import { startSession } from '#lib/session.ts';
+	import { setSidePanelOpen } from '#lib/sidePanel.ts';
 
 	let { children, data } = $props();
 	const initialSession = browser ? loadSession() : null;
@@ -43,15 +43,15 @@
 			return null;
 		}
 	})();
-	const preconnectApi = $derived(apiOrigin !== null && apiOrigin !== $page.url.origin);
+	const preconnectApi = $derived(apiOrigin !== null && apiOrigin !== page.url.origin);
 	let lyricsOpen = $state(false);
 	let queueOpen = $state(false);
 	let connectOpen = $state(false);
 	const showLyrics = $derived(lyricsOpen && hasLyrics($activeSong));
-	const onboarding = $derived($page.url.pathname === '/onboard');
+	const onboarding = $derived(page.url.pathname === '/onboard');
 	const showSidePanel = $derived(!onboarding && (queueOpen || showLyrics || connectOpen));
 	setSidePanelOpen(() => showSidePanel);
-	const immersiveMobile = $derived(onboarding || $page.url.pathname === '/wrapped');
+	const immersiveMobile = $derived(onboarding || page.url.pathname === '/wrapped');
 	const desktopLayout = new MediaQuery('min-width: 768px');
 	const mobileToastOffset = $derived({
 		bottom: immersiveMobile && !onboarding ? '1rem' : '10.25rem'
@@ -63,13 +63,13 @@
 	const transientPaths = ['/onboard', '/login', '/register', '/verified', '/reset-password', '/link'];
 
 	$effect(() => {
-		$page.url.pathname;
+		page.url.pathname;
 		queueOpen = false;
 	});
 
-	function rememberAppRoute(url: URL, storage: Storage, initial: boolean): string | null {
+	function rememberAppRoute(url: typeof page.url, storage: Storage, initial: boolean): string | null {
 		const routeKey = 'app.lastRoute';
-		const current = new URL(url);
+		const current = new URL(url.href);
 		const appLaunch = current.searchParams.get('launch') === 'pwa';
 		if (appLaunch) current.searchParams.delete('launch');
 		const currentPath = current.pathname + current.search + current.hash;
@@ -77,7 +77,7 @@
 			const saved = storage.getItem(routeKey);
 			if (saved?.startsWith('/')) {
 				try {
-					const target = new URL(saved, url);
+					const target = new URL(saved, url.href);
 					if (target.origin === url.origin && !transientPaths.includes(target.pathname)) {
 						const path = target.pathname + target.search + target.hash;
 						if (path !== currentPath) return path;
@@ -110,9 +110,9 @@
 		if (!window.matchMedia('(display-mode: standalone), (display-mode: minimal-ui), (display-mode: fullscreen)').matches) return;
 		try {
 			if (!localStorage.getItem('hasOnboarded')) return;
-			const resumePath = rememberAppRoute($page.url, localStorage, initial);
+			const resumePath = rememberAppRoute(page.url, localStorage, initial);
 			if (resumePath) {
-				void goto(resolve(...([resumePath] as Parameters<typeof resolve>)), { replaceState: true });
+				void goto(resolve(...([resumePath] as Parameters<typeof resolve>)), { replace: true });
 			}
 		} catch {}
 	});
@@ -125,7 +125,7 @@
 		const refreshSession = () => {
 			if (
 				document.visibilityState === 'visible' &&
-				['/login', '/register', '/verified'].includes($page.url.pathname)
+				['/login', '/register', '/verified'].includes(page.url.pathname)
 			) {
 				void loadSession();
 			}
@@ -142,8 +142,8 @@
 
 	onMount(async () => {
 		if (!dev && 'serviceWorker' in navigator) {
-			void navigator.serviceWorker.register(`${base}/sw.js`, {
-				scope: `${base}/`,
+			void navigator.serviceWorker.register(`${resolve('/')}sw.js`, {
+				scope: resolve('/'),
 				updateViaCache: 'none'
 			}).then((registration) => {
 				const checkUpdate = () => {
@@ -164,7 +164,7 @@
 		loadPreferencesStore.load();
 
 		const hasOnboarded = localStorage.getItem('hasOnboarded');
-		const currentPath = $page.url.pathname;
+		const currentPath = page.url.pathname;
 		if (!hasOnboarded && !transientPaths.includes(currentPath)) {
 			goto(resolve('/onboard'));
 		}
@@ -206,7 +206,7 @@
 		<link rel="preconnect" href={apiOrigin} crossorigin="anonymous" />
 		<link rel="dns-prefetch" href={apiOrigin} />
 	{/if}
-	<link rel="manifest" href={`${base}/${dev ? 'manifest.json' : 'manifest.webmanifest'}`} />
+	<link rel="manifest" href={`${resolve('/')}${dev ? 'manifest.json' : 'manifest.webmanifest'}`} />
 	<title>{$title}</title>
 </svelte:head>
 

@@ -2,7 +2,7 @@
 	import { Button } from 'm3-svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { p2pEnabled } from '$lib/store';
+	import { p2pEnabled } from '#lib/store.ts';
 	import SelectTracks from './SelectTracks.svelte';
 	import BatchTracks, { type BatchTrackRow, type BatchTrackStatus } from './BatchTracks.svelte';
 	import {
@@ -13,8 +13,8 @@
 		transferHistory,
 		type FinishedTransfer,
 		type HistoryItem
-	} from '$lib/transferHistory';
-	import { countTracks, resendTransfer } from '$lib/devices';
+	} from '#lib/transferHistory.ts';
+	import { countTracks, resendTransfer } from '#lib/devices.ts';
 
 	/**
 	 * The Transfers tab on the Social page: the latest transfers that ended on this device, kept

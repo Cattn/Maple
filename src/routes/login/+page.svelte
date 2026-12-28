@@ -2,9 +2,9 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { isLoggedIn } from '$lib/store';
+	import { isLoggedIn } from '#lib/store.ts';
 	import { onMount } from 'svelte';
-	import { title } from '$lib/store';
+	import { title } from '#lib/store.ts';
 	import {
 		authClient,
 		enrollLegacyAccount,
@@ -13,13 +13,13 @@
 		nextPath,
 		verifiedURL,
 		type AuthError
-	} from '$lib/api/auth';
-	import AuthField from '$lib/components/auth/AuthField.svelte';
-	import AuthShell from '$lib/components/auth/AuthShell.svelte';
-	import { AUTH_ICONS } from '$lib/components/auth/icons';
-	import VerifyEmail from '$lib/components/VerifyEmail.svelte';
-	import { press } from '$lib/playerUi';
-	import { emailSchema, firstIssue, usernameSchema } from '$shared/validation/account';
+	} from '#lib/api/auth.ts';
+	import AuthField from '#lib/components/auth/AuthField.svelte';
+	import AuthShell from '#lib/components/auth/AuthShell.svelte';
+	import { AUTH_ICONS } from '#lib/components/auth/icons.ts';
+	import VerifyEmail from '#lib/components/VerifyEmail.svelte';
+	import { press } from '#lib/playerUi.ts';
+	import { emailSchema, firstIssue, usernameSchema } from '#shared/validation/account.ts';
 
 	let username = $state('');
 	let password = $state('');
@@ -146,7 +146,7 @@
 	$effect(() => {
 		if ($isLoggedIn) {
 			const next = nextPath(page.url);
-			void goto(resolve(...([next] as Parameters<typeof resolve>)), { replaceState: true });
+			void goto(resolve(...([next] as Parameters<typeof resolve>)), { replace: true });
 		}
 	});
 

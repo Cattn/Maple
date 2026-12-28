@@ -1,12 +1,12 @@
 <script lang="ts">
-	import Artwork from '$lib/components/Artwork.svelte';
-	import LyricsIcon from '$lib/components/LyricsIcon.svelte';
-	import Shape from '$lib/components/wrapped/Shape.svelte';
-	import { tracks } from '$lib/global.svelte';
-	import { importProgress } from '$lib/library';
-	import { PLAYER_ICONS, press } from '$lib/playerUi';
-	import { SavedUser } from '$lib/store';
-	import { WRAPPED_MIN_MINUTES } from '$lib/wrapped';
+	import Artwork from '#lib/components/Artwork.svelte';
+	import LyricsIcon from '#lib/components/LyricsIcon.svelte';
+	import Shape from '#lib/components/wrapped/Shape.svelte';
+	import { tracks } from '#lib/global.svelte.ts';
+	import { importProgress } from '#lib/library.ts';
+	import { PLAYER_ICONS, press } from '#lib/playerUi.ts';
+	import { SavedUser } from '#lib/store.ts';
+	import { WRAPPED_MIN_MINUTES } from '#lib/wrapped.ts';
 
 	const CARDS = [
 		{

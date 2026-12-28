@@ -1,7 +1,7 @@
 <script lang="ts">
-	import CollectionCard from '$lib/components/CollectionCard.svelte';
+	import CollectionCard from '#lib/components/CollectionCard.svelte';
 	import type { Snippet } from 'svelte';
-	import type { HomeCard } from '$lib/home';
+	import type { HomeCard } from '#lib/home.ts';
 
 	let {
 		heading,

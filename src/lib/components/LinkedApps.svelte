@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { errorMessage } from '$lib/api/auth';
-	import { day, lastUsed, listLinkedApps, removeLinkedApp, type LinkedApp } from '$lib/apps';
-	import { confirmDialog } from '$lib/confirm.svelte';
-	import { accountDevices } from '$lib/devices';
-	import { toast } from '$lib/toast';
+	import { errorMessage } from '#lib/api/auth.ts';
+	import { day, lastUsed, listLinkedApps, removeLinkedApp, type LinkedApp } from '#lib/apps.ts';
+	import { confirmDialog } from '#lib/confirm.svelte.ts';
+	import { accountDevices } from '#lib/devices.ts';
+	import { toast } from '#lib/toast.ts';
 	import AppIcon from './AppIcon.svelte';
 
 	let apps = $state<LinkedApp[]>();

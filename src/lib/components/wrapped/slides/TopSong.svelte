@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Art from '../Art.svelte';
-	import { startPlayback } from '$lib/player';
-	import { activeSong, audioPlayer } from '$lib/store';
+	import { startPlayback } from '#lib/player.ts';
+	import { activeSong, audioPlayer } from '#lib/store.ts';
 	import type { SlideProps } from '../types';
 
 	let { data }: SlideProps = $props();

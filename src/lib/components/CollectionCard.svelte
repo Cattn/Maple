@@ -1,13 +1,13 @@
 <script lang="ts">
-	import type { Album, Artist, Playlist, Song } from '$lib/types';
+	import type { Album, Artist, Playlist, Song } from '#lib/types/index.ts';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { collectionSongs, type CollectionKind } from '$lib/collections';
-	import { mixSlug, playMix, type Mix } from '$lib/mixes';
-	import { isRemote, viewPlaying, viewSong } from '$lib/nowPlaying';
-	import { startPlayback, togglePlay } from '$lib/player';
-	import { PLAYER_ICONS as ICONS, press } from '$lib/playerUi';
-	import { queueState } from '$lib/store';
+	import { collectionSongs, type CollectionKind } from '#lib/collections.ts';
+	import { mixSlug, playMix, type Mix } from '#lib/mixes.ts';
+	import { isRemote, viewPlaying, viewSong } from '#lib/nowPlaying.ts';
+	import { startPlayback, togglePlay } from '#lib/player.ts';
+	import { PLAYER_ICONS as ICONS, press } from '#lib/playerUi.ts';
+	import { queueState } from '#lib/store.ts';
 	import Artwork from './Artwork.svelte';
 	import Track from './Track.svelte';
 

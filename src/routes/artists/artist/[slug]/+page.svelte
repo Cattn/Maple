@@ -1,9 +1,9 @@
 <script lang="ts">
-	import type { Artist } from '$lib/types';
-	import CollectionView from '$lib/components/CollectionView.svelte';
-	import { albums, refreshLibrary, tracks } from '$lib/global.svelte';
-	import { OPFS } from '$lib/opfs';
-	import { title } from '$lib/store';
+	import type { Artist } from '#lib/types/index.ts';
+	import CollectionView from '#lib/components/CollectionView.svelte';
+	import { albums, refreshLibrary, tracks } from '#lib/global.svelte.ts';
+	import { OPFS } from '#lib/opfs.ts';
+	import { title } from '#lib/store.ts';
 
 	let { data }: { data: { artistId: string } } = $props();
 

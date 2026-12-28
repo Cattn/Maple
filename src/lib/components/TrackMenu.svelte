@@ -4,14 +4,14 @@
 
 <script lang="ts">
 	import ExternalLyrics from './ExternalLyrics.svelte';
-	import UserSettings from '$lib/preferences/usersettings';
-	import type { Song } from '$lib/types';
-	import { playlists, refreshLibrary } from '$lib/global.svelte';
-	import { OPFS } from '$lib/opfs';
+	import UserSettings from '#lib/preferences/usersettings.ts';
+	import type { Song } from '#lib/types/index.ts';
+	import { playlists, refreshLibrary } from '#lib/global.svelte.ts';
+	import { OPFS } from '#lib/opfs.ts';
 	import { goto } from '$app/navigation';
-	import { recentlyPlayedManager } from '$lib/store';
-	import { confirmDialog } from '$lib/confirm.svelte';
-	import { addToQueue } from '$lib/queue';
+	import { recentlyPlayedManager } from '#lib/store.ts';
+	import { confirmDialog } from '#lib/confirm.svelte.ts';
+	import { addToQueue } from '#lib/queue.ts';
 
 	let {
 		track,

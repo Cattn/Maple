@@ -1,16 +1,16 @@
 <script lang="ts">
 	import { Button, Dialog } from 'm3-svelte';
-	import { browser } from '$app/environment';
+	import { browser } from '$app/env';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { onMount, tick, untrack } from 'svelte';
 	import { slide } from 'svelte/transition';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { toast } from '$lib/toast';
-	import { UserManager } from '$lib/api/UserManager';
-	import { SERVER } from '$lib/api/server';
-	import { confirmDialog } from '$lib/confirm.svelte';
-	import { refreshFriends, refreshRequests } from '$lib/refreshFriends';
+	import { toast } from '#lib/toast.ts';
+	import { UserManager } from '#lib/api/UserManager.ts';
+	import { SERVER } from '#lib/api/urls.ts';
+	import { confirmDialog } from '#lib/confirm.svelte.ts';
+	import { refreshFriends, refreshRequests } from '#lib/refreshFriends.ts';
 	import {
 		friends,
 		isLoggedIn,
@@ -19,12 +19,12 @@
 		SavedUser,
 		socket,
 		title
-	} from '$lib/store';
-	import type { Friend, Profile } from '$lib/types';
-	import TransfersList from '$lib/components/TransfersList.svelte';
-	import DevicesList from '$lib/components/DevicesList.svelte';
-	import SelectTracks from '$lib/components/SelectTracks.svelte';
-	import { transferDevices } from '$lib/devices';
+	} from '#lib/store.ts';
+	import type { Friend, Profile } from '#lib/types/index.ts';
+	import TransfersList from '#lib/components/TransfersList.svelte';
+	import DevicesList from '#lib/components/DevicesList.svelte';
+	import SelectTracks from '#lib/components/SelectTracks.svelte';
+	import { transferDevices } from '#lib/devices.ts';
 
 	const REQUESTS_HIDDEN_KEY = 'friends.requestsHidden';
 

@@ -1,4 +1,4 @@
-import { findScroller } from '$lib/scroller';
+import { findScroller } from '#lib/scroller.ts';
 
 const EDGE = 64;
 

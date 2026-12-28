@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { hasLyrics } from '$lib/lyrics';
+	import { hasLyrics } from '#lib/lyrics.ts';
 	import LyricsIcon from './LyricsIcon.svelte';
 	import {
 		canControl,
@@ -11,15 +11,15 @@
 		viewShuffle as shuffleEnabled,
 		viewSong as activeSong,
 		viewTime as curTime
-	} from '$lib/nowPlaying';
+	} from '#lib/nowPlaying.ts';
 	import { fly } from 'svelte/transition';
 	import { easeEmphasizedDecel } from 'm3-svelte';
-	import { next, previous, togglePlay, seekTo, toggleShuffle, toggleLoop } from '$lib/player';
+	import { next, previous, togglePlay, seekTo, toggleShuffle, toggleLoop } from '#lib/player.ts';
 	import Artwork from './Artwork.svelte';
 	import WaveSeek from './WaveSeek.svelte';
 	import VolumeControl from './VolumeControl.svelte';
 	import FullscreenPlayer from './FullscreenPlayer.svelte';
-	import { PLAYER_ICONS as ICONS, formatTime, press } from '$lib/playerUi';
+	import { PLAYER_ICONS as ICONS, formatTime, press } from '#lib/playerUi.ts';
 
 	let {
 		lyricsOpen = $bindable(),

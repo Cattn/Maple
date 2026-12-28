@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { cubicOut } from 'svelte/easing';
 	import { Tween } from 'svelte/motion';
-	import WaveSeek from '$lib/components/WaveSeek.svelte';
-	import Shape from '$lib/components/wrapped/Shape.svelte';
-	import { PLAYER_ICONS, press } from '$lib/playerUi';
+	import WaveSeek from '#lib/components/WaveSeek.svelte';
+	import Shape from '#lib/components/wrapped/Shape.svelte';
+	import { PLAYER_ICONS, press } from '#lib/playerUi.ts';
 	import { ICONS } from './types';
 
 	let {

@@ -1,8 +1,8 @@
 <script lang="ts">
-	import Shape from '$lib/components/wrapped/Shape.svelte';
-	import LyricsIcon from '$lib/components/LyricsIcon.svelte';
-	import { PLAYER_ICONS, press } from '$lib/playerUi';
-	import { isLoggedIn } from '$lib/store';
+	import Shape from '#lib/components/wrapped/Shape.svelte';
+	import LyricsIcon from '#lib/components/LyricsIcon.svelte';
+	import { PLAYER_ICONS, press } from '#lib/playerUi.ts';
+	import { isLoggedIn } from '#lib/store.ts';
 	import { ICONS, type StepProps } from './types';
 
 	let { onAuth }: StepProps = $props();

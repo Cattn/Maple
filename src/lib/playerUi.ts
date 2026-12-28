@@ -1,4 +1,4 @@
-import type { QueueSnapshot } from '$lib/store';
+import type { QueueSnapshot } from '#lib/store.ts';
 
 export const PLAYER_ICONS = {
 	shuffle:

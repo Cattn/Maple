@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import { argbFromHex } from '@ktibow/material-color-utilities-nightly';
-	import Artwork from '$lib/components/Artwork.svelte';
-	import WaveSeek from '$lib/components/WaveSeek.svelte';
-	import { formatTime, PLAYER_ICONS } from '$lib/playerUi';
-	import { COVER_SHAPES, COVER_SHAPE_VIEWBOX } from '$lib/shapes';
-	import { schemeColors, setThemeSettings, themeSettings, THEME_PRESETS } from '$lib/theme/theme';
+	import Artwork from '#lib/components/Artwork.svelte';
+	import WaveSeek from '#lib/components/WaveSeek.svelte';
+	import { formatTime, PLAYER_ICONS } from '#lib/playerUi.ts';
+	import { COVER_SHAPES, COVER_SHAPE_VIEWBOX } from '#lib/shapes.ts';
+	import { schemeColors, setThemeSettings, themeSettings, THEME_PRESETS } from '#lib/theme/theme.ts';
 	import { ICONS } from './types';
 
 	const SHAPE_NAMES = [

@@ -1,6 +1,6 @@
 import { get, writable } from 'svelte/store';
-import type { ConnectCommand, ConnectState } from '$shared/types/connect';
-import type { OwnDevice } from '$shared/types/peer';
+import type { ConnectCommand, ConnectState } from '#shared/types/connect.ts';
+import type { OwnDevice } from '#shared/types/peer.ts';
 import type { Song } from './types';
 
 export const connectTarget = writable<string | null>(null);

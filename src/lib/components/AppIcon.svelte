@@ -1,7 +1,7 @@
 <script lang="ts">
-	import type { AppIdentity } from '$shared/types/app';
-	import { SERVER } from '$lib/api/server';
-	import { PLAYER_ICONS } from '$lib/playerUi';
+	import type { AppIdentity } from '#shared/types/app.ts';
+	import { SERVER } from '#lib/api/urls.ts';
+	import { PLAYER_ICONS } from '#lib/playerUi.ts';
 
 	let { app }: { app: AppIdentity } = $props();
 

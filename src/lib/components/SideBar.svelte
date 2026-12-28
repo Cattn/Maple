@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { createLibrary } from '$lib/library';
-	import { SavedUser, isLoggedIn } from '$lib/store';
-	import { NAV_ICONS, NAV_ROUTES, isRouteActive } from '$lib/navigation';
+	import { createLibrary } from '#lib/library.ts';
+	import { SavedUser, isLoggedIn } from '#lib/store.ts';
+	import { NAV_ICONS, NAV_ROUTES, isRouteActive } from '#lib/navigation.ts';
 
 	const activeIndex = $derived(NAV_ROUTES.findIndex((route) => isRouteActive(page.url.pathname, route.path)));
 </script>

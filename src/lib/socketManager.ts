@@ -1,4 +1,4 @@
-import { browser } from '$app/environment';
+import { browser } from '$app/env';
 import {
 	accountRevision,
 	friends,
@@ -7,12 +7,12 @@ import {
 	SavedUser,
 	socket,
 	socketEnabled
-} from '$lib/store';
+} from '#lib/store.ts';
 import { io } from 'socket.io-client';
-import { toast } from '$lib/toast';
+import { toast } from '#lib/toast.ts';
 import { get } from 'svelte/store';
 import { loadSession } from './api/auth';
-import { SERVER } from './api/server';
+import { SERVER } from './api/urls';
 import { UserManager } from './api/UserManager';
 import {
 	accountDevices,

@@ -4,14 +4,14 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
-	import { isLoggedIn, title } from '$lib/store';
-	import { loadSession } from '$lib/api/auth';
+	import { isLoggedIn, title } from '#lib/store.ts';
+	import { loadSession } from '#lib/api/auth.ts';
 
 	let status = $state<'checking' | 'verified' | 'signin' | 'failed'>('checking');
 
 	$effect(() => {
 		if ($isLoggedIn && !page.url.searchParams.get('error')) {
-			void goto(resolve('/'), { replaceState: true });
+			void goto(resolve('/'), { replace: true });
 		}
 	});
 

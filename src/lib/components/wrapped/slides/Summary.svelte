@@ -1,8 +1,8 @@
 <script lang="ts">
 	import Art from '../Art.svelte';
 	import Shape from '../Shape.svelte';
-	import { toast } from '$lib/toast';
-	import { startPlayback } from '$lib/player';
+	import { toast } from '#lib/toast.ts';
+	import { startPlayback } from '#lib/player.ts';
 	import type { SlideProps } from '../types';
 
 	let { data, name, onReplay, capture, onDownload, capturing }: SlideProps = $props();

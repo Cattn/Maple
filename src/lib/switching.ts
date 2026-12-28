@@ -1,8 +1,8 @@
-import { browser } from '$app/environment';
+import { browser } from '$app/env';
 import { get } from 'svelte/store';
-import { toast } from '$lib/toast';
-import type { ConnectCommand, ContinueResult, ContinueSnapshot } from '$shared/types/connect';
-import type { ConnectTrack } from '$shared/types/connect';
+import { toast } from '#lib/toast.ts';
+import type { ConnectCommand, ContinueResult, ContinueSnapshot } from '#shared/types/connect.ts';
+import type { ConnectTrack } from '#shared/types/connect.ts';
 import type { Song } from './types';
 import {
 	accountDevices,
@@ -12,8 +12,8 @@ import {
 	selfId,
 	sendSongsTo
 } from './devices';
-import { setRemoteQueuer } from './remote';
-import type { OwnDevice } from '$shared/types/peer';
+import { setRemoteQueuer } from './remotePlayer';
+import type { OwnDevice } from '#shared/types/peer.ts';
 import {
 	commandDevice,
 	connectTarget,

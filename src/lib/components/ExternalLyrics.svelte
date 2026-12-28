@@ -1,10 +1,10 @@
 <script lang="ts">
-	import type { Song } from '$lib/types';
-	import { parseLyrics } from '$lib/lyrics';
-	import { OPFS } from '$lib/opfs';
-	import { refreshLibrary } from '$lib/global.svelte';
-	import { activeSong } from '$lib/store';
-	import { toast } from '$lib/toast';
+	import type { Song } from '#lib/types/index.ts';
+	import { parseLyrics } from '#lib/lyrics.ts';
+	import { OPFS } from '#lib/opfs.ts';
+	import { refreshLibrary } from '#lib/global.svelte.ts';
+	import { activeSong } from '#lib/store.ts';
+	import { toast } from '#lib/toast.ts';
 	import LyricsIcon from './LyricsIcon.svelte';
 	let { track, onDone }: { track: Song; onDone: () => void } = $props();
 	let input: HTMLInputElement;

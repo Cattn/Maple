@@ -1,9 +1,9 @@
 <script lang="ts">
-	import AuthField from '$lib/components/auth/AuthField.svelte';
-	import { enrollLegacyAccount, errorMessage, loadSession, type AuthError } from '$lib/api/auth';
-	import { press } from '$lib/playerUi';
+	import AuthField from '#lib/components/auth/AuthField.svelte';
+	import { enrollLegacyAccount, errorMessage, loadSession, type AuthError } from '#lib/api/auth.ts';
+	import { press } from '#lib/playerUi.ts';
 	import { onMount } from 'svelte';
-	import { emailSchema, firstIssue } from '$shared/validation/account';
+	import { emailSchema, firstIssue } from '#shared/validation/account.ts';
 
 	let {
 		email = $bindable(),

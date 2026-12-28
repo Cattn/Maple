@@ -1,8 +1,8 @@
 import { get } from 'svelte/store';
-import { originalQueue, queueState } from '$lib/store';
-import type { Song } from '$lib/types';
-import { localPlayer } from '$lib/player';
-import { queueRemotely } from '$lib/remote';
+import { originalQueue, queueState } from '#lib/store.ts';
+import type { Song } from '#lib/types/index.ts';
+import { localPlayer } from '#lib/player.ts';
+import { queueRemotely } from '#lib/remotePlayer.ts';
 
 export function moveQueueItem(fromIndex: number, toIndex: number) {
 	const state = get(queueState);

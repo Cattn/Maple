@@ -5,14 +5,14 @@ import type {
 	PlaybackStart,
 	PlaybackStop,
 	PlaybackUpdate
-} from '$shared/types/playback';
-import type { DiscordStatus } from '$shared/types/discord';
-import type { ListeningProfile, OwnProfile } from '$shared/types/profile';
-import type { PeerClientEvents, PeerServerEvents } from '$shared/types/peer';
-import type { ConnectClientEvents, ConnectServerEvents } from '$shared/types/connect';
+} from '#shared/types/playback.ts';
+import type { DiscordStatus } from '#shared/types/discord.ts';
+import type { ListeningProfile, OwnProfile } from '#shared/types/profile.ts';
+import type { PeerClientEvents, PeerServerEvents } from '#shared/types/peer.ts';
+import type { ConnectClientEvents, ConnectServerEvents } from '#shared/types/connect.ts';
 
-export type { FriendRequests, Profile } from '$shared/types/profile';
-export type { Listening, ListeningVisibility } from '$shared/types/playback';
+export type { FriendRequests, Profile } from '#shared/types/profile.ts';
+export type { Listening, ListeningVisibility } from '#shared/types/playback.ts';
 
 export type User = OwnProfile;
 export type Friend = ListeningProfile;

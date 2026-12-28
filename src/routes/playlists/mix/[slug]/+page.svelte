@@ -3,11 +3,11 @@
 	import { get } from 'svelte/store';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import CollectionView from '$lib/components/CollectionView.svelte';
-	import { isLibraryLoaded, tracks } from '$lib/global.svelte';
-	import { copyMix, findMix, savedMixes, toggleSavedMix } from '$lib/mixes';
-	import { stats, statsLoaded, title } from '$lib/store';
-	import { toast } from '$lib/toast';
+	import CollectionView from '#lib/components/CollectionView.svelte';
+	import { isLibraryLoaded, tracks } from '#lib/global.svelte.ts';
+	import { copyMix, findMix, savedMixes, toggleSavedMix } from '#lib/mixes.ts';
+	import { stats, statsLoaded, title } from '#lib/store.ts';
+	import { toast } from '#lib/toast.ts';
 
 	let { data }: { data: { mixId: string } } = $props();
 

@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import type { HomeCard } from '$lib/home';
-	import { NAV_ROUTES } from '$lib/navigation';
-	import { press } from '$lib/playerUi';
-	import type { Song } from '$lib/types';
+	import type { HomeCard } from '#lib/home.ts';
+	import { NAV_ROUTES } from '#lib/navigation.ts';
+	import { press } from '#lib/playerUi.ts';
+	import type { Song } from '#lib/types/index.ts';
 	import CardRow from './CardRow.svelte';
 	import SongRows from './SongRows.svelte';
 

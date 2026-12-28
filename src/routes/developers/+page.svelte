@@ -3,12 +3,12 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { loadSession } from '$lib/api/auth';
-	import { listOwnApps } from '$lib/api/ownApps';
-	import { linkedBy } from '$lib/apps';
-	import AppIcon from '$lib/components/AppIcon.svelte';
-	import { title } from '$lib/store';
-	import type { OwnApp } from '$shared/types/app';
+	import { loadSession } from '#lib/api/auth.ts';
+	import { listOwnApps } from '#lib/api/ownApps.ts';
+	import { linkedBy } from '#lib/apps.ts';
+	import AppIcon from '#lib/components/AppIcon.svelte';
+	import { title } from '#lib/store.ts';
+	import type { OwnApp } from '#shared/types/app.ts';
 
 	let apps = $state<OwnApp[]>();
 	let message = $state('');
@@ -17,7 +17,7 @@
 		title.set('Your apps');
 		if (!(await loadSession())) {
 			const login = `/login?next=${encodeURIComponent('/developers')}`;
-			void goto(resolve(...([login] as Parameters<typeof resolve>)), { replaceState: true });
+			void goto(resolve(...([login] as Parameters<typeof resolve>)), { replace: true });
 			return;
 		}
 		const { data, error } = await listOwnApps();

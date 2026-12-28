@@ -5,8 +5,8 @@
 	import ConnectPanel from './ConnectPanel.svelte';
 	import Artwork from './Artwork.svelte';
 	import WaveSeek from './WaveSeek.svelte';
-	import { hasLyrics } from '$lib/lyrics';
-	import { queueState } from '$lib/store';
+	import { hasLyrics } from '#lib/lyrics.ts';
+	import { queueState } from '#lib/store.ts';
 	import {
 		canControl,
 		isRemote,
@@ -17,9 +17,9 @@
 		viewShuffle as shuffleEnabled,
 		viewSong as activeSong,
 		viewTime as curTime
-	} from '$lib/nowPlaying';
-	import { next, previous, togglePlay, seekTo, toggleShuffle, toggleLoop } from '$lib/player';
-	import { PLAYER_ICONS as ICONS, describeQueueSource, formatTime, press } from '$lib/playerUi';
+	} from '#lib/nowPlaying.ts';
+	import { next, previous, togglePlay, seekTo, toggleShuffle, toggleLoop } from '#lib/player.ts';
+	import { PLAYER_ICONS as ICONS, describeQueueSource, formatTime, press } from '#lib/playerUi.ts';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
 	import { fly, fade } from 'svelte/transition';

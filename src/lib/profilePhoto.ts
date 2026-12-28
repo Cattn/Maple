@@ -1,6 +1,6 @@
 const colorTableSize = (packed: number) => (packed & 0x80 ? 3 << ((packed & 7) + 1) : 0);
 
-function stripGif(bytes: Uint8Array) {
+function stripGif(bytes: Uint8Array<ArrayBuffer>) {
 	if (String.fromCharCode(...bytes.subarray(0, 4)) !== 'GIF8') throw new Error('Invalid GIF');
 	const skipSubBlocks = (start: number) => {
 		let i = start;
@@ -8,7 +8,7 @@ function stripGif(bytes: Uint8Array) {
 		return i + 1;
 	};
 	let i = 13 + colorTableSize(bytes[10]);
-	const parts: Uint8Array[] = [bytes.subarray(0, i)];
+	const parts: Uint8Array<ArrayBuffer>[] = [bytes.subarray(0, i)];
 	while (i < bytes.length) {
 		const start = i;
 		if (bytes[i] === 0x2c) {

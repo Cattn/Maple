@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { Button, Checkbox } from 'm3-svelte';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { tracks } from '$lib/global.svelte';
-	import { MAX_BATCH_TRACKS, openSendPopup } from '$lib/devices';
-	import type { Friend } from '$lib/types';
+	import { tracks } from '#lib/global.svelte.ts';
+	import { MAX_BATCH_TRACKS, openSendPopup } from '#lib/devices.ts';
+	import type { Friend } from '#lib/types/index.ts';
 
 	/**
 	 * Select mode on the Transfers tab: pick tracks from the library to send to another device

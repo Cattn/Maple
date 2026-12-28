@@ -1,11 +1,11 @@
 import { get } from 'svelte/store';
-import type { Album, Artist, Friend, Playlist, Song } from '$lib/types';
-import { dayKey, type StatsSnapshot } from '$lib/stats';
-import type { SourceVisit } from '$lib/session';
-import { albumItems, type CollectionKind } from '$lib/collections';
-import { isGeneratedArtwork } from '$lib/artwork';
-import { startPlayback } from '$lib/player';
-import { shuffleEnabled } from '$lib/store';
+import type { Album, Artist, Friend, Playlist, Song } from '#lib/types/index.ts';
+import { dayKey, type StatsSnapshot } from '#lib/stats.ts';
+import type { SourceVisit } from '#lib/session.ts';
+import { albumItems, type CollectionKind } from '#lib/collections.ts';
+import { isGeneratedArtwork } from '#lib/artwork.ts';
+import { startPlayback } from '#lib/player.ts';
+import { shuffleEnabled } from '#lib/store.ts';
 
 export type Library = {
 	tracks: Song[];

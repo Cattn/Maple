@@ -17,7 +17,7 @@ export function measureBundle(target) {
 	const js = app.filter((name) => name.endsWith('.js'));
 	const css = app.filter((name) => name.endsWith('.css'));
 	const worker = readFileSync(join(client, 'sw.js'), 'utf8');
-	const precached = [...worker.matchAll(/url:"([^"]+)"/g)]
+	const precached = [...worker.matchAll(/url:["`]([^"`]+)["`]/g)]
 		.map(([, url]) => url)
 		.filter((url) => files.some((name) => name.replaceAll('\\', '/') === url));
 	if (!js.length || !precached.length) throw Error('Unexpected build layout.');

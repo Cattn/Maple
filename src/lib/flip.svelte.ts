@@ -1,5 +1,5 @@
 import { tick, untrack } from 'svelte';
-import { captureFlip } from '$lib/animate';
+import { captureFlip } from '#lib/animate.ts';
 
 export class FlipList<T> {
 	#items = $state.raw<T[]>([]);

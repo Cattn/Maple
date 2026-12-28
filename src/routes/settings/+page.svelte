@@ -3,12 +3,12 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { version, dev } from '$app/environment';
+	import { version, dev } from '$app/env';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import { fly, slide } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
-	import { toast } from '$lib/toast';
+	import { toast } from '#lib/toast.ts';
 	import {
 		isLoggedIn,
 		SavedUser,
@@ -18,35 +18,35 @@
 		title,
 		switchMode,
 		switchToasts
-	} from '$lib/store';
+	} from '#lib/store.ts';
 	import {
 		themeSettings,
 		setThemeSettings,
 		persistThemeSettings,
 		DEFAULT_SOURCE_COLOR
-	} from '$lib/theme/theme';
-	import { gridColumns, setGridColumns, persistGridColumns, GRID_COLUMN_OPTIONS } from '$lib/theme/grid';
-	import { UserManager } from '$lib/api/UserManager';
-	import { loadSession } from '$lib/api/auth';
-	import UserSettings, { type LinkedFolderDuplicates } from '$lib/preferences/usersettings';
+	} from '#lib/theme/theme.ts';
+	import { gridColumns, setGridColumns, persistGridColumns, GRID_COLUMN_OPTIONS } from '#lib/theme/grid.ts';
+	import { UserManager } from '#lib/api/UserManager.ts';
+	import { loadSession } from '#lib/api/auth.ts';
+	import UserSettings, { type LinkedFolderDuplicates } from '#lib/preferences/usersettings.ts';
 	import {
 		changedSettings,
 		networkSettings,
 		saveNetworkSettings
-	} from '$lib/preferences/network';
-	import { Settings } from '$lib/preferences/fetch';
-	import { prepareProfilePhoto } from '$lib/profilePhoto';
-	import AccountSecurity from '$lib/components/AccountSecurity.svelte';
-	import DiscordAccount from '$lib/components/DiscordAccount.svelte';
-	import LinkedApps from '$lib/components/LinkedApps.svelte';
-	import ThemeColorPicker from '$lib/components/ThemeColorPicker.svelte';
-	import NetworkSettings from '$lib/components/NetworkSettings.svelte';
-	import SelectMenu from '$lib/components/SelectMenu.svelte';
-	import { OPFS } from '$lib/opfs';
-	import { IFS, type LinkedFolder } from '$lib/ifs';
-	import { createLibrary, refreshLinkedFolder, relinkFolder, unlinkFolder } from '$lib/library';
-	import { grantRadioAccess, radioNeedsAccess, scheduleRadioWrite } from '$lib/radio';
-	import { albums, playlists, refreshLibrary, tracks } from '$lib/global.svelte';
+	} from '#lib/preferences/network.ts';
+	import { Settings } from '#lib/preferences/fetch.ts';
+	import { prepareProfilePhoto } from '#lib/profilePhoto.ts';
+	import AccountSecurity from '#lib/components/AccountSecurity.svelte';
+	import DiscordAccount from '#lib/components/DiscordAccount.svelte';
+	import LinkedApps from '#lib/components/LinkedApps.svelte';
+	import ThemeColorPicker from '#lib/components/ThemeColorPicker.svelte';
+	import NetworkSettings from '#lib/components/NetworkSettings.svelte';
+	import SelectMenu from '#lib/components/SelectMenu.svelte';
+	import { OPFS } from '#lib/opfs.ts';
+	import { IFS, type LinkedFolder } from '#lib/ifs.ts';
+	import { createLibrary, refreshLinkedFolder, relinkFolder, unlinkFolder } from '#lib/library.ts';
+	import { grantRadioAccess, radioNeedsAccess, scheduleRadioWrite } from '#lib/radio.ts';
+	import { albums, playlists, refreshLibrary, tracks } from '#lib/global.svelte.ts';
 
 	type SectionId = 'account' | 'appearance' | 'library' | 'connections' | 'network' | 'app';
 

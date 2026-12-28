@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Shape from '$lib/components/wrapped/Shape.svelte';
+	import Shape from '#lib/components/wrapped/Shape.svelte';
 	import type { StepId } from './types';
 
 	let { step }: { step: StepId } = $props();

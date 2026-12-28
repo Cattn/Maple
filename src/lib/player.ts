@@ -1,11 +1,11 @@
-import { embeddedLyrics } from '$lib/lyrics';
-import { browser } from '$app/environment';
+import { embeddedLyrics } from '#lib/lyrics.ts';
+import { browser } from '$app/env';
 import { get } from 'svelte/store';
-import { OPFS } from '$lib/opfs';
-import { isGeneratedArtwork } from '$lib/artwork';
-import { openTrackFile } from '$lib/library';
-import { toast } from '$lib/toast';
-import type { Song } from '$lib/types';
+import { OPFS } from '#lib/opfs.ts';
+import { isGeneratedArtwork } from '#lib/artwork.ts';
+import { openTrackFile } from '#lib/library.ts';
+import { toast } from '#lib/toast.ts';
+import type { Song } from '#lib/types/index.ts';
 import {
 	activeSong,
 	audioPlayer,
@@ -20,14 +20,14 @@ import {
 	shuffleEnabled,
 	originalQueue,
 	syncAudioState
-} from '$lib/store';
-import { statsManager } from '$lib/stats';
-import type { QueueSnapshot } from '$lib/store';
-import UserSettings from '$lib/preferences/usersettings';
-import { SERVER } from '$lib/api/server';
-import { claimPlayback, ownsPlayback } from '$lib/playback';
-import { refreshLibrary } from '$lib/global.svelte';
-import { connectTarget, remoteSnapshot, routeRemote } from '$lib/remote';
+} from '#lib/store.ts';
+import { statsManager } from '#lib/stats.ts';
+import type { QueueSnapshot } from '#lib/store.ts';
+import UserSettings from '#lib/preferences/usersettings.ts';
+import { SERVER } from '#lib/api/urls.ts';
+import { claimPlayback, ownsPlayback } from '#lib/playback.ts';
+import { refreshLibrary } from '#lib/global.svelte.ts';
+import { connectTarget, remoteSnapshot, routeRemote } from '#lib/remotePlayer.ts';
 
 let mediaSessionInitialized = false;
 let currentAudioUrl: string | null = null;

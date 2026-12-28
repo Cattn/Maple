@@ -1,5 +1,5 @@
 import { get } from 'svelte/store';
-import { accountRevision, friends, pendingRequests, SavedUser } from '$lib/store';
+import { accountRevision, friends, pendingRequests, SavedUser } from '#lib/store.ts';
 import { UserManager } from './api/UserManager';
 
 type PendingRefresh = {

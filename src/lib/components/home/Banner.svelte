@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import Shape from '$lib/components/wrapped/Shape.svelte';
-	import { ICONS as GLYPHS } from '$lib/components/onboarding/types';
+	import Shape from '#lib/components/wrapped/Shape.svelte';
+	import { ICONS as GLYPHS } from '#lib/components/onboarding/types.ts';
 
 	let {
 		path,

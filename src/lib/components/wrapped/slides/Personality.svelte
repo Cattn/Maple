@@ -1,6 +1,6 @@
 <script lang="ts">
 	import Shape from '../Shape.svelte';
-	import type { PersonalityKey } from '$lib/wrapped';
+	import type { PersonalityKey } from '#lib/wrapped.ts';
 	import type { SlideProps } from '../types';
 
 	let { data }: SlideProps = $props();

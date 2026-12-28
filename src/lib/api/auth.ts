@@ -2,16 +2,16 @@ import { createAuthClient } from 'better-auth/client';
 import { deviceAuthorizationClient, usernameClient } from 'better-auth/client/plugins';
 import { passkeyClient } from '@better-auth/passkey/client';
 import { get } from 'svelte/store';
-import { SERVER } from '$lib/api/server';
-import { UserManager } from '$lib/api/UserManager';
+import { SERVER } from '#lib/api/urls.ts';
+import { UserManager } from '#lib/api/UserManager.ts';
 import {
 	accountRevision,
 	clearAccount,
 	isLoggedIn,
 	SavedUser,
 	sessionReady
-} from '$lib/store';
-import type { User } from '$lib/types';
+} from '#lib/store.ts';
+import type { User } from '#lib/types/index.ts';
 
 export const authClient = createAuthClient({
 	baseURL: SERVER,
@@ -28,7 +28,7 @@ export function verifiedURL() {
 	return `${window.location.origin}/verified`;
 }
 
-export function nextPath(url: URL) {
+export function nextPath(url: Pick<URL, 'origin'> & { searchParams: Pick<URLSearchParams, 'get'> }) {
 	const next = url.searchParams.get('next');
 	if (!next?.startsWith('/')) return '/';
 	const target = new URL(next, url.origin);
