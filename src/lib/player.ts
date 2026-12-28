@@ -41,7 +41,6 @@ type PreparedAudio = {
 };
 let preparedAudio: PreparedAudio | null = null;
 let prepareTimer: ReturnType<typeof setTimeout> | undefined;
-let suppressPrepare = false;
 
 const PREPARE_DELAY_MS = 150;
 const START_WAIT_MS = 100;
@@ -338,6 +337,7 @@ function prepareAudio(song: Song) {
 
 function prepareNextAudio() {
 	clearTimeout(prepareTimer);
+	if (!get(audioPlayer).audio?.src) return;
 	const state = get(queueState);
 	if (!state.items.length) {
 		releasePreparedAudio();
@@ -355,7 +355,6 @@ function prepareNextAudio() {
 
 if (browser) {
 	queueState.subscribe(() => {
-		if (suppressPrepare) return;
 		clearTimeout(prepareTimer);
 		prepareTimer = setTimeout(prepareNextAudio, PREPARE_DELAY_MS);
 	});
@@ -620,10 +619,6 @@ export function seekBy(direction: 1 | -1) {
 	seekTo(Math.min(Math.max(time + direction * step, 0), duration));
 }
 
-export function hasPlaybackRequest() {
-	return playbackRequest > 0;
-}
-
 export async function playRecent(index = 0) {
 	const recent = recentlyPlayedManager.get().filter(Boolean);
 	if (!recent.length) return;
@@ -676,9 +671,7 @@ export const localPlayer = {
 	startPlayback: localStartPlayback,
 	restorePlayback(items: Song[], index: number, song: Song, position: number, source: QueueSourceState) {
 		originalQueue.set(items.slice());
-		suppressPrepare = true;
 		updateQueue(items, index, source);
-		suppressPrepare = false;
 		activeSong.set(song);
 		curTime.set(Math.max(0, position));
 		setCurTime.set(Math.max(0, position));

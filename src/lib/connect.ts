@@ -759,7 +759,7 @@ function ownState(): ConnectState {
 	return {
 		track: song?.id ? trackOf(song, art) : null,
 		playing,
-	position: Math.min(audio?.src ? audio.currentTime : get(curTime), duration || Infinity),
+		position: Math.min(audio?.src ? audio.currentTime : get(curTime), duration || Infinity),
 		duration: Number.isFinite(duration) ? duration : 0,
 		shuffle: get(shuffleEnabled),
 		loop: get(loopMode),

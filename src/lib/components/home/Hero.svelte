@@ -81,7 +81,7 @@
 		$recentlyPlayed.map((song) => song && byId.get(song.id)).find((song) => !!song)
 	);
 	const view = $derived(
-		$viewSong.id && !$restoringSession
+		$viewSong.id && ($isRemote || !$restoringSession)
 			? 'playing'
 			: $importProgress?.running && !saved && !last
 				? 'importing'
