@@ -29,6 +29,7 @@ const TIMING = {
 	settleMs: 1500,
 	renewMs: 10 * 60 * 1000,
 	statusCheckMs: 60 * 1000,
+	activeStatusCheckMs: 20 * 1000,
 	sessionMs: 20 * 60 * 1000,
 	retryMs: 5000,
 	maxBackoffMs: 60 * 1000,
@@ -409,11 +410,17 @@ export class DiscordManager {
 		);
 	}
 
+	private statusInterval(account: Account) {
+		return account.session
+			? Math.min(this.timing.statusCheckMs, this.timing.activeStatusCheckMs)
+			: this.timing.statusCheckMs;
+	}
+
 	private dueAt(userId: string, id: string, share: Share) {
 		const account = this.account(userId, id);
 		const activity = this.activities.get(userId);
 		if (this.closed || !account || (!account.session && !activity)) return Infinity;
-		const checkAt = share.checkedAt + this.timing.statusCheckMs;
+		const checkAt = share.checkedAt + this.statusInterval(account);
 		if (!share.visible) return account.session ? 0 : checkAt;
 		if (this.needsPost(account, share, activity)) return 0;
 		if (!account.session) return checkAt;
@@ -523,7 +530,9 @@ export class DiscordManager {
 		if (this.expired(account, share)) return this.saveSession(userId, id, share, null);
 		const token = await this.accessToken(userId, account);
 		if (!token) return;
-		if (Date.now() >= share.checkedAt + this.timing.statusCheckMs) {
+		const willPost =
+			share.visible === true && this.needsPost(account, share, this.activities.get(userId));
+		if (willPost || Date.now() >= share.checkedAt + this.statusInterval(account)) {
 			const retryAfter = await this.checkStatus(userId, account, share, token);
 			if (retryAfter !== undefined) return retryAfter;
 		}
