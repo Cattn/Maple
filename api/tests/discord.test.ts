@@ -1004,3 +1004,39 @@ test('the refresh endpoint needs a sign-in, a linked account and a pause between
 	assert.equal((await client.post(path)).status, 200);
 	harness.db.run('DELETE FROM discord_accounts WHERE "userId" = ?', [id]);
 });
+
+test('re-checks status before posting on playback changes and polls faster while a session is active', async (context) => {
+	context.mock.method(console, 'log', () => {});
+	await withManager(
+		'tight',
+		{ statusCheckMs: 5000, activeStatusCheckMs: 5000 },
+		async (manager, userId) => {
+			manager.show(userId, sampleActivity('First'));
+			await until(() => shown()[0]?.details === 'First');
+			const { posts } = discord;
+
+			statuses.set('tight', 'invisible');
+			manager.show(userId, null);
+			await until(() => sessions.size === 0);
+			assert.equal(discord.posts, posts);
+			assert.equal(discord.deletes, 1);
+		}
+	);
+
+	await withManager(
+		'fastpoll',
+		{ statusCheckMs: 5000, activeStatusCheckMs: 120 },
+		async (manager, userId) => {
+			manager.show(userId, sampleActivity('Active'));
+			await until(() => shown()[0]?.details === 'Active');
+
+			statuses.set('fastpoll', 'invisible');
+			await until(() => sessions.size === 0);
+			assert.equal(discord.deletes, 1);
+
+			const checksAfterDelete = discord.settingsCalls;
+			await pause(300);
+			assert.equal(discord.settingsCalls, checksAfterDelete);
+		}
+	);
+});
