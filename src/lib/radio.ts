@@ -1,6 +1,8 @@
 import { IFS } from '#lib/ifs.ts';
+import { findMix, savedMixes } from '#lib/mixes.ts';
 import { LIBRARY_CHANGED_EVENT, OPFS } from '#lib/opfs.ts';
 import UserSettings from '#lib/preferences/usersettings.ts';
+import { stats } from '#lib/store.ts';
 import type { Playlist, Song } from '#lib/types/index.ts';
 import { get } from 'svelte/store';
 
@@ -29,7 +31,7 @@ export type RadioFile = {
 export function buildRadioFile(
 	folder: { id: string; name: string },
 	songs: Song[],
-	playlists: Playlist[],
+	playlists: Pick<Playlist, 'id' | 'name' | 'tracks'>[],
 	library: boolean
 ): RadioFile {
 	const tracks: RadioTrack[] = [];
@@ -83,13 +85,17 @@ export async function writeRadioFiles(): Promise<void> {
 	const folders = get(IFS.linkedFolders);
 	if (!folders.length) return;
 	const [songs, playlists] = await Promise.all([OPFS.get().tracks(), OPFS.get().playlists()]);
+	const mixes = get(savedMixes).flatMap(({ id }) => {
+		const mix = findMix(id, songs, get(stats));
+		return mix ? [{ id, name: mix.title, tracks: mix.songs.map((song) => song.id) }] : [];
+	});
 	for (const folder of folders) {
 		try {
 			if (!(await IFS.canWrite(folder.id))) continue;
 			const file = buildRadioFile(
 				{ id: folder.id, name: folder.handle.name },
 				songs,
-				playlists,
+				[...playlists, ...mixes],
 				UserSettings.preferences.libraryRadio
 			);
 			const handle = await folder.handle.getFileHandle(RADIO_FILE, { create: true });
@@ -120,10 +126,10 @@ export function scheduleRadioWrite() {
 
 export function startRadio(): () => void {
 	window.addEventListener(LIBRARY_CHANGED_EVENT, scheduleRadioWrite);
-	const stop = IFS.linkedFolders.subscribe(scheduleRadioWrite);
+	const stops = [IFS.linkedFolders, savedMixes].map((store) => store.subscribe(scheduleRadioWrite));
 	return () => {
 		window.removeEventListener(LIBRARY_CHANGED_EVENT, scheduleRadioWrite);
-		stop();
+		for (const stop of stops) stop();
 		clearTimeout(timer);
 	};
 }

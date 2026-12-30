@@ -1576,7 +1576,7 @@
 										id="in-game-radio-help"
 										class="text-on-surface-variant mt-0.5 text-xs leading-relaxed"
 									>
-										Your Library and playlists become stations in the Maple radio game mod (the first 8 show on the wheel).
+										Your Library, playlists and saved mixes become stations in the Maple radio game mod (the first 8 show on the wheel).
 									</p>
 								</div>
 								<label class="shrink-0 cursor-pointer">
