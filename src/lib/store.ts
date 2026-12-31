@@ -5,6 +5,7 @@ import type { Friend, FriendRequests, MapleSocket, Song, User } from '#lib/types
 import { normalizeStats, stats, statsManager, type StatsSnapshot } from './stats';
 export { stats, statsManager };
 import { OPFS } from '#lib/opfs.ts';
+import { holdMediaSession, pauseMediaSession } from '#lib/mediaKeepAlive.ts';
 import UserSettings from './preferences/usersettings';
 
 export type QueueSource = 'none' | 'album' | 'playlist' | 'artist' | 'tracks' | 'recent' | 'custom';
@@ -147,6 +148,7 @@ let listenersBoundTo: HTMLAudioElement | null = null;
 export function syncAudioState(audio: HTMLAudioElement) {
 	if (get(audioPlayer).audio !== audio) return;
 	const playing = !audio.paused && !audio.ended && !audio.error;
+	if (audio.error || (audio.paused && !audio.ended)) pauseMediaSession();
 	const time = audio.src ? audio.currentTime : get(curTime);
 	audioPlayer.update((state) => ({ ...state, playing, currentTime: time }));
 	curTime.set(time);
@@ -189,6 +191,7 @@ function bindAudioListeners(audio: HTMLAudioElement) {
 		for (const event of playbackEvents) {
 			listenersBoundTo.removeEventListener(event, playbackStateHandler);
 		}
+		listenersBoundTo.removeEventListener('playing', holdMediaSession);
 		if (endedHandler) {
 			listenersBoundTo.removeEventListener('ended', endedHandler);
 			endedHandler = null;
@@ -204,6 +207,7 @@ function bindAudioListeners(audio: HTMLAudioElement) {
 	for (const event of playbackEvents) {
 		audio.addEventListener(event, playbackStateHandler);
 	}
+	audio.addEventListener('playing', holdMediaSession);
 
 	endedHandler = () => {
 		get(audioPlayer).onEnded();
