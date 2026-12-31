@@ -4,6 +4,7 @@ import { get } from 'svelte/store';
 import { OPFS } from '#lib/opfs.ts';
 import { isGeneratedArtwork } from '#lib/artwork.ts';
 import { openTrackFile } from '#lib/library.ts';
+import { endMediaSession, holdMediaSession } from '#lib/mediaKeepAlive.ts';
 import { toast } from '#lib/toast.ts';
 import type { Song } from '#lib/types/index.ts';
 import {
@@ -400,6 +401,10 @@ async function backfillTrackDuration(id: string, duration: number) {
 	}
 }
 
+function endSessionAfterLastTrack() {
+	if (get(audioPlayer).audio?.ended) endMediaSession();
+}
+
 async function playAtIndex(index: number, startPosition = 0) {
 	const state = get(queueState);
 	if (!state.items.length) return;
@@ -414,6 +419,7 @@ async function playAtIndex(index: number, startPosition = 0) {
 	} catch (error) {
 		if (request !== playbackRequest) return;
 		console.error('Unable to open track:', error);
+		endSessionAfterLastTrack();
 		toast.error(
 			song.source?.kind === 'linked-folder'
 				? `Could not open ${song.fileName}. Check the file and link its folder again.`
@@ -421,7 +427,10 @@ async function playAtIndex(index: number, startPosition = 0) {
 		);
 		return;
 	}
-	if (!loaded) return;
+	if (!loaded) {
+		if (request === playbackRequest) endSessionAfterLastTrack();
+		return;
+	}
 	const { blob, url: audioUrl } = loaded;
 	if (request !== playbackRequest) {
 		URL.revokeObjectURL(audioUrl);
@@ -434,6 +443,7 @@ async function playAtIndex(index: number, startPosition = 0) {
 	audioPlayer.update((value) => {
 		const audio = value.audio ?? (browser ? new Audio() : null);
 		if (audio) {
+			if (audio.src) holdMediaSession();
 			audio.pause();
 			revokeCurrentAudioUrl();
 			currentAudioUrl = audioUrl;
@@ -535,7 +545,7 @@ function localPlayQueueIndex(index: number) {
 
 async function localNext() {
 	const state = get(queueState);
-	if (!state.items.length) return;
+	if (!state.items.length) return endSessionAfterLastTrack();
 	const isLastTrack = state.currentIndex >= state.items.length - 1;
 	if (isLastTrack && get(loopMode) === 'off') {
 		audioPlayer.update((value) => {
@@ -544,6 +554,7 @@ async function localNext() {
 			}
 			return { ...value, playing: false };
 		});
+		endSessionAfterLastTrack();
 		return;
 	}
 	const playing = playAtIndex(state.currentIndex + 1);
@@ -677,6 +688,7 @@ export const localPlayer = {
 		setCurTime.set(Math.max(0, position));
 		const audio = get(audioPlayer).audio;
 		if (audio instanceof HTMLAudioElement) {
+			endMediaSession();
 			audio.pause();
 			audio.removeAttribute('src');
 			audio.load();
