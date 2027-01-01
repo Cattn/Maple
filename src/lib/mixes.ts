@@ -2,6 +2,7 @@ import { get, writable } from 'svelte/store';
 import { v4 as uuidv4 } from 'uuid';
 import { browser } from '$app/env';
 import type { Playlist, Song } from '#lib/types/index.ts';
+import { artistsOf, formatArtists } from '#lib/artists.ts';
 import { generatedArtwork, isGeneratedArtwork } from '#lib/artwork.ts';
 import { refreshLibrary } from '#lib/global.svelte.ts';
 import { countSongs, DAY, dailyShuffle, type History } from '#lib/home.ts';
@@ -33,7 +34,7 @@ const GROUPS: Record<GroupKind, (song: Song) => string[]> = {
 		const year = Number(song.year);
 		return year > 1900 && year < 2100 ? [String(Math.floor(year / 10) * 10)] : [];
 	},
-	artist: (song) => (song.artist ? [song.artist] : [])
+	artist: artistsOf
 };
 
 function parseGroup(id: string) {
@@ -50,6 +51,7 @@ export const isMixId = (id: string) =>
 export const mixSlug = (id: string) => encodeURIComponent(id);
 
 function groupTitle(kind: GroupKind, key: string) {
+	if (kind === 'artist') return formatArtists(key);
 	return kind === 'decade' ? `The ${Number(key) < 2000 ? key.slice(2) : key}s` : key;
 }
 
@@ -96,7 +98,11 @@ function songsFor(id: string, songs: Song[], history: History, now: number) {
 	}
 	const group = parseGroup(id);
 	if (!group?.key) return null;
-	const found = songs.filter((song) => GROUPS[group.kind](song).includes(group.key));
+	const found = songs.filter(
+		(song) =>
+			GROUPS[group.kind](song).includes(group.key) ||
+			(group.kind === 'artist' && song.artist === group.key)
+	);
 	return {
 		title: groupTitle(group.kind, group.key),
 		caption: countSongs(found.length),

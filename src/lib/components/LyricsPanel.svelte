@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { artistText } from '#lib/artists.ts';
 	import { activeSong, audioPlayer, curTime } from '#lib/store.ts';
 	import { seekTo } from '#lib/player.ts';
 	import { press } from '#lib/playerUi.ts';
@@ -76,7 +77,7 @@
 			<p class="song">
 				<strong>{$activeSong.title || 'Nothing playing'}</strong>
 				{#if $activeSong.artist}
-					· {$activeSong.artist}
+					· {artistText($activeSong)}
 				{/if}
 			</p>
 		</div>

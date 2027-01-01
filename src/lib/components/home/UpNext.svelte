@@ -1,8 +1,9 @@
 <script module lang="ts">
+	import { artistText } from '#lib/artists.ts';
 	import type { Song } from '#lib/types/index.ts';
 
 	export type Upcoming = {
-		track: Pick<Song, 'id' | 'title' | 'artist' | 'album' | 'duration'> & { image?: string | Blob };
+		track: Pick<Song, 'id' | 'title' | 'artist' | 'artists' | 'album' | 'duration'> & { image?: string | Blob };
 		deviceId?: string;
 		play?: () => void;
 	};
@@ -36,7 +37,7 @@
 					class="hm-row row focus-none"
 					disabled={!play}
 					onclick={play}
-					aria-label="Play {track.title} by {track.artist}"
+					aria-label="Play {track.title} by {artistText(track)}"
 				>
 					{#if deviceId && !track.image}
 						<RemoteArtwork
@@ -56,7 +57,7 @@
 					{/if}
 					<span class="hm-text">
 						<span class="hm-name">{track.title}</span>
-						<span class="hm-sub">{track.artist}</span>
+						<span class="hm-sub">{artistText(track)}</span>
 					</span>
 					{#if track.duration > 0}
 						<span class="time">{formatTime(track.duration)}</span>

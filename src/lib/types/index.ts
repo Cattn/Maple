@@ -46,6 +46,7 @@ export type Album = {
 	year: number;
 	genre?: string;
 	tracks?: string[];
+	previousIds?: string[];
 };
 
 export type Artist = {
@@ -54,6 +55,8 @@ export type Artist = {
 	image?: string | Blob;
 	tracks?: string[];
 	albums?: string[];
+	previousIds?: string[];
+	removed?: boolean;
 };
 
 export enum DataType {
@@ -90,6 +93,8 @@ export type Song = {
 	id: string;
 	title: string;
 	artist: string;
+	artists?: string[];
+	albumArtist?: string;
 	album: string;
 	year: number;
 	genre?: string;

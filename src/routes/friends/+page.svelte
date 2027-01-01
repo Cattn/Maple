@@ -6,6 +6,7 @@
 	import { onMount, tick, untrack } from 'svelte';
 	import { slide } from 'svelte/transition';
 	import { SvelteSet } from 'svelte/reactivity';
+	import { formatArtists } from '#lib/artists.ts';
 	import { toast } from '#lib/toast.ts';
 	import { UserManager } from '#lib/api/UserManager.ts';
 	import { SERVER } from '#lib/api/urls.ts';
@@ -925,9 +926,9 @@
 												</p>
 												<p
 													class="text-on-surface-variant mt-0.5 truncate text-sm"
-													title={current.artist || 'Unknown Artist'}
+													title={formatArtists(current.artist) || 'Unknown Artist'}
 												>
-													{current.artist || 'Unknown Artist'}
+													{formatArtists(current.artist) || 'Unknown Artist'}
 												</p>
 												{#if current.album}
 													<p
@@ -983,7 +984,7 @@
 											</div>
 
 											{#if last}
-												{@const trackSummary = `${last.title} · ${last.artist || 'Unknown Artist'}`}
+												{@const trackSummary = `${last.title} · ${formatArtists(last.artist) || 'Unknown Artist'}`}
 												<div class="mt-1 flex min-w-0 items-center gap-1.5">
 													{#if art && !artErrors.has(art)}
 														<img

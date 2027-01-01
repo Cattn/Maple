@@ -1660,6 +1660,8 @@ function cleanTrackMetadata(song: Meta): Meta {
 		ext: song.ext
 	};
 	if (song.genre !== undefined) clean.genre = song.genre;
+	if (song.artists !== undefined) clean.artists = [...song.artists];
+	if (song.albumArtist !== undefined) clean.albumArtist = song.albumArtist;
 	if (song.lyrics !== undefined) {
 		clean.lyrics = song.lyrics.map((line) =>
 			line.time !== undefined ? { text: line.text, time: line.time } : { text: line.text }

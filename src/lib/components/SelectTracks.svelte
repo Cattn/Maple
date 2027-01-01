@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Button, Checkbox } from 'm3-svelte';
 	import { SvelteSet } from 'svelte/reactivity';
+	import { artistText } from '#lib/artists.ts';
 	import { tracks } from '#lib/global.svelte.ts';
 	import { MAX_BATCH_TRACKS, openSendPopup } from '#lib/devices.ts';
 	import type { Friend } from '#lib/types/index.ts';
@@ -27,7 +28,7 @@
 		const q = query.trim().toLowerCase();
 		if (!q) return library;
 		return library.filter((t) =>
-			[t.title, t.artist, t.album].some((field) => field?.toLowerCase().includes(q))
+			[t.title, artistText(t), t.album].some((field) => field?.toLowerCase().includes(q))
 		);
 	});
 	// A track removed from the library meanwhile drops out of the selection.
@@ -139,7 +140,7 @@
 									title={track.title}>{track.title || 'Untitled'}</span
 								>
 								<span class="text-on-surface-variant block truncate text-xs"
-									>{track.artist || 'Unknown artist'}{track.album ? ` · ${track.album}` : ''}</span
+									>{artistText(track) || 'Unknown artist'}{track.album ? ` · ${track.album}` : ''}</span
 								>
 							</span>
 						</label>

@@ -3,6 +3,7 @@ import type { Album, Artist, Friend, Playlist, Song } from '#lib/types/index.ts'
 import { dayKey, type StatsSnapshot } from '#lib/stats.ts';
 import type { SourceVisit } from '#lib/session.ts';
 import { albumItems, type CollectionKind } from '#lib/collections.ts';
+import { artistText, artistTotals } from '#lib/artists.ts';
 import { isGeneratedArtwork } from '#lib/artwork.ts';
 import { startPlayback } from '#lib/player.ts';
 import { shuffleEnabled } from '#lib/store.ts';
@@ -13,6 +14,10 @@ export type Library = {
 	artists: Artist[];
 	playlists: Playlist[];
 };
+
+export function findSource<T extends Album | Artist>(items: T[], id: string): T | undefined {
+	return items.find((item) => item.id === id || item.previousIds?.includes(id));
+}
 
 export type HomeCard = {
 	kind: CollectionKind;
@@ -52,7 +57,7 @@ export function dailyShuffle<T>(items: T[], salt: string, now: number): T[] {
 const albumCard = (album: Album): HomeCard => ({
 	kind: 'album',
 	item: album,
-	caption: album.artist
+	caption: artistText(album)
 });
 
 function newest(album: Album, times: Record<string, string>) {
@@ -74,15 +79,17 @@ export function jumpBackIn(library: Library, visits: SourceVisit[], history: His
 	const present = new Set(library.tracks.map(({ id }) => id));
 	for (const { kind, id } of visits) {
 		if (kind === 'album') {
-			const album = library.albums.find((entry) => entry.id === id);
-			if (album) cards.set(id, albumCard(album));
+			const album = findSource(library.albums, id);
+			if (album && !cards.has(album.id)) cards.set(album.id, albumCard(album));
 			continue;
 		}
-		const list = kind === 'playlist' ? library.playlists : library.artists;
-		const item = list.find((entry) => entry.id === id);
-		if (!item) continue;
+		const item =
+			kind === 'playlist'
+				? library.playlists.find((entry) => entry.id === id)
+				: findSource(library.artists, id);
+		if (!item || cards.has(item.id)) continue;
 		const count = (item.tracks ?? []).filter((track) => present.has(track)).length;
-		if (count) cards.set(id, { kind, item, caption: countSongs(count) });
+		if (count) cards.set(item.id, { kind, item, caption: countSongs(count) });
 	}
 	for (const album of albumsByTime(library.albums, history.songLastPlayedAt)) {
 		if (cards.size >= ROW_SIZE) break;
@@ -143,9 +150,10 @@ export function listeningWeek(days: Record<string, number>, now = Date.now()): W
 	});
 }
 
-export function topArtists(artists: Artist[], history: History): HomeCard[] {
+export function topArtists({ artists, tracks }: Library, history: History): HomeCard[] {
+	const totals = artistTotals(history.perArtistPlayCount, tracks);
 	const ranked = artists
-		.map((artist) => ({ artist, plays: history.perArtistPlayCount[artist.name] ?? 0 }))
+		.map((artist) => ({ artist, plays: totals[artist.name] ?? 0 }))
 		.filter(({ plays }) => plays > 0)
 		.sort((a, b) => b.plays - a.plays);
 	if (ranked.length < 3) return [];
@@ -197,7 +205,7 @@ export function searchLibrary(library: Library, query: string) {
 	const songs = find(
 		library.tracks,
 		(t) => t.title,
-		(t) => `${t.artist} ${t.album}`,
+		(t) => `${artistText(t)} ${t.album}`,
 		12
 	);
 	const cards: HomeCard[] = [
@@ -214,7 +222,7 @@ export function searchLibrary(library: Library, query: string) {
 		...find(
 			library.albums,
 			(a) => a.name,
-			(a) => a.artist,
+			artistText,
 			12
 		).map(albumCard),
 		...find(

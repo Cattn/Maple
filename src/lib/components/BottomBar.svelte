@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { artistText } from '#lib/artists.ts';
 	import { hasLyrics } from '#lib/lyrics.ts';
 	import LyricsIcon from './LyricsIcon.svelte';
 	import {
@@ -83,7 +84,7 @@
 				{$activeSong.title || 'Song Name'}
 			</p>
 			<p class="artist" onmouseenter={showFullTextIfTruncated}>
-				{$activeSong.artist || 'Artist Name'}
+				{artistText($activeSong) || 'Artist Name'}
 			</p>
 		</div>
 	</div>

@@ -114,6 +114,11 @@ if (browser) {
 	initialize()
 		.then(() => (libraryLoaded = true))
 		.then(checkLibraryStorage)
+		.then(async () => {
+			if (tracksState.every(({ albumArtist }) => albumArtist !== undefined)) return;
+			const { upgradeLibrary } = await import('./upgrade');
+			await upgradeLibrary();
+		})
 		.catch((error) => {
 			console.error('Initialization failed:', error);
 		});

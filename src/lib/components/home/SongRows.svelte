@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { artistText } from '#lib/artists.ts';
 	import Artwork from '#lib/components/Artwork.svelte';
 	import Track from '#lib/components/Track.svelte';
 	import { shortAgo } from '#lib/home.ts';
@@ -44,7 +45,7 @@
 	</div>
 	<ul>
 		{#each songs as song (song.id)}
-			{@const sub = (albums && song.album) || song.artist}
+			{@const sub = (albums && song.album) || artistText(song)}
 			{@const current = playingHere && $viewSong.id === song.id}
 			<li>
 				<Track track={song} {queue} queueSource={source}>

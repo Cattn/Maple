@@ -1,6 +1,7 @@
 import { browser } from '$app/env';
 import { get } from 'svelte/store';
 import type { PlaybackReply, PlaybackUpdate } from '#shared/types/playback.ts';
+import { artistText } from '#lib/artists.ts';
 import { UserManager } from '#lib/api/UserManager.ts';
 import { audioPlayer, isLoggedIn, socket } from '#lib/store.ts';
 import type { MapleSocket, Song } from '#lib/types/index.ts';
@@ -104,7 +105,7 @@ async function start(started: Claim) {
 		client.emitWithAck('playbackStart', {
 			...state,
 			title: text(song.title) || 'Unknown Title',
-			artist: text(song.artist),
+			artist: text(artistText(song)),
 			album: text(song.album),
 			duration: state.duration ?? (song.duration > 0 ? seconds(song.duration) : null),
 			resume

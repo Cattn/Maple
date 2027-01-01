@@ -1,3 +1,4 @@
+import { formatArtists } from '#lib/artists.ts';
 import type { QueueSnapshot } from '#lib/store.ts';
 
 export const PLAYER_ICONS = {
@@ -118,7 +119,7 @@ export function describeQueueSource(
 		case 'album':
 			return { eyebrow: 'Playing from album', name: label || song?.album || 'Album' };
 		case 'artist':
-			return { eyebrow: 'Playing from artist', name: label || song?.artist || 'Artist' };
+			return { eyebrow: 'Playing from artist', name: label || formatArtists(song?.artist) || 'Artist' };
 		case 'playlist':
 			return { eyebrow: 'Playing from playlist', name: label || 'Playlist' };
 		case 'recent':

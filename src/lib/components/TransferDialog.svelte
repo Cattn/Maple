@@ -7,6 +7,7 @@
 	import { resolve } from '$app/paths';
 	import type { TransferFile } from '#shared/types/peer.ts';
 	import { DEVICE_PROTOCOL } from '#shared/types/peer.ts';
+	import { artistText, formatArtists } from '#lib/artists.ts';
 	import { OPFS } from '#lib/opfs.ts';
 	import { IFS } from '#lib/ifs.ts';
 	import UserSettings, { INTERNAL_LOCATION } from '#lib/preferences/usersettings.ts';
@@ -135,7 +136,7 @@
 	}
 
 	function describeArtists(tracks: { artist?: string }[]) {
-		const artists = new Set(tracks.map((t) => t.artist || 'Unknown artist'));
+		const artists = new Set(tracks.map((t) => formatArtists(t.artist) || 'Unknown artist'));
 		return artists.size === 1 ? [...artists][0] : `${artists.size} artists`;
 	}
 
@@ -255,7 +256,7 @@
 	let pickedRows: BatchTrackRow[] = $derived(
 		songs.map((s, i) => ({
 			title: s.title,
-			artist: s.artist,
+			artist: artistText(s),
 			size: songFiles?.[i]?.size,
 			status: songFiles?.[i] === null ? 'unreadable' : undefined
 		}))
@@ -486,7 +487,7 @@
 		{@const one = batch.count === 1}
 		{@const artist =
 			batch.album !== undefined && batch.albumArtist !== undefined
-				? batch.albumArtist || 'Unknown artist'
+				? formatArtists(batch.albumArtist) || 'Unknown artist'
 				: batch.tracks && describeArtists(batch.tracks)}
 		<div class="flex flex-col gap-4">
 			{#if answering}
@@ -673,7 +674,7 @@
 					<p class="text-on-surface-variant text-sm">
 						You already have <span class="text-on-surface font-semibold"
 							>{shown.duplicate.title}</span
-						>{shown.duplicate.artist ? ` by ${shown.duplicate.artist}` : ''}. Keep both, or replace
+						>{shown.duplicate.artist ? ` by ${formatArtists(shown.duplicate.artist)}` : ''}. Keep both, or replace
 						the one you have? Replacing keeps its place in your playlists{shown.duplicate.linkedFolderId
 							? ', and deletes the old file from its linked folder'
 							: ''}.
@@ -690,7 +691,7 @@
 		{@const multi = songs.length > 1}
 		<div class="flex flex-col gap-4">
 			{#if pickedAlbum}
-				{@const albumArtist = pickedAlbum.artist || 'Unknown artist'}
+				{@const albumArtist = artistText(pickedAlbum) || 'Unknown artist'}
 				{#snippet albumDetails()}
 					{albumArtist} · {songs.length}
 					{songs.length === 1 ? 'track' : 'tracks'}{songFiles ? ` · ${formatSize(pickedSize)}` : ''}
@@ -723,7 +724,7 @@
 				<BatchTracks title="{songs.length} tracks" details={tracksDetails} tracks={pickedRows} />
 			{:else}
 				{#snippet songDetails()}
-					{song.artist || 'Unknown artist'}{songFile ? ` · ${formatSize(songFile.size)}` : ''}
+					{artistText(song) || 'Unknown artist'}{songFile ? ` · ${formatSize(songFile.size)}` : ''}
 				{/snippet}
 				{@render trackCard(song.title || 'Untitled', artwork, songDetails)}
 			{/if}
