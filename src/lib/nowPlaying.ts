@@ -2,6 +2,7 @@ import { derived } from 'svelte/store';
 import type { Song } from './types';
 import { activeSong, audioPlayer, curTime, currentDuration, loopMode, shuffleEnabled } from './store';
 import type { ConnectCommand } from '#shared/types/connect.ts';
+import { formatArtists } from './artists';
 import { remote, remotePosition, supports } from './connect';
 
 export const isRemote = derived(remote, (value) => !!value);
@@ -20,7 +21,7 @@ export const viewSong = derived([remote, activeSong], ([value, local]): Song => 
 	return {
 		id: track.id,
 		title: track.title,
-		artist: track.artist,
+		artist: formatArtists(track.artist),
 		album: track.album,
 		duration: track.duration,
 		image: track.artwork

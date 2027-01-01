@@ -1,5 +1,7 @@
 <script lang="ts">
 	import Banner from './Banner.svelte';
+	import { artistTotals } from '#lib/artists.ts';
+	import { tracks } from '#lib/global.svelte.ts';
 	import { ICONS as GLYPHS } from '#lib/components/onboarding/types.ts';
 	import { countSongs } from '#lib/home.ts';
 	import { stats } from '#lib/store.ts';
@@ -12,7 +14,7 @@
 	);
 	const songs = $derived(countSongs($stats.uniqueSongIds.length));
 	const artist = $derived(
-		Object.entries($stats.perArtistSeconds).reduce(
+		Object.entries(artistTotals($stats.perArtistSeconds, tracks())).reduce(
 			(top, entry) => (entry[1] > top[1] ? entry : top),
 			['', 0] as [string, number]
 		)[0]

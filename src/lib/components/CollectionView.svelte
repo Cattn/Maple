@@ -3,6 +3,7 @@
 	import { MediaQuery, SvelteSet } from 'svelte/reactivity';
 	import { fly } from 'svelte/transition';
 	import { easeEmphasizedDecel } from 'm3-svelte';
+	import { artistText } from '#lib/artists.ts';
 	import type { CollectionItem, CollectionKind } from '#lib/collections.ts';
 	import type { Album, Song } from '#lib/types/index.ts';
 	import { tracks } from '#lib/global.svelte.ts';
@@ -139,7 +140,7 @@
 	let shelf = $state<HTMLUListElement>();
 
 	const matches = (song: Song, text: string) =>
-		[song.title, song.artist, song.album].some((field) => field?.toLowerCase().includes(text));
+		[song.title, artistText(song), song.album].some((field) => field?.toLowerCase().includes(text));
 
 	const sorted = $derived(sortItems(items, sortKey as SortKey, descending));
 	const needle = $derived(query.trim().toLowerCase());
@@ -736,7 +737,7 @@
 											</span>
 											<span class="text">
 												<span class="name">{song.title}</span>
-												<span class="sub">{song.artist}</span>
+												<span class="sub">{artistText(song)}</span>
 											</span>
 											<span class="album">{song.album}</span>
 											<span class="dur">{formatTime(song.duration)}</span>
@@ -871,7 +872,7 @@
 											draggable={canReorder && !touch.current}
 											aria-label="{active && isSource
 												? 'Pause'
-												: 'Play'} {song.title} by {song.artist}"
+												: 'Play'} {song.title} by {artistText(song)}"
 											onclick={() => playTrack(song)}
 											onkeydown={(e) => {
 												if (e.target !== e.currentTarget) return;
@@ -920,7 +921,7 @@
 											{/if}
 											<span class="text">
 												<span class="name" title={song.title}>{song.title}</span>
-												<span class="sub">{isArtist ? song.album : song.artist}</span>
+												<span class="sub">{isArtist ? song.album : artistText(song)}</span>
 											</span>
 											{#if kind === 'playlist'}
 												<span class="album" title={song.album}>{song.album}</span>

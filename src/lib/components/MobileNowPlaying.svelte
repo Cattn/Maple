@@ -5,6 +5,7 @@
 	import ConnectPanel from './ConnectPanel.svelte';
 	import Artwork from './Artwork.svelte';
 	import WaveSeek from './WaveSeek.svelte';
+	import { artistText } from '#lib/artists.ts';
 	import { hasLyrics } from '#lib/lyrics.ts';
 	import { queueState } from '#lib/store.ts';
 	import {
@@ -326,7 +327,7 @@
 
 		<div class="info">
 			<p class="big-title">{$activeSong.title || 'Song Name'}</p>
-			<p class="big-artist">{$activeSong.artist || 'Artist Name'}</p>
+			<p class="big-artist">{artistText($activeSong) || 'Artist Name'}</p>
 		</div>
 
 		<div class="sheet-seek">
@@ -458,7 +459,7 @@
 						{$remoteDeviceName}
 					</span>
 				{:else}
-					<span class="mini-artist">{$activeSong.artist || 'Artist Name'}</span>
+					<span class="mini-artist">{artistText($activeSong) || 'Artist Name'}</span>
 				{/if}
 			</span>
 		</button>

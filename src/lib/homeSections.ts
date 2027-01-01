@@ -10,6 +10,7 @@ import {
 	type HomeCard,
 	type Library
 } from '#lib/home.ts';
+import { artistsOf } from '#lib/artists.ts';
 import { buildMixes, libraryDecades, savedMixes } from '#lib/mixes.ts';
 import { viewSong } from '#lib/nowPlaying.ts';
 import { savedSession, sourceVisits } from '#lib/session.ts';
@@ -20,7 +21,7 @@ const SMALL_LIBRARY = 20;
 const ENOUGH_SECTIONS = 2;
 
 export function buildHome(library: Library) {
-	const { tracks, albums, artists } = library;
+	const { tracks, albums } = library;
 	const history = get(stats);
 	const byId = new Map(tracks.map((song) => [song.id, song]));
 	const played = get(recentlyPlayed)
@@ -46,11 +47,11 @@ export function buildHome(library: Library) {
 	const returning = cards.length > 0;
 	const albumsLeft = take(returning ? newAlbums(albums, history) : pickAlbums(albums), 2);
 	const started = take(startedAlbums(library, history), 2);
-	const favourites = take(topArtists(artists, history), 3);
+	const favourites = take(topArtists(library, history), 3);
 	const days = listeningWeek(history.dailySeconds);
 	const week = days.filter(({ seconds }) => seconds > 0).length > 1 ? days : null;
 	const known = new Set([
-		top?.artist ?? '',
+		...(top ? artistsOf(top) : []),
 		...favourites.map(({ item }) => item.name),
 		...mixes.map(({ title }) => title)
 	]);

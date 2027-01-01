@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { artistsOf, artistText } from '#lib/artists.ts';
 	import type { Song } from '#lib/types/index.ts';
 	import Artwork from '#lib/components/Artwork.svelte';
 	import Shape from '#lib/components/wrapped/Shape.svelte';
@@ -15,6 +16,7 @@
 		albumOf,
 		countSongs,
 		dailyQueue,
+		findSource,
 		playInAlbum,
 		playInOrder,
 		type Library
@@ -98,7 +100,7 @@
 	const starter = $derived(view === 'start' ? dailyQueue(library.tracks) : []);
 	const live = $derived(view === 'playing' || view === 'elsewhere');
 	const remoteTrack = $derived(elsewhere?.state?.track);
-	const song = $derived<Pick<Song, 'title' | 'artist' | 'album' | 'image'> | undefined>(
+	const song = $derived<Pick<Song, 'title' | 'artist' | 'artists' | 'album' | 'image'> | undefined>(
 		view === 'playing'
 			? $viewSong
 			: view === 'elsewhere' && remoteTrack
@@ -121,11 +123,11 @@
 	const link = $derived.by(() => {
 		if ($isRemote || !source.id) return null;
 		const { id } = source;
-		if (source.type === 'album' && library.albums.some((entry) => entry.id === id))
+		if (source.type === 'album' && findSource(library.albums, id))
 			return { path: `/albums/album/${id}`, label: 'Open album' };
 		if (source.type === 'playlist' && library.playlists.some((entry) => entry.id === id))
 			return { path: `/playlists/playlist/${id}`, label: 'Open playlist' };
-		if (source.type === 'artist' && library.artists.some((entry) => entry.id === id))
+		if (source.type === 'artist' && findSource(library.artists, id))
 			return { path: `/artists/artist/${id}`, label: 'Open artist' };
 		if (source.type === 'custom' && isMixId(id))
 			return { path: `/playlists/mix/${mixSlug(id)}`, label: 'Open mix' };
@@ -206,10 +208,11 @@
 					: (saved?.song ?? last)?.id
 		]);
 		const left = dailyQueue(library.tracks).filter(({ id }) => !skip.has(id));
-		const same = left.filter(({ artist }) => artist && artist === song.artist);
+		const [artist] = artistsOf(song);
+		const same = left.filter((track) => artist && artistsOf(track).includes(artist));
 		const queue = [...same, ...left.filter((track) => !same.includes(track))].slice(0, MORE);
 		return {
-			heading: same.length >= spare ? `More from ${song.artist}` : 'More to play',
+			heading: same.length >= spare ? `More from ${artist}` : 'More to play',
 			items: queue.slice(0, spare).map((track) => ({
 				track,
 				play: () => void run(() => playInOrder(queue, track))
@@ -312,7 +315,7 @@
 				{/if}
 				<h2 class="title" {title}>{title}</h2>
 			</div>
-			<p class="artist">{song.artist || 'Unknown artist'}</p>
+			<p class="artist">{artistText(song) || 'Unknown artist'}</p>
 			{#if details && !column}<p class="details">{details}</p>{/if}
 		</div>
 		<div class="foot">

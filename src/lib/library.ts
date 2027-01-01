@@ -20,6 +20,7 @@ import { refreshLibrary } from '#lib/global.svelte.ts';
 import { recentlyPlayedManager } from '#lib/store.ts';
 import { statsManager } from '#lib/stats.ts';
 import { generatedArtwork } from '#lib/artwork.ts';
+import { albumArtistOf, artistsOf, artistText, readArtists } from '#lib/artists.ts';
 
 declare global {
 	//prob fixes annoying ts warnings
@@ -123,7 +124,7 @@ async function parseMetadataWithTimeout(
 	}
 }
 
-async function parseMetadataFast(file: File) {
+export async function parseMetadataFast(file: File) {
 	const full = await parseMetadataWithTimeout(file);
 	if (full) return full;
 	try {
@@ -285,7 +286,9 @@ async function saveTransferredTrack(
 		return { result: 'not-replaced', id: old.id };
 	}
 
-	const picture = artwork ? undefined : (await parseMetadataFast(audio))?.common.picture?.[0];
+	const tags =
+		artwork && metadata.albumArtist !== undefined ? undefined : await parseMetadataFast(audio);
+	const picture = artwork ? undefined : tags?.common.picture?.[0];
 	const cover = artwork ?? (picture
 		? new Blob([picture.data.slice()], { type: picture.format })
 		: generatedArtwork(album?.name ?? metadata.album));
@@ -312,6 +315,7 @@ async function saveTransferredTrack(
 	}
 	const track: Song = {
 		...metadata,
+		...(tags && metadata.albumArtist === undefined ? readArtists(tags) : {}),
 		...(album ? { album: album.name } : {}),
 		id,
 		image: cover,
@@ -338,13 +342,16 @@ async function saveTransferredTrack(
 		await OPFS.addAlbum({
 			id: albumId,
 			name: track.album,
-			artist: album?.artist ?? track.artist,
+			artist: album?.artist ?? albumArtistOf(track),
 			year: album?.year ?? track.year,
 			genre: album ? album.genre : track.genre,
 			image: cover
 		}, track.id);
 
-		await OPFS.addArtist({ id: uuidv4(), name: track.artist }, track.id, track.album);
+		for (const name of artistsOf(track)) {
+			await OPFS.addArtist({ id: uuidv4(), name }, track.id, track.album);
+		}
+		await OPFS.regroupLibrary();
 		// Albums and artists the replaced copy was the last track of.
 		if (inPlace) await OPFS.pruneEmptyCollections();
 	} catch (error) {
@@ -467,9 +474,13 @@ async function* readAhead(
 	if (ahead) yield ahead;
 }
 
-export function openTrackFile(song: Song): Promise<File | undefined> {
-	if (song.source?.kind === 'linked-folder') return IFS.openFile(song.source);
-	return OPFS.getSong(song);
+export async function openTrackFile(song: Song): Promise<File | undefined> {
+	if (song.source?.kind !== 'linked-folder') return OPFS.getSong(song);
+	const file = await IFS.openFile(song.source);
+	if (song.albumArtist === undefined) {
+		void import('#lib/upgrade.ts').then(({ upgradeLibrary }) => upgradeLibrary());
+	}
+	return file;
 }
 
 export async function createLibrary(
@@ -601,7 +612,6 @@ async function importSelection(
 					const duration = metadata?.format.duration ?? 0;
 					const picture = metadata?.common.picture?.[0];
 					const albumName = metadata?.common.album || 'Unknown Album';
-					const artistName = metadata?.common.artist || 'Unknown Artist';
 					const cover = picture
 						? new Blob([picture.data.slice()], { type: picture.format })
 						: generatedArtwork(albumName);
@@ -610,6 +620,7 @@ async function importSelection(
 						source,
 						title: metadata?.common.title || file.name.split('.').slice(0, -1).join('.'),
 						artist: metadata?.common.artist || 'Unknown Artist',
+						...(metadata ? readArtists(metadata) : { albumArtist: '' }),
 						album: metadata?.common.album || 'Unknown Album',
 						year: metadata?.common.year || 0,
 						genre: metadata?.common.genre
@@ -629,7 +640,7 @@ async function importSelection(
 					const album: Album = {
 						id: uuidv4(),
 						name: metadata?.common.album || 'Unknown Album',
-						artist: metadata?.common.artist || 'Unknown Artist',
+						artist: albumArtistOf(track),
 						year: metadata?.common.year || 0,
 						genre: metadata?.common.genre
 							? Array.isArray(metadata.common.genre)
@@ -637,12 +648,6 @@ async function importSelection(
 								: metadata.common.genre
 							: 'Unknown Genre',
 						image: cover
-					};
-
-					const artist: Artist = {
-						id: uuidv4(),
-						name: artistName,
-						image: generatedArtwork(artistName)
 					};
 
 					if (source.kind === 'opfs' && (await OPFS.hasTrack(track.title, track.artist))) {
@@ -666,7 +671,10 @@ async function importSelection(
 							continue;
 						}
 						await OPFS.addAlbum(album, track.id);
-						await OPFS.addArtist(artist, track.id, track.album);
+						for (const name of artistsOf(track)) {
+							const artist: Artist = { id: uuidv4(), name, image: generatedArtwork(name) };
+							await OPFS.addArtist(artist, track.id, track.album);
+						}
 					} catch (error) {
 						await OPFS.discardImportedTrack(track).catch(() => {});
 						throw error;
@@ -681,14 +689,14 @@ async function importSelection(
 					if (source.kind === 'linked-folder') knownPaths.add(JSON.stringify(source.path));
 					addedIds.push(track.id);
 					successCount++;
-					const { id, title, artist: by, album: on } = track;
+					const { id, title, album: on } = track;
 					importProgress.update(
 						(current) =>
 							current && {
 								...current,
 								added: successCount,
 								recent: [
-									{ id, title, artist: by, album: on, image: cover },
+									{ id, title, artist: artistText(track), album: on, image: cover },
 									...current.recent
 								].slice(0, RECENT_IMPORTS)
 							}

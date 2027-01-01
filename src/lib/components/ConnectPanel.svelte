@@ -5,6 +5,7 @@
 	import { fade, fly, slide } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import type { ConnectCollection, ConnectQueryResult, ConnectTrack } from '#shared/types/connect.ts';
+	import { formatArtists } from '#lib/artists.ts';
 	import { activeSong, audioPlayer, connectEnabled, isLoggedIn, socketEnabled } from '#lib/store.ts';
 	import { accountDevices, selfId } from '#lib/devices.ts';
 	import {
@@ -159,7 +160,7 @@
 	}
 
 	function nowLine(track: ConnectTrack | null | undefined) {
-		return track ? `${track.title}${track.artist ? ` · ${track.artist}` : ''}` : '';
+		return track ? [track.title, formatArtists(track.artist)].filter(Boolean).join(' · ') : '';
 	}
 
 	function goToSettings() {
@@ -178,7 +179,7 @@
 
 {#snippet trackRow(track: ConnectTrack, onplay: (() => void) | undefined, index?: number)}
 	<li>
-		<button type="button" class="row focus-none" disabled={!onplay} onclick={onplay} aria-label="{onplay ? 'Play ' : ''}{track.title} by {track.artist}">
+		<button type="button" class="row focus-none" disabled={!onplay} onclick={onplay} aria-label="{onplay ? 'Play ' : ''}{track.title} by {formatArtists(track.artist)}">
 			{#if index !== undefined}
 				<span class="index">{index}</span>
 			{:else if $connectTarget}
@@ -188,7 +189,7 @@
 			{/if}
 			<span class="text">
 				<span class="name" title={track.title}>{track.title}</span>
-				<span class="sub" title={track.artist}>{track.artist}</span>
+				<span class="sub" title={formatArtists(track.artist)}>{formatArtists(track.artist)}</span>
 			</span>
 			<span class="dur">{formatTime(track.duration)}</span>
 		</button>
@@ -413,7 +414,7 @@
 										{@render eq(!remoteState.playing)}
 										<span class="title-text">{remoteState.track.title}</span>
 									</p>
-									<p class="now-artist" title={remoteState.track.artist}>{remoteState.track.artist}</p>
+									<p class="now-artist" title={formatArtists(remoteState.track.artist)}>{formatArtists(remoteState.track.artist)}</p>
 								</div>
 							</div>
 						{/if}
@@ -499,7 +500,7 @@
 												{/if}
 											</span>
 											<span class="card-name" title={item.name}>{item.name}</span>
-											<span class="card-sub" title={item.subtitle}>{item.kind === 'album' ? item.subtitle : `${item.count} ${item.count === 1 ? 'song' : 'songs'}`}</span>
+											<span class="card-sub" title={item.subtitle}>{item.kind === 'album' ? formatArtists(item.subtitle) : `${item.count} ${item.count === 1 ? 'song' : 'songs'}`}</span>
 										</button>
 									</li>
 								{/each}

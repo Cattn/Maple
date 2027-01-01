@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { artistText } from '#lib/artists.ts';
 	import { activeSong, audioPlayer, queueState } from '#lib/store.ts';
 	import { moveQueueItem, removeQueueItem } from '#lib/queue.ts';
 	import { playQueueIndex } from '#lib/player.ts';
@@ -169,7 +170,7 @@
 					<Artwork
 						path={current.image}
 						label={current.album || current.title}
-						alt="{current.title} - {current.artist}"
+						alt="{current.title} - {artistText(current)}"
 						lazy={false}
 						class="now-img"
 					/>
@@ -181,7 +182,7 @@
 						</span>
 						<span class="title-text">{current.title}</span>
 					</p>
-					<p class="now-artist" title={current.artist}>{current.artist}</p>
+					<p class="now-artist" title={artistText(current)}>{artistText(current)}</p>
 				</div>
 			</div>
 		{/if}
@@ -233,7 +234,7 @@
 								tabindex={playable ? 0 : -1}
 								aria-disabled={!playable}
 								draggable={!mobile && !remoteDevice}
-								aria-label="Play {item.title} by {item.artist}"
+								aria-label="Play {item.title} by {artistText(item)}"
 								onclick={() => playAt(index)}
 								onkeydown={(e) => {
 									if (e.target !== e.currentTarget) return;
@@ -268,7 +269,7 @@
 								</div>
 								<div class="text">
 									<p class="name" title={item.title}>{item.title}</p>
-									<p class="sub" title={item.artist}>{item.artist}</p>
+									<p class="sub" title={artistText(item)}>{artistText(item)}</p>
 								</div>
 								{#if remoteDevice}
 									<div class="trail">

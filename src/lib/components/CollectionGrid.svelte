@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import { resolve } from '$app/paths';
+	import { artistText } from '#lib/artists.ts';
 	import type { Album, Artist, Playlist, Song } from '#lib/types/index.ts';
 	import CollectionCard from './CollectionCard.svelte';
 	import SearchField from './SearchField.svelte';
@@ -117,14 +118,14 @@
 
 	const searchText = (item: Item) =>
 		'title' in item
-			? [item.title, item.artist, item.album, String(item.year || '')]
+			? [item.title, artistText(item), item.album, String(item.year || '')]
 			: 'artist' in item
-				? [item.name, item.artist, String(item.year || '')]
+				? [item.name, artistText(item), String(item.year || '')]
 				: [item.name, 'description' in item ? item.description : ''];
 
 	const caption = (item: Item, count: number) =>
 		'artist' in item
-			? item.artist
+			? artistText(item)
 			: `${count.toLocaleString()} ${count === 1 ? 'track' : 'tracks'}`;
 
 	function onWindowKeydown(event: KeyboardEvent) {

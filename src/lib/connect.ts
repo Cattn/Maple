@@ -41,6 +41,7 @@ import { localPlayer, replaceQueue } from './player';
 import { enqueue } from './queue';
 import { IMAGE_CHANGED_EVENT, OPFS, TRACKS_CHANGED_EVENT } from './opfs';
 import { isGeneratedArtwork, resolveFirstArtwork } from './artwork';
+import { artistText, formatArtists } from './artists';
 import { collectionSongs } from './collections';
 
 export { connectTarget };
@@ -737,7 +738,7 @@ export function trackOf(song: Song, artwork?: string): ConnectTrack {
 	return {
 		id: song.id,
 		title: song.title ?? '',
-		artist: song.artist ?? '',
+		artist: formatArtists(song.artist),
 		album: song.album ?? '',
 		duration: Number.isFinite(song.duration) && song.duration > 0 ? song.duration : 0,
 		...(artwork ? { artwork } : {})
@@ -954,8 +955,10 @@ async function matcher() {
 	const byId = new Map(all.map((song) => [song.id, song]));
 	const byName = new Map<string, Song[]>();
 	for (const song of all) {
-		const key = `${normalized(song.title ?? '')}\0${normalized(song.artist ?? '')}`;
-		byName.set(key, [...(byName.get(key) ?? []), song]);
+		for (const artist of new Set([song.artist ?? '', artistText(song)].map(normalized))) {
+			const key = `${normalized(song.title ?? '')}\0${artist}`;
+			byName.set(key, [...(byName.get(key) ?? []), song]);
+		}
 	}
 	return (track: ConnectTrack) => {
 		const direct = byId.get(track.id);
@@ -1281,7 +1284,7 @@ async function answer(query: ConnectQuery): Promise<ConnectQueryResult> {
 			type: 'albums',
 			items: albums
 				.slice(query.offset, query.offset + query.limit)
-				.map((album) => summary('album', album, album.artist ?? '')),
+				.map((album) => summary('album', album, artistText(album))),
 			offset: query.offset,
 			total: albums.length
 		};
@@ -1308,7 +1311,7 @@ async function answer(query: ConnectQuery): Promise<ConnectQueryResult> {
 		collection: summary(
 			query.kind,
 			collection,
-			'artist' in collection ? collection.artist : (collection.description ?? '')
+			'artist' in collection ? artistText(collection) : (collection.description ?? '')
 		),
 		tracks: tracks.slice(query.offset, query.offset + query.limit).map((track) => trackOf(track)),
 		offset: query.offset,

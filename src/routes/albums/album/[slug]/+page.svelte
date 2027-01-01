@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { artistsOf } from '#lib/artists.ts';
 	import type { Album, Song } from '#lib/types/index.ts';
 	import CollectionView from '#lib/components/CollectionView.svelte';
 	import { albumItems } from '#lib/collections.ts';
@@ -18,7 +19,10 @@
 		const songs = (album?.tracks ?? []).map((id) => byId.get(id));
 		return albumItems(songs.filter((song): song is Song => !!song));
 	});
-	const artist = $derived(artists().find((entry) => entry.name === album?.artist));
+	const credits = $derived.by(() => {
+		const byName = new Map(artists().map((entry) => [entry.name, entry]));
+		return (album ? artistsOf(album) : []).map((name) => ({ name, artist: byName.get(name) }));
+	});
 	const details = $derived(album?.year ? [String(album.year)] : []);
 
 	async function load(id: string) {
@@ -45,10 +49,9 @@
 	onTrackDelete={() => load(data.albumId)}
 >
 	{#snippet subtitle()}
-		{#if artist}
-			<a href={resolve('/artists/artist/[slug]', { slug: artist.id })}>{artist.name}</a>
-		{:else}
-			{album?.artist}
-		{/if}
+		{#each credits as { name, artist }, i (name)}
+			{i ? ', ' : ''}{#if artist}<a href={resolve('/artists/artist/[slug]', { slug: artist.id })}>{name}</a
+				>{:else}{name}{/if}
+		{/each}
 	{/snippet}
 </CollectionView>

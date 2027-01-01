@@ -11,6 +11,7 @@
 		queueState,
 		shuffleEnabled
 	} from '#lib/store.ts';
+	import { artistText } from '#lib/artists.ts';
 	import { next, previous, togglePlay, seekTo, toggleShuffle, toggleLoop } from '#lib/player.ts';
 	import { PLAYER_ICONS as ICONS, describeQueueSource, formatTime, press } from '#lib/playerUi.ts';
 	import { activeLineIndex, displayLyrics, hasLyrics, isSynced } from '#lib/lyrics.ts';
@@ -76,7 +77,7 @@
 	const title = $derived(
 		song?.title?.trim() || song?.fileName?.replace(/\.[^./\\]+$/, '').trim() || 'Unknown track'
 	);
-	const artist = $derived(song?.artist?.trim() || 'Unknown artist');
+	const artist = $derived((song && artistText(song)) || 'Unknown artist');
 	const details = $derived(
 		[song?.album?.trim(), song?.year && song.year > 0 ? String(song.year) : '']
 			.filter(Boolean)

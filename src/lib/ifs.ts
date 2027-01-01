@@ -248,6 +248,15 @@ export class IFS {
 		}
 	}
 
+	public static async openIfAllowed(source: LinkedSource): Promise<File | undefined> {
+		const folder = (await this.getFolder(source.folderId)) as FileSystemDirectoryHandle & {
+			queryPermission?: (options: { mode: 'read' }) => Promise<PermissionState>;
+		};
+		if (folder.queryPermission && (await folder.queryPermission({ mode: 'read' })) !== 'granted')
+			return;
+		return (await this.fileAtPath(folder, source.path)).getFile();
+	}
+
 	public static async openFile(source: LinkedSource): Promise<File> {
 		await this.requestReadAccess([source]);
 		const handle = await this.fileAtPath(await this.getFolder(source.folderId), source.path);

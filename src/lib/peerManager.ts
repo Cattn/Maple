@@ -38,6 +38,8 @@ const transferredTrackSchema = z.object({
 	id: z.uuid(),
 	title: z.string(),
 	artist: z.string(),
+	artists: z.array(z.string()).nullish().transform((value) => value ?? undefined),
+	albumArtist: z.string().nullish().transform((value) => value ?? undefined),
 	album: z.string(),
 	year: z.number(),
 	genre: z.string().nullish().transform((value) => value ?? undefined),

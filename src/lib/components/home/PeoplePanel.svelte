@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { resolve } from '$app/paths';
+	import { formatArtists } from '#lib/artists.ts';
 	import AppIcon from '#lib/components/AppIcon.svelte';
 	import Shape from '#lib/components/wrapped/Shape.svelte';
 	import { ICONS as GLYPHS } from '#lib/components/onboarding/types.ts';
@@ -191,7 +192,7 @@
 											)}{/if}
 										<span class="hm-sub"
 											>{playback?.track
-												? `${playback.track.title} · ${playback.track.artist}`
+												? `${playback.track.title} · ${formatArtists(playback.track.artist)}`
 												: device.trackCount
 													? `Idle, ${countSongs(device.trackCount)}`
 													: 'Idle'}</span
@@ -254,7 +255,7 @@
 										<span class="hm-name">{nameOf(friend)}</span>
 										<span class="line">
 											{#if live}{@render eq(current && !$viewPlaying)}{/if}
-											<span class="hm-sub">{track.title} · {track.artist}</span>
+											<span class="hm-sub">{track.title} · {formatArtists(track.artist)}</span>
 										</span>
 									</span>
 									<span class="state">

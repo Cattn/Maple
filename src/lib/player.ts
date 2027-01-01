@@ -3,6 +3,7 @@ import { browser } from '$app/env';
 import { get } from 'svelte/store';
 import { OPFS } from '#lib/opfs.ts';
 import { isGeneratedArtwork } from '#lib/artwork.ts';
+import { artistText } from '#lib/artists.ts';
 import { openTrackFile } from '#lib/library.ts';
 import { endMediaSession, holdMediaSession } from '#lib/mediaKeepAlive.ts';
 import { toast } from '#lib/toast.ts';
@@ -178,7 +179,7 @@ function updateMediaSessionMetadata(song: Song, artworkUrl?: string | null) {
 
 	navigator.mediaSession.metadata = new MediaMetadata({
 		title: song.title || 'Unknown Title',
-		artist: song.artist || 'Unknown Artist',
+		artist: artistText(song) || 'Unknown Artist',
 		album: song.album || 'Unknown Album',
 		artwork
 	});
@@ -260,7 +261,7 @@ async function sendWebhook(song: Song) {
 				embeds: [
 					{
 						title: 'Now Playing',
-						description: `**${song.title}** by ${song.artist}`,
+						description: `**${song.title}** by ${artistText(song)}`,
 						color: 0x8f4a4c,
 						fields: [
 							{

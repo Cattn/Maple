@@ -1,3 +1,4 @@
+import { artistText } from '#lib/artists.ts';
 import { IFS } from '#lib/ifs.ts';
 import { findMix, savedMixes } from '#lib/mixes.ts';
 import { LIBRARY_CHANGED_EVENT, OPFS } from '#lib/opfs.ts';
@@ -42,7 +43,7 @@ export function buildRadioFile(
 			id: song.id,
 			path: source.path,
 			title: song.title,
-			artist: song.artist,
+			artist: artistText(song),
 			album: song.album,
 			duration: song.duration
 		});

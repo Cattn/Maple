@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { artistsOf } from '#lib/artists.ts';
 	import type { Artist } from '#lib/types/index.ts';
 	import CollectionView from '#lib/components/CollectionView.svelte';
 	import { albums, refreshLibrary, tracks } from '#lib/global.svelte.ts';
@@ -12,10 +13,17 @@
 
 	const items = $derived(
 		tracks()
-			.filter((track) => track.artist === artist?.name)
+			.filter((track) => !!artist && artistsOf(track).includes(artist.name))
 			.map((track, index) => ({ ...track, position: index + 1 }))
 	);
-	const artistAlbums = $derived(albums().filter((album) => album.artist === artist?.name));
+	const artistAlbums = $derived.by(() => {
+		const ids = new Set(items.map(({ id }) => id));
+		return albums().filter(
+			(album) =>
+				!!artist &&
+				(artistsOf(album).includes(artist.name) || album.tracks?.some((id) => ids.has(id)))
+		);
+	});
 	const details = $derived(
 		artistAlbums.length
 			? [

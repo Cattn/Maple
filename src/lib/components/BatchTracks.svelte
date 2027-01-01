@@ -25,6 +25,7 @@
 
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { formatArtists } from '#lib/artists.ts';
 	import { formatSize } from '#lib/devices.ts';
 
 	/**
@@ -170,7 +171,7 @@
 						{#if track.artist !== undefined || track.size !== undefined}
 							<span class="text-on-surface-variant block truncate text-[11px]"
 								>{[
-									track.artist !== undefined && (track.artist || 'Unknown artist'),
+									track.artist !== undefined && (formatArtists(track.artist) || 'Unknown artist'),
 									track.size !== undefined && formatSize(track.size)
 								]
 									.filter(Boolean)

@@ -1,5 +1,6 @@
 import type { Album, Artist, Song } from '#lib/types/index.ts';
 import type { StatsSnapshot } from '#lib/stats.ts';
+import { artistsOf, artistText, artistTotals } from '#lib/artists.ts';
 import { generatedArtwork, isGeneratedArtwork } from '#lib/artwork.ts';
 
 export type WrappedSong = {
@@ -233,9 +234,11 @@ export function buildWrapped(
 	const albumsByArtist = new Map<string, Album[]>();
 	for (const album of library.albums) {
 		if (!albumMap.has(album.name)) albumMap.set(album.name, album);
-		const byArtist = albumsByArtist.get(album.artist) ?? [];
-		byArtist.push(album);
-		albumsByArtist.set(album.artist, byArtist);
+		for (const name of artistsOf(album)) {
+			const byArtist = albumsByArtist.get(name) ?? [];
+			byArtist.push(album);
+			albumsByArtist.set(name, byArtist);
+		}
 	}
 	const albumListening = (album: Album) =>
 		stats.perAlbumSeconds[album.name] ?? (stats.perAlbumPlayCount[album.name] ?? 0) * 180;
@@ -252,7 +255,7 @@ export function buildWrapped(
 			id,
 			song,
 			title: song.title || 'Untitled',
-			artist: song.artist || 'Unknown artist',
+			artist: artistText(song) || 'Unknown artist',
 			album: song.album || '',
 			...artworkFrom([song.image, albumMap.get(song.album)?.image], missingArt),
 			plays: stats.perSongPlayCount[id] ?? 0,
@@ -267,25 +270,26 @@ export function buildWrapped(
 	const songsByArtist = new Map<string, WrappedSong[]>();
 	const songsByAlbum = new Map<string, WrappedSong[]>();
 	for (const entry of resolvedSongs) {
-		const byArtist = songsByArtist.get(entry.song.artist) ?? [];
-		byArtist.push(entry);
-		songsByArtist.set(entry.song.artist, byArtist);
+		for (const name of artistsOf(entry.song)) {
+			const byArtist = songsByArtist.get(name) ?? [];
+			byArtist.push(entry);
+			songsByArtist.set(name, byArtist);
+		}
 		const byAlbum = songsByAlbum.get(entry.song.album) ?? [];
 		byAlbum.push(entry);
 		songsByAlbum.set(entry.song.album, byAlbum);
 	}
 
-	const artistNames = new Set([
-		...Object.keys(stats.perArtistPlayCount),
-		...Object.keys(stats.perArtistSeconds)
-	]);
+	const artistPlays = artistTotals(stats.perArtistPlayCount, library.tracks);
+	const artistSeconds = artistTotals(stats.perArtistSeconds, library.tracks);
+	const artistNames = new Set([...Object.keys(artistPlays), ...Object.keys(artistSeconds)]);
 	const totalArtistSeconds = sum(Object.values(stats.perArtistSeconds));
 	const totalArtistPlays = sum(Object.values(stats.perArtistPlayCount));
 	const artistEntries: WrappedArtist[] = [...artistNames]
 		.filter((name) => name && name.trim())
 		.map((name) => {
-			const seconds = stats.perArtistSeconds[name] ?? 0;
-			const plays = stats.perArtistPlayCount[name] ?? 0;
+			const seconds = artistSeconds[name] ?? 0;
+			const plays = artistPlays[name] ?? 0;
 			const songs = songsByArtist.get(name) ?? [];
 			const rankedSongs = topEntries(songs, (s) => [s.plays, s.seconds], songs.length);
 			const topSong = rankedSongs[0];
@@ -331,7 +335,7 @@ export function buildWrapped(
 			const rankedSongs = topEntries(songs, (s) => [s.plays, s.seconds], songs.length);
 			return {
 				name,
-				artist: album?.artist || first?.artist || '',
+				artist: (album && artistText(album)) || first?.artist || '',
 				...artworkFrom([album?.image, ...rankedSongs.map((entry) => entry.song.image)], missingArt),
 				plays: stats.perAlbumPlayCount[name] ?? 0,
 				seconds: stats.perAlbumSeconds[name] ?? 0

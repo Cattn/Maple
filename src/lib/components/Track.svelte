@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ExternalLyrics from './ExternalLyrics.svelte';
+	import { artistsOf, artistText } from '#lib/artists.ts';
 	import UserSettings from '#lib/preferences/usersettings.ts';
 	import { onMount, type Snippet } from 'svelte';
 	import type { Song, Playlist, Album, Artist } from '#lib/types/index.ts';
@@ -54,7 +55,7 @@
 		card?: Snippet;
 	} = $props();
 
-	const coverAlt = $derived([track?.title, track?.artist].filter(Boolean).join(' - '));
+	const coverAlt = $derived([track?.title, track && artistText(track)].filter(Boolean).join(' - '));
 
 	function portalToBody(node: HTMLElement) {
 		if (typeof document !== 'undefined' && node.parentNode !== document.body) {
@@ -209,7 +210,7 @@
 					? await collectionSongs('album', album.id)
 					: type === 'artist' && artist
 						? (await OPFS.get().tracks()).filter(
-								(song) => artist.tracks?.includes(song.id) || song.artist === artist.name
+								(song) => artist.tracks?.includes(song.id) || artistsOf(song).includes(artist.name)
 							)
 						: [];
 			const linkedCount = items.filter((song) => song.source?.kind === 'linked-folder').length;
@@ -641,8 +642,8 @@
 			>
 				{track?.title}
 			</p>
-			<p class="song-artists" title={track?.artist}>
-				{track?.artist}
+			<p class="song-artists" title={track && artistText(track)}>
+				{track && artistText(track)}
 			</p>
 		</div>
 	</div>

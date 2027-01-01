@@ -1,5 +1,6 @@
 import { get, writable } from 'svelte/store';
 import type { Song } from '#lib/types/index.ts';
+import { artistKey } from '#lib/artists.ts';
 import type { QueueSnapshot, QueueSource } from '#lib/store.ts';
 
 export type StatsSnapshot = {
@@ -133,9 +134,10 @@ class StatsManager {
 				}
 			}
 			if (song?.artist) {
+				const artist = artistKey(song);
 				state.perArtistPlayCount = {
 					...state.perArtistPlayCount,
-					[song.artist]: (state.perArtistPlayCount[song.artist] ?? 0) + 1
+					[artist]: (state.perArtistPlayCount[artist] ?? 0) + 1
 				};
 			}
 			if (song?.album) {
@@ -170,9 +172,10 @@ class StatsManager {
 				};
 			}
 			if (song?.artist) {
+				const artist = artistKey(song);
 				state.perArtistSeconds = {
 					...state.perArtistSeconds,
-					[song.artist]: (state.perArtistSeconds[song.artist] ?? 0) + seconds
+					[artist]: (state.perArtistSeconds[artist] ?? 0) + seconds
 				};
 			}
 			if (song?.album) {
