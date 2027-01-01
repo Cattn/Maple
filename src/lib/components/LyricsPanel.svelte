@@ -2,7 +2,7 @@
 	import { activeSong, audioPlayer, curTime } from '#lib/store.ts';
 	import { seekTo } from '#lib/player.ts';
 	import { press } from '#lib/playerUi.ts';
-	import { activeLineIndex, isSynced } from '#lib/lyrics.ts';
+	import { activeLineIndex, displayLyrics, isSynced } from '#lib/lyrics.ts';
 
 	let { onClose, mobile = false }: { onClose: () => void; mobile?: boolean } = $props();
 
@@ -14,7 +14,7 @@
 			'M11 22.95v-2q-3.125-.35-5.363-2.587T3.05 13h-2v-2h2q.35-3.125 2.588-5.363T11 3.05v-2h2v2q3.125.35 5.363 2.588T20.95 11h2v2h-2q-.35 3.125-2.587 5.363T13 20.95v2zM12 19q2.9 0 4.95-2.05T19 12t-2.05-4.95T12 5T7.05 7.05T5 12t2.05 4.95T12 19m0-3q-1.65 0-2.825-1.175T8 12t1.175-2.825T12 8t2.825 1.175T16 12t-1.175 2.825T12 16'
 	};
 
-	const lines = $derived($activeSong.lyrics ?? []);
+	const lines = $derived(displayLyrics($activeSong.lyrics ?? [], $activeSong.duration));
 	const synced = $derived(isSynced(lines));
 	const active = $derived(synced ? activeLineIndex(lines, $curTime) : -1);
 	const paused = $derived(!$audioPlayer.playing);

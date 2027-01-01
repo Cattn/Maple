@@ -1,6 +1,8 @@
 import type { LyricLine, Song } from '#lib/types/index.ts';
 import type { ILyricsTag } from 'music-metadata';
 
+const MIN_BREAK_SECONDS = 5;
+
 export function parseLyrics(text: string): LyricLine[] {
 	const offset = Number(text.match(/\[offset:([+-]?\d+)\]/i)?.[1] ?? 0) / 1000;
 	const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
@@ -36,6 +38,29 @@ export function hasLyrics(song: Pick<Song, 'lyrics'>): boolean {
 
 export function isSynced(lines: LyricLine[]): boolean {
 	return lines.some((line) => line.time !== undefined);
+}
+
+export function displayLyrics(lines: LyricLine[], duration?: number): LyricLine[] {
+	if (!isSynced(lines)) return lines;
+	const texts = lines.map((line) => line.text.trim());
+	const shown: LyricLine[] = [];
+	lines.forEach((line, i) => {
+		const written = /^(\.{3}|…)$/.test(texts[i]);
+		if (texts[i] && !written) {
+			shown.push(line);
+			return;
+		}
+		if (shown.at(-1)?.text === '') return;
+		if (!written && line.time !== undefined) {
+			const endsEarlierLine = texts[i - 2] && texts[i - 1] && texts[i + 1] === '';
+			if (endsEarlierLine) return;
+			const next = lines.find((_, j) => j > i && texts[j]);
+			const end = (next ? next.time : duration) || Infinity;
+			if (end - line.time < MIN_BREAK_SECONDS) return;
+		}
+		shown.push({ ...line, text: '' });
+	});
+	return shown;
 }
 
 export function activeLineIndex(lines: LyricLine[], time: number): number {

@@ -13,7 +13,7 @@
 	} from '#lib/store.ts';
 	import { next, previous, togglePlay, seekTo, toggleShuffle, toggleLoop } from '#lib/player.ts';
 	import { PLAYER_ICONS as ICONS, describeQueueSource, formatTime, press } from '#lib/playerUi.ts';
-	import { activeLineIndex, hasLyrics, isSynced } from '#lib/lyrics.ts';
+	import { activeLineIndex, displayLyrics, hasLyrics, isSynced } from '#lib/lyrics.ts';
 	import {
 		artworkSourceColor,
 		artworkVersion,
@@ -87,7 +87,7 @@
 	const showLyrics = $derived(lyricsAvailable && panel === 'lyrics');
 	const showQueue = $derived(hasSong && panel === 'queue');
 	const showPanel = $derived(showLyrics || showQueue);
-	const lines = $derived(song?.lyrics ?? []);
+	const lines = $derived(displayLyrics(song?.lyrics ?? [], song?.duration));
 	const synced = $derived(isSynced(lines));
 	const active = $derived(synced ? activeLineIndex(lines, progress) : -1);
 
