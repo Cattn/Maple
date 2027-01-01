@@ -1,6 +1,6 @@
 <script lang="ts">
 	import ExternalLyrics from './ExternalLyrics.svelte';
-	import { artistsOf, artistText } from '#lib/artists.ts';
+	import { artistText } from '#lib/artists.ts';
 	import UserSettings from '#lib/preferences/usersettings.ts';
 	import { onMount, type Snippet } from 'svelte';
 	import type { Song, Playlist, Album, Artist } from '#lib/types/index.ts';
@@ -196,6 +196,10 @@
 		let confirmLabel: string | undefined;
 		if (type === 'playlist') {
 			message = `"${name}" will be permanently deleted. Its tracks will stay in your library.`;
+		} else if (type === 'artist') {
+			headline = 'Remove artist?';
+			message = `"${name}" will be removed from your artists. All of their songs and albums will stay in your library.`;
+			confirmLabel = 'Remove';
 		} else if (type === 'track') {
 			if (track?.source?.kind === 'linked-folder') {
 				headline = 'Remove track?';
@@ -205,14 +209,7 @@
 				message = `"${name}" will be permanently deleted from this device.`;
 			}
 		} else {
-			const items =
-				type === 'album' && album
-					? await collectionSongs('album', album.id)
-					: type === 'artist' && artist
-						? (await OPFS.get().tracks()).filter(
-								(song) => artist.tracks?.includes(song.id) || artistsOf(song).includes(artist.name)
-							)
-						: [];
+			const items = album ? await collectionSongs('album', album.id) : [];
 			const linkedCount = items.filter((song) => song.source?.kind === 'linked-folder').length;
 			if (items.length > 0 && linkedCount === items.length) {
 				headline = `Remove ${kind}?`;
@@ -235,7 +232,7 @@
 		} else if (type === 'album' && album) {
 			deletedTracks = await OPFS.album().deleteWithTracks(album);
 		} else if (type === 'artist' && artist) {
-			deletedTracks = await OPFS.artist().deleteWithTracks(artist);
+			await OPFS.artist().remove(artist);
 		} else {
 			return;
 		}
@@ -447,7 +444,7 @@
 							d="M7 21q-.825 0-1.412-.587T5 19V6H4V4h5V3h6v1h5v2h-1v13q0 .825-.587 1.413T17 21zM17 6H7v13h10zM9 17h2V8H9zm4 0h2V8h-2zM7 6v13z"
 						/>
 					</svg>
-					<span class="text-sm font-medium">Delete</span>
+					<span class="text-sm font-medium">{type === 'artist' ? 'Remove' : 'Delete'}</span>
 				</button>
 			{/snippet}
 			<button

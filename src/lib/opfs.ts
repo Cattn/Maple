@@ -3,7 +3,7 @@ import type { StatsSnapshot } from '#lib/stats.ts';
 import { SERVER } from '#lib/api/urls.ts';
 import { dir, file, write } from 'opfs-tools';
 import { toast } from '#lib/toast.ts';
-import { artistsOf, sameAlbum } from '#lib/artists.ts';
+import { sameAlbum } from '#lib/artists.ts';
 
 export const IMAGE_CHANGED_EVENT = 'maple:image-changed';
 export const LIBRARY_CHANGED_EVENT = 'maple:library-changed';
@@ -68,12 +68,6 @@ export class OPFS {
 		}
 	}
 
-	private static async writeSafely<T>(path: string, items: T[]): Promise<void> {
-		await write(`${path}.next`, JSON.stringify(items));
-		await this.writeJson(path, items);
-		await file(`${path}.next`).remove();
-	}
-
 	private static deferJsonWrites = false;
 	private static pendingTrackRead: Promise<Song[]> | undefined;
 	private static pendingWrites = new Map<string, Promise<void>>();
@@ -82,10 +76,17 @@ export class OPFS {
 	private static imagePaths = new WeakMap<Blob, Promise<string>>();
 	private static managedTracks: { tracks: Song[]; byKey: Map<string, Song[]> } | null = null;
 
-	private static async writeJson<T>(path: string, items: T[]): Promise<void> {
-		const pending = (this.pendingWrites.get(path) ?? Promise.resolve()).then(() =>
-			write(path, JSON.stringify(items))
-		);
+	private static async writeJson<T>(
+		path: string,
+		items: T[],
+		safely = path === ARTISTS_FILE
+	): Promise<void> {
+		const pending = (this.pendingWrites.get(path) ?? Promise.resolve()).then(async () => {
+			const content = JSON.stringify(items);
+			if (safely) await write(`${path}.next`, content);
+			await write(path, content);
+			if (safely) await file(`${path}.next`).remove();
+		});
 		this.pendingWrites.set(
 			path,
 			pending.catch(() => {})
@@ -255,11 +256,11 @@ export class OPFS {
 		const { albums, artists } = regroup({ tracks, ...before });
 		if (albums) {
 			this.albumsCache = albums;
-			await this.writeSafely(ALBUMS_FILE, albums);
+			await this.writeJson(ALBUMS_FILE, albums, true);
 		}
 		if (artists) {
 			this.artistsCache = artists;
-			await this.writeSafely(ARTISTS_FILE, artists);
+			await this.writeJson(ARTISTS_FILE, artists);
 		}
 		if (!albums && !artists) return false;
 		await this.removeUnusedImages([...before.albums, ...before.artists].map(({ image }) => image));
@@ -279,7 +280,7 @@ export class OPFS {
 			const tracks = await this.readTracksCache();
 			for (const track of tracks) Object.assign(track, found.get(track.id));
 			await this.regroupLibrary();
-			if (found.size) await this.writeSafely(TRACKS_FILE, tracks);
+			if (found.size) await this.writeJson(TRACKS_FILE, tracks, true);
 			return true;
 		});
 	}
@@ -533,7 +534,7 @@ export class OPFS {
 		await this.writeCache('/albums/albums.json', this.albumsCache);
 	}
 
-	public static async addArtist(artist: Artist, id: string, album: string) {
+	public static async addArtist(artist: Artist, track: Song, alreadyHere = false) {
 		this.artistsCache = await this.getCache('/artists/artists.json', this.artistsCache);
 
 		const existingArtist = this.artistsCache.find((a) => a.name === artist.name);
@@ -541,8 +542,15 @@ export class OPFS {
 		if (!target.tracks) {
 			target.tracks = [];
 		}
-		target.tracks.push(id);
-		target.albums = [...new Set([...(target.albums ?? []), album])];
+		target.tracks.push(track.id);
+		target.albums = [...new Set([...(target.albums ?? []), track.album])];
+		if (target.removed && !alreadyHere) {
+			const copy = (await this.readTracksCache()).some(
+				({ id, title, artist }) =>
+					id !== track.id && title === track.title && artist === track.artist
+			);
+			if (!copy) delete target.removed;
+		}
 		if (!existingArtist) this.artistsCache.push(artist);
 		await this.writeCache('/artists/artists.json', this.artistsCache);
 	}
@@ -711,12 +719,15 @@ export class OPFS {
 
 		artists: async () => {
 			this.artistsCache = await this.getCache('/artists/artists.json', this.artistsCache);
-			return this.artistsCache;
+			return this.artistsCache.some(({ removed }) => removed)
+				? this.artistsCache.filter(({ removed }) => !removed)
+				: this.artistsCache;
 		},
 
 		artist: async (id: string) => {
 			this.artistsCache = await this.getCache('/artists/artists.json', this.artistsCache);
-			return this.artistsCache.find(hasId(id));
+			const artist = this.artistsCache.find(hasId(id));
+			return artist?.removed ? undefined : artist;
 		},
 
 		image: async (image: string) => {
@@ -913,25 +924,12 @@ export class OPFS {
 			}
 		},
 
-		delete: async (artist: Artist) => {
-			if (!this.artistsCache) {
-				this.artistsCache = await this.getCache('/artists/artists.json', this.artistsCache);
-			}
-			const index = this.artistsCache.findIndex((a) => a.id === artist.id);
-			if (index !== -1) {
-				this.artistsCache.splice(index, 1);
-				await this.writeCache('/artists/artists.json', this.artistsCache);
-				await this.removeUnusedImages([artist.image, `/images/${artist.id}.image`]);
-			}
-		},
-
-		deleteWithTracks: async (artist: Artist) => {
-			const current = (await this.get().artist(artist.id)) ?? artist;
-			const allTracks: Song[] = await this.get().tracks();
-			return this.deleteTracks([
-				...(current.tracks ?? []),
-				...allTracks.filter((t) => artistsOf(t).includes(current.name)).map((t) => t.id)
-			]);
+		remove: async ({ id }: Artist) => {
+			const { artists } = await this.readCollections();
+			const artist = artists.find(hasId(id));
+			if (!artist) return;
+			artist.removed = true;
+			await this.writeJson(ARTISTS_FILE, artists);
 		}
 	});
 

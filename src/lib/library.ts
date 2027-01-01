@@ -349,7 +349,7 @@ async function saveTransferredTrack(
 		}, track.id);
 
 		for (const name of artistsOf(track)) {
-			await OPFS.addArtist({ id: uuidv4(), name }, track.id, track.album);
+			await OPFS.addArtist({ id: uuidv4(), name }, track, inPlace);
 		}
 		await OPFS.regroupLibrary();
 		// Albums and artists the replaced copy was the last track of.
@@ -673,7 +673,7 @@ async function importSelection(
 						await OPFS.addAlbum(album, track.id);
 						for (const name of artistsOf(track)) {
 							const artist: Artist = { id: uuidv4(), name, image: generatedArtwork(name) };
-							await OPFS.addArtist(artist, track.id, track.album);
+							await OPFS.addArtist(artist, track);
 						}
 					} catch (error) {
 						await OPFS.discardImportedTrack(track).catch(() => {});

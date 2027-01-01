@@ -411,7 +411,9 @@
 			{@render blank(
 				ICONS.note,
 				`${kindName} not found`,
-				'It may have been deleted from this device.'
+				isArtist
+					? 'They may have been removed from your artists.'
+					: 'It may have been deleted from this device.'
 			)}
 		</section>
 	{:else}

@@ -56,6 +56,7 @@ export type Artist = {
 	tracks?: string[];
 	albums?: string[];
 	previousIds?: string[];
+	removed?: boolean;
 };
 
 export enum DataType {

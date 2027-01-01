@@ -71,23 +71,29 @@ function groupArtists(artists: Artist[], songs: Song[], byId: Map<string, Song>)
 			else wanted.set(name, [song]);
 		}
 	}
-	const replaced = new Map<string, string[]>();
+	const replaced = new Map<string, Artist[]>();
 	const kept = artists.filter((artist) => {
 		if (wanted.has(artist.name)) return true;
 		const song = artist.tracks?.map((id) => byId.get(id)).find((found) => !!found);
 		const name = song && artistsOf(song)[0];
 		if (!name) return true;
-		const ids = [artist.id, ...(artist.previousIds ?? [])];
-		replaced.set(name, [...(replaced.get(name) ?? []), ...ids]);
+		replaced.set(name, [...(replaced.get(name) ?? []), artist]);
 		return false;
 	});
 	const names = new Set(kept.map(({ name }) => name));
 	const added = [...wanted.keys()]
 		.filter((name) => !names.has(name))
-		.map((name): Artist => ({ id: uuidv4(), name, image: generatedArtwork(name) }));
+		.map((name): Artist => ({
+			id: uuidv4(),
+			name,
+			image: generatedArtwork(name),
+			...(replaced.get(name)?.every(({ removed }) => removed) && { removed: true })
+		}));
 	return [...kept, ...added].map((artist) => {
 		const own = wanted.get(artist.name);
-		const previous = replaced.get(artist.name);
+		const previous = replaced
+			.get(artist.name)
+			?.flatMap(({ id, previousIds = [] }) => [id, ...previousIds]);
 		const current = new Set(artist.tracks);
 		const same = !own || (own.length === current.size && own.every(({ id }) => current.has(id)));
 		if (same && !previous) return artist;
